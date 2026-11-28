@@ -1,11 +1,11 @@
 # Personal Skills for Coding Agents
 
-A curated suite of **first-principles engineering skills** for AI coding agents across the full software lifecycle: pre-code specification and premise fact-checking, language-specific systems guidelines, data modeling, API and UI/CLI design, test-driven development, scientific debugging, performance engineering, brownfield refactoring, container and release engineering, host/service/supply-chain/binary security hardening, and plain-English technical documentation.
+A curated suite of **first-principles engineering skills** for AI coding agents across the full software lifecycle: product discovery and strategy, pre-code specification and premise fact-checking, language-specific systems guidelines, data modeling, API and UI/CLI design, test-driven development, scientific debugging, performance engineering, brownfield refactoring, container and release engineering, host/service/supply-chain/binary security hardening, plain-English technical documentation, and invention discovery / patent drafting.
 
 ## Design Principles
 
 - **Flat 1-level layout:** Every skill lives at `<skill-dir>/SKILL.md` (with optional `references/` and `scripts/` subdirectories), ready to symlink directly into `~/.gemini/config/skills/`, `~/.claude/skills/`, or `.agents/skills/`.
-- **Modular subgroup isolation:** Multi-skill families (`specs*`, `coding-*`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry zero cross-skill coupling, so any individual skill or family installs independently.
+- **Modular subgroup isolation:** Multi-skill families (`specs*`, `coding-*`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry no hard cross-skill dependencies (handoffs to sibling skills are optional), so any individual skill or family installs independently.
 - **Mechanical sympathy & minimalism:** Challenges unnecessary services, databases, frameworks, and dependencies first; pairs architectural guidelines with deterministic verification gates.
 
 ## Software Lifecycle Map
@@ -24,7 +24,7 @@ flowchart LR
 
 ---
 
-## Skill Catalog (49 Skills)
+## Skill Catalog (54 Skills)
 
 ### 1. Pre-Code Engineering Synthesis (`specs` Suite — 11 Skills)
 
@@ -42,16 +42,18 @@ flowchart LR
 | [specs-implement](specs-implement/SKILL.md) | Parallel isolated-worktree task execution with vertical-slice red-green seam tests and cold-diff gates. |
 | [specs-readability](specs-readability/SKILL.md) | Idiomatic readability, high-signal `"why"` comments, API contract docs, and governing-comment traceability review. |
 
-### 2. Language & Platform Guidelines (`coding-*` Family — 6 Skills)
+### 2. Language & Platform Guidelines (`coding-*` Family — 8 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
-| [coding-c](coding-c/SKILL.md) | C23 and embedded/HPC C-style C++: arena lifetimes, fixed-width bounds, UB/sanitizer gates, and ABI/ELF discipline. |
-| [coding-go](coding-go/SKILL.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening, TinyGo, and WebAssembly. |
-| [coding-kotlin](coding-kotlin/SKILL.md) | Kotlin 2.x (K2) & Android: pure `domain`/`commonMain` cores, Compose `60/120 Hz` skipping, Wear OS/tablets, R8, KeyMint, and JNI. |
-| [coding-python](coding-python/SKILL.md) | CPython mechanical sympathy (`__slots__`, `memoryview`, vectorization), `uv` hash-locked supply chain, `TaskGroup`, and PyO3/WASI. |
-| [coding-rust](coding-rust/SKILL.md) | Rust 2024 ownership, borrowed-view APIs, niche/cache layout, panic-free arithmetic, `unsafe`/Miri proofs, and Cargo supply chain. |
-| [coding-ts](coding-ts/SKILL.md) | TypeScript `5.8+`: runtime boundary parsing, V8 monomorphic shapes, `AbortSignal`/`using`, barrel-free graphs, and mock-free tests. |
+| [coding-c](coding-c/SKILL.md) | C23 (C11/C99 fallbacks) and embedded/HPC C-style C++: UB and untrusted-input gates, ownership and arenas, sanitizer/fuzz build gates; references for SIMD/lock-free performance and embedded/code size. |
+| [coding-css](coding-css/SKILL.md) | Modern browser-native CSS: `@layer`/`:has()` cascade control, OKLCh + `light-dark()` tokens, Grid/Subgrid/Container Queries, compositor motion, support-tier tagging with fallbacks, and a build/delivery reference. |
+| [coding-go](coding-go/SKILL.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening; references for profiling/PGO and code size, TinyGo, and WebAssembly. |
+| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, support-tier tagging, and validation tooling. |
+| [coding-kotlin](coding-kotlin/SKILL.md) | Kotlin 2.x & Android: pure `domain`/`commonMain` cores, coroutines and flows, Compose state/side effects/skipping, lifecycle and process death; references for Keystore, R8/NDK/JNI, and Wear OS/large screens. |
+| [coding-python](coding-python/SKILL.md) | Python 3.14+ (3.15-aware: lazy imports, UTF-8 default, `profiling.sampling`): boundary validation, strict typing, `asyncio` structured concurrency, hot-path memory discipline (`__slots__`, `memoryview`), and `uv` hash-locked supply chain. |
+| [coding-rust](coding-rust/SKILL.md) | Rust 2024 ownership, borrowed-view APIs, panic-free arithmetic and checked casts, `unsafe`/Miri proofs, and Cargo supply chain; references for code size/layout, lints/profiles, and async/FFI. |
+| [coding-ts](coding-ts/SKILL.md) | TypeScript 6/7 (floor `5.8`) and JavaScript: runtime boundary parsing, strict erasable-syntax tsconfig, async/cancellation and stream discipline, browser XSS/`postMessage`/Trusted Types, V8 hot-path rules, Google TS Style, and mock-free tests. |
 
 ### 3. Architecture, Storage, APIs & Release Engineering (4 Skills)
 
@@ -110,6 +112,14 @@ flowchart LR
 | [tech-docs-review-round](tech-docs-review-round/SKILL.md) | 10 numbered rules (`RR1`–`RR10`) for daily or iterative Google Docs review rounds (watchlist + 3-day Drive discovery, cumulative `ack` diffs, staleness radar, 3-axis action queues), plus `scripts/review_round_collect.py`. |
 | [schwab-api](schwab-api/SKILL.md) | Three-legged OAuth 2.0, account/order REST endpoints, WebSocket streaming, and TypeScript schemas for the Charles Schwab Trading API. |
 
+### 8. Product Strategy, Invention Discovery & Patent Drafting (3 Skills)
+
+| Skill | Role & Scope |
+| --- | --- |
+| [product-management](product-management/SKILL.md) | Principal PM lifecycle partner (`-1 -> 0` opportunity sensing and ACH disconfirmation through CUJs, PRDs/PCBs, launch readiness, funnel/drift audits, and reverse-launch EOL). |
+| [discovering-inventions](discovering-inventions/SKILL.md) | Retrospective codebase/spec mining (Mode A) and human-led TRIZ/SIT co-invention workshops (Mode B) with a 5-gate triage funnel, `scripts/mine_signals.py`, and `scripts/portfolio_lint.py`. |
+| [writing-patents](writing-patents/SKILL.md) | Stage 1 idea grilling and 7-section invention disclosures, Stage 2 self-filed USPTO Patent Center DOCX + `37 CFR 1.84` drawings PDF packages, post-filing/PCT playbooks, and deterministic lint/export/docket scripts. |
+
 ---
 
 ## Installation
@@ -127,7 +137,7 @@ ln -s /path/to/skills ~/.claude/skills
 
 ## Bundled Verification Scripts
 
-Several skills include zero-dependency CLI tools for deterministic verification:
+Several skills include CLI tools for deterministic verification. They use only the Python standard library or POSIX shell, except `build_drawings_pdf.py`, which also needs Graphviz, `pdflatex`, Ghostscript, and Poppler:
 
 | Script | Purpose |
 | --- | --- |
@@ -138,3 +148,10 @@ Several skills include zero-dependency CLI tools for deterministic verification:
 | [ui-colors/scripts/oklch_palette.py](ui-colors/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
 | [harden-audit/scripts/audit.sh](harden-audit/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
 | [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, and leaked sanitizer runtimes. |
+| [discovering-inventions/scripts/mine_signals.py](discovering-inventions/scripts/mine_signals.py) | Scans repositories, design docs, and git history for constraint collisions, workarounds, and architectural deltas to produce Mode A reading lead sheets. |
+| [discovering-inventions/scripts/portfolio_lint.py](discovering-inventions/scripts/portfolio_lint.py) | Lints invention portfolios and 1-page Invention Briefs for required sections, human-conception records (`90 FR 54636`), premise labels, bar dates, and search-scope firewalls. |
+| [writing-patents/scripts/patent_lint.py](writing-patents/scripts/patent_lint.py) | Lints Stage 1 disclosures/working notes and Stage 2 claims, specifications, provisionals, and Office-action replies against USPTO drafting and claim rules. |
+| [writing-patents/scripts/export_uspto_docx.py](writing-patents/scripts/export_uspto_docx.py) | Exports Patent Center-compliant `.docx` packages (and `--amendment` replies) using allowlisted fonts and clean OpenXML with offline fidelity validation. |
+| [writing-patents/scripts/build_drawings_pdf.py](writing-patents/scripts/build_drawings_pdf.py) | Compiles Mermaid/DOT figures into monochrome `37 CFR 1.84` PDF sheets with margin, font-embedding, text-height, and numeral cross-check validation. |
+| [writing-patents/scripts/patent_docket.py](writing-patents/scripts/patent_docket.py) | Computes US and PCT patent prosecution, priority, maintenance, and response deadlines with weekend/federal-holiday rollover (`35 U.S.C. § 21(b)`). |
+| [writing-patents/scripts/law_currency_check.py](writing-patents/scripts/law_currency_check.py) | Audits `law_currency.md` and `law_currency_post_filing.md` for malformed entries, stale volatile rules, unverified citations, and unlogged legal references. |

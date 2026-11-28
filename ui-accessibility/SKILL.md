@@ -6,7 +6,7 @@ description: >-
   and focus, hit targets, live announcements, reduced motion, forced colors,
   and 200% scaling. Use when building or auditing a screen, component, form,
   dialog, or keyboard flow for accessibility or screen-reader support.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # Universal Accessibility Trees, Keyboard & Sensory Ergonomics (`ui-accessibility`)
@@ -72,10 +72,20 @@ created or modified view twice:
 
 ### Walk A — 100% Keyboard-Only Walk (Unplug the Pointer)
 
-1. **Complete reachability, zero dead traps:** Every interactive action reachable by
-   mouse/touch must be operable by keyboard (`Enter`/`Space` to activate, `Esc` to
-   dismiss popovers/modals without trapping `Tab`). Hidden, collapsed, or background
-   views behind a modal **must** be inert/unreachable by `Tab`.
+1. **Complete reachability, zero hover-only traps:** Every interactive action
+   reachable by mouse/touch must be operable by keyboard (`Enter`/`Space` to
+   activate, `Esc` to dismiss popovers/modals without trapping `Tab`). Hidden,
+   collapsed, or background views behind a modal **must** be inert/unreachable by
+   `Tab`.
+   * **No hover-only reveals:** Inline controls revealed on hover (e.g., card/row
+     actions) **must also appear on keyboard focus (`:focus-within`)** and stay
+     **visible by default on non-hover/touch devices (`@media (hover: none)`)**.
+     Hover-triggered menus/tooltips must also open via click/tap/keyboard, stay
+     open when the pointer moves onto them, and close on `Esc` (WCAG 1.4.13).
+   * **Keyboard-scrollable 2D overflow:** Any horizontally scrolling region (wide
+     tables, diagrams, non-interactive card rails) whose children aren't focusable
+     must be keyboard-focusable and labeled (`tabindex="0"`, `role="region"`,
+     accessible name) so keyboard users can scroll it with Arrow keys.
 2. **Composite-widget roving focus (`Tab` moves between groups, Arrows move inside):**
    * Never force `Tab` through `50` toolbar buttons, `8` tabs, or `1,000` table
      cells! Make each composite widget (`TabList`, `Toolbar`, `Menu`, `TreeView`,
@@ -90,11 +100,15 @@ created or modified view twice:
      `i + 1` (or `i - 1`, or the list's empty-state primary CTA) — never dropping
      focus back to the window root!
 4. **Unmistakable, unobscured focus indicator:**
-   * Keyboard focus renders a dedicated ring/outline with **`>= 3:1` contrast**
-     against adjacent surfaces (`ui-colors`) and clear separation from selection or
-     hover state.
+   * Keyboard focus renders a dedicated ring/outline (`:focus-visible` on web)
+     with **`>= 3:1` contrast** against the *adjacent* surface (`ui-colors`) and
+     clear separation from selection or hover state. Never rely on
+     `outline-color: currentColor` when a button's text matches the surrounding
+     page background (invisible ring!) — use a dedicated semantic `focus_ring`
+     token (or `CanvasText` on default-canvas backgrounds).
    * **Sticky-chrome clearance:** Focused elements scrolled into view must never
-     hide behind sticky headers, toolbars, or floating action bars (`ui-layout`).
+     hide behind sticky headers, toolbars, floating action bars, or safe-area
+     insets (`ui-layout`, WCAG 2.4.11).
 5. **Fast region bypass:** Provide landmarks, pane-cycle shortcuts (`F6` /
    `Cmd/Ctrl+K`), or a visible-on-focus `"Skip to main content"` jump so keyboard
    users bypass repetitive chrome in `1` keystroke.
@@ -122,12 +136,14 @@ created or modified view twice:
 1. **Hit-target geometry (`ui-ergonomics`):**
    * **Hard AA floor:** Every standalone pointer target occupies at least **`24 × 24`
      logical px (`dp`/`pt`/`CSS px`)** — either via box size or non-overlapping
-     invisible padding/hit-slop spacing.
-   * **Touch & high-frequency target:** **44–48 logical px** (44 × 44 pt iOS,
-     48 × 48 dp Android; >= 40 px compact desktop toolbar) on touch surfaces and
-     primary toolbar/row controls.
+     invisible padding/hit-slop spacing (verify hit-slop halos never overlap
+     adjacent controls or clip past viewport edges).
+   * **Touch & high-frequency target:** Adapt target sizing dynamically to coarse
+     input (`@media (pointer: coarse)` / native touch metrics) to **44–48 logical
+     px** (`44 × 44 pt` iOS, `48 × 48 dp` Android; `>= 40 px` compact desktop
+     toolbar) on touch surfaces and primary toolbar/row controls.
    * Zero dead unclickable gap between a control (`Checkbox`/`Radio`/`Switch`) and
-     its text label.
+     its text label (wrap the input in its label where supported).
 2. **Up-event activation (Cancellation safety):**
    * Trigger actions on **pointer release (`click` / `pointerup` / `TouchUpInside`)**
      — never on raw `pointerdown` (except Piano/game keys or menu popups that don't
@@ -165,6 +181,10 @@ created or modified view twice:
 * **Honor OS `high-contrast` / `forced-colors`:** Preserve real borders (`1 px`
   transparent/semantic borders that become visible under forced colors) rather than
   relying solely on drop shadows or `2%` background tints to separate cards/buttons.
+  Ensure custom scrollbars step up to stark thumb/track contrast under
+  `prefers-contrast: more` / OS high-contrast mode (`ui-colors`) and never hide
+  scrollbars (`scrollbar-width: none`) where users rely on them as scroll-position
+  or drag affordances.
 * **Survive `200%` text & DPI scaling (`ui-layout`, `ui-typography`):** Scaling text
   or display DPI to `200%` (and narrowing viewports to `320` logical px) must
   reflow cleanly without clipping labels, overlapping neighbor controls, or forcing
@@ -178,7 +198,8 @@ created or modified view twice:
 | --- | --- |
 | Custom box/canvas/icon handles click with no Role, Name, or `Enter`/`Space` handler | Switch to native Button/Control or wire full AT node + keyboard activation |
 | Icon-only button has empty name or reads `"trash-svg"` / `"ellipsis"` | Set action-oriented accessible name (`"Delete rule"`, `"More actions for row X"`) |
-| Focus outline stripped (`outline: none` / unfocused custom draw) with no `>= 3:1` replacement | Restore high-contrast focus ring cleanly separated from selection/hover |
+| Focus outline stripped (`outline: none` / unfocused custom draw) with no `>= 3:1` replacement | Restore high-contrast focus ring cleanly separated from selection/hover (never `currentColor` matching page bg) |
+| Row/card actions appear only on `:hover`, or wide table cannot scroll via keyboard | Reveal on `:focus-within` + default-visible on `@media (hover: none)`; add `tabindex="0" role="region"` + name on scroller |
 | Modal opens while background remains `Tab`-reachable, or `Esc` loses focus to root | Trap focus in modal, bind `Esc`, restore focus to invoking trigger on close |
 | `Tab` steps through every cell of a 200-row table or 12-button toolbar | Single `Tab` stop on composite widget + Arrow-key roving focus |
 | Drag-only kanban/list reorder or pinch-only chart zoom | Add keyboard reorder (`Alt+Up/Down` / menu) and `+`/`-`/reset zoom buttons |

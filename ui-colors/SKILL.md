@@ -6,7 +6,7 @@ description: >-
   scales, WCAG 2.2 and APCA contrast checks, and a palette script with codegen
   for sRGB, P3, and ANSI. Use when choosing or generating a palette, theme,
   light and dark modes, or chart colors, or when checking contrast.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # Perceptual Color Systems in OKLCh & OKLab (`ui-colors`)
@@ -114,10 +114,32 @@ Components **never** reference raw hex/RGB literals or hue-named primitives
      elevations to convey depth since drop shadows disappear on dark surfaces),
      and **(c) re-measure every contrast pair** because perceptual polarity is
      asymmetric!
-2. **Increased-contrast / Forced-colors mode:** Provide sharpened border and
-   text tokens (`border_subtle` stepped up to $\ge 3:1$, `text_secondary` stepped
-   toward `text_primary`) when OS high-contrast / `prefers-contrast: more` is
-   active.
+   * **Follow OS polarity by default with zero FOUC:** Declare supported schemes
+     before first paint (web: `<meta name="color-scheme" content="light dark">` +
+     `:root { color-scheme: light dark; }`, plus a tiny synchronous inline script if
+     restoring a persisted override; native: query OS appearance before initial
+     window paint) and subscribe to live OS appearance changes
+     (`matchMedia("(prefers-color-scheme: dark)").addEventListener("change", ...)`
+     or platform callbacks).
+   * **Two-state theme toggle UX:** When offering a manual theme switch, default to
+     the OS setting and provide a **two-state toggle** (`System` vs. the opposite
+     polarity — pinning that literal polarity so switching to Dark stays Dark even
+     if the OS later becomes Dark), rather than a 3-way `System / Light / Dark`
+     control where two options always look identical.
+   * **Exhaust native chrome hooks & component-scoped polarity:** Theme built-in
+     controls (`color-scheme`, `light-dark(...)`, `accent-color`, `scrollbar-color`,
+     `::selection`, `::placeholder`, or native toolkit appearance APIs) before
+     rebuilding widgets. Scope local polarity overrides (e.g., dark code/media
+     regions inside a light page) on the container itself, pass theme explicitly
+     into embedded iframes (Safari resolves iframe `prefers-color-scheme` to the
+     OS, not the parent override), never animate `scrollbar-color` (WebKit
+     flicker), and ensure custom scrollbar thumbs stay legible independent of track
+     color (macOS overlay scrollbars ignore custom colors without `scrollbar-width`
+     and draw transparent tracks even with `scrollbar-gutter: stable`).
+2. **Increased-contrast / Forced-colors mode:** Provide sharpened border, text,
+   and scrollbar thumb/track tokens (`border_subtle` stepped up to $\ge 3:1$,
+   `text_secondary` stepped toward `text_primary`, stark scrollbar separation)
+   when OS high-contrast / `prefers-contrast: more` is active.
 3. **Dashboard & chart palettes (Large-data clarity):**
    * **Sequential numerical data:** Monotonic $L$ ramp in OKLab/OKLCh (`L: 0.92 ->
      0.30`) so grayscale and color-vision-deficient (CVD) users still read order
@@ -161,4 +183,6 @@ for alpha blending or worst-case translucent backdrop):
 | Naive RGB channel clamp `[0..255]` on vivid OKLCh values | Clamp **chroma $C$** via binary search at fixed $(L, h)$ so hue never shifts |
 | White text on mid-lightness accent (`L > 0.63`, e.g. `#3b82f6` = `3.68:1`) | Darken solid button fill (`L ≈ 0.53–0.56`) or switch to dark text and measure |
 | Dark mode created by reversing ramp indices `50 <-> 950` | Re-tune dark surface $L$ steps (`0.14 / 0.18 / 0.22`), drop accent chroma, remeasure APCA |
+| Page flashes bright white in dark mode, or exposes a 3-way `System/Light/Dark` toggle | Declare `color-scheme: light dark` at root before first paint; use a 2-state toggle pinning the opposite polarity |
+| Custom scrollbar disappears on macOS or fades under high contrast | Pair `scrollbar-color` with `scrollbar-width`, keep thumb legible without track, step up under `prefers-contrast: more` |
 | Dashboard paints every row/badge in saturated red/green/blue | Keep normal state neutral; reserve high chroma for exceptions and single primary action |

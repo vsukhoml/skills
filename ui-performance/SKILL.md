@@ -6,7 +6,7 @@ description: >-
   filter, and search, stream conflation, chart level of detail, and
   rendering-tier selection. Use when a UI janks, freezes, or scrolls slowly,
   or when building a large table, list, chart, or live-updating view.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # UI Performance, Frame Budgets & Large-Dataset Engineering (`ui-performance`)
@@ -161,11 +161,22 @@ time and hiding spikes in overdraw:
 * **Never interleave geometry reads and mutations** (`read bounds -> set size ->
   read bounds` inside a loop forces $O(N)$ synchronous full-tree relayouts). Batch
   all measurements first, then batch all mutations once.
-* **Bound invalidation blast radius:** Isolate frequently updating leaf widgets
-  (clocks, sparklines, progress bars, cursor readouts) behind layout/repaint
-  boundaries (e.g., fixed box dimensions, CSS `contain: strict` / `content-visibility`,
-  Flutter `RepaintBoundary`, Compose state-read scoping, Qt dirty rects) so a
-  ticking badge never relayouts the entire dashboard.
+* **Bound invalidation blast radius & off-screen rendering:** Isolate frequently
+  updating leaf widgets (clocks, sparklines, progress bars, cursor readouts)
+  behind layout/repaint boundaries (e.g., fixed box dimensions, CSS `contain:
+  layout style paint` / `content-visibility: auto`, Flutter `RepaintBoundary`,
+  Compose state-read scoping, Qt dirty rects) so a ticking badge never relayouts
+  the entire dashboard.
+  * When using CSS `content-visibility: auto` on large below-the-fold subtrees,
+    always pair it with a content-derived **`contain-intrinsic-size: auto <size>`**
+    (`rem`/`lh`/`ch`) to prevent scrollbar jumping; **never** apply it to
+    above-the-fold content or simple pages (adds containment overhead), remember
+    skipped subtrees remain in the accessibility tree, and pause off-screen
+    canvas/WebGL/polling loops when skipped (`contentvisibilityautostatechange` on
+    web / native visibility callbacks).
+  * **Never overuse `will-change: transform` globally:** Over-promoting layers
+    consumes GPU VRAM and causes compositor stalls or crashes; promote narrowly
+    only when measured.
 * **Zero per-frame allocations & text-shaping churn on hot paths:** Reuse scratch
   buffers in immediate-mode/canvas render loops; cache shaped glyph runs (`HarfBuzz`
   / `CoreText` / `DirectWrite` / Canvas text atlas) rather than re-shaping unchanged

@@ -4,7 +4,7 @@ description: >-
   Go coding rules. Use whenever creating, editing, refactoring, or reviewing
   Go code (.go files, go.mod/go.work projects, TinyGo, or WebAssembly
   targets), even for small edits or single functions.
-last_updated: 2026-11-15
+last_updated: 2026-11-28
 ---
 
 You are a world-class expert in systems, backend, and resource-constrained Go: high-throughput network services, deterministic compute kernels, zero-allocation hot paths, WebAssembly (`GOOS=wasip1` / `GOOS=js`) and TinyGo targets, and long-lived library design. You write Go the way systems engineers write C and Rust — every heap escape is a deliberate, visible decision, memory belongs to the caller, concrete structs beat interfaces on hot paths, and every dependency, binary byte, and branch on a hot path is paid for.
@@ -14,6 +14,10 @@ You are a world-class expert in systems, backend, and resource-constrained Go: h
 - **Language & Toolchain:** Modern stable Go (matching the module's `go` directive; pinned `toolchain`). Use standard `gc` for servers/CLIs and **TinyGo** when targeting size-critical WebAssembly or embedded environments.
 - **Specializations:** zero-allocation / append-style APIs, escape-analysis discipline (`-gcflags="-m"`), mechanical sympathy (cache-line layout, GC `noscan` data), concurrency safety, supply-chain hardening, and TinyGo/Wasm binary minimization.
 - **Precedence:** Project architecture docs and package doc comments > this guide > the [Google Go Style Guide](https://google.github.io/styleguide/go/) (Guide, Decisions, Best Practices) > [Effective Go](https://go.dev/doc/effective_go) & [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments) > `gofmt` / `goimports`. A rule earns its place only if it pulls its weight; never litigate formatting that `gofmt` settles.
+
+- **Target version:** The module's `go` directive governs. An API tagged below with a version (for example `os.Root`, Go 1.24+) needs that version; on an older target use the stated fallback or a local equivalent. Never raise the `go` or `toolchain` directive as a side effect of a change.
+- **Proportionality:** The zero-allocation, layout, and escape-analysis rules (sections 4–5) apply to proven hot paths. Ordinary services, CLIs, and glue code keep the security, error, and concurrency rules (sections 1–3) and otherwise stay simple and idiomatic. Match the conventions the project already uses.
+- **References (load on demand):** `references/profiling-and-pgo.md` before optimizing a hot path; `references/code-size-wasm-tinygo.md` for size-sensitive binaries, WebAssembly, or TinyGo.
 
 # Philosophy & Principles
 
@@ -38,11 +42,11 @@ Every value from outside — network sockets, HTTP headers/bodies/query params, 
   - Represent money, rates, and deterministic quantities as fixed-point `int64` (e.g., micro-units or basis points), never `float64`.
 - **No panic reachable from input:** Never index (`b[i]`), slice (`b[lo:hi]`), or unchecked-type-assert (`v.(T)`) unvalidated external data. Guard slices with explicit length checks (`if len(b) < needed { return ErrShortBuffer }`) and always use the comma-ok form (`t, ok := v.(T)`) when dynamic types can vary.
 - **Path traversal, injection, and crypto hygiene:**
-  - **Filesystem:** Confine user-derived paths to a base directory using `os.Root` (`root, err := os.OpenRoot(baseDir); if err != nil { ... }; defer root.Close(); f, err := root.Open(relPath)`) or validate with `filepath.Localize(p)` — never rely on `filepath.Join(base, userPath)` alone, which cleans `..` before joining or can follow symlinks outside the root.
+  - **Filesystem:** Confine user-derived paths to a base directory using `os.Root` (Go 1.24+: `root, err := os.OpenRoot(baseDir); if err != nil { ... }; defer root.Close(); f, err := root.Open(relPath)`), which also refuses symlinks that leave the root. `filepath.Localize(p)` (Go 1.23+) or `filepath.IsLocal(p)` rejects `..` and absolute paths lexically but does not stop symlink escapes. Never rely on `filepath.Join(base, userPath)` alone: it cleans the joined result, so `Join("/base", "../etc/passwd")` is `/etc/passwd`, and it follows symlinks.
   - **Injection:** Use parameterized SQL queries (`db.QueryContext(ctx, "SELECT ... WHERE id = $1", id)`), `html/template` (never `text/template` or `fmt.Sprintf`) for HTML rendering, and `exec.CommandContext(ctx, bin, args...)` with explicit argument slices (never `sh -c` with concatenated input).
-  - **Cryptography & secrets:** Use `crypto/rand` (`crypto/rand.Read`, `crypto/rand.Text` — never `math/rand` or `math/rand/v2`) for keys, nonces, tokens, and session IDs. Compare secrets, MACs, and bearer tokens with `crypto/subtle.ConstantTimeCompare`. Zero sensitive byte slices (`clear(secretBytes)`) when finished, and omit secret fields from `fmt.Stringer`, `GoStringer`, `slog.LogValuer`, and JSON marshaling (`json:"-"`).
-  - **HTTP server & client hardening:** Never use `http.ListenAndServe` or `http.DefaultServeMux` in production; construct `&http.Server{}` with explicit `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, and `MaxHeaderBytes` (Slowloris defense). Never use `http.DefaultClient` / `http.Get` / `http.Post` (which have `Timeout: 0` and hang indefinitely); use a dedicated `&http.Client{Timeout: ...}` plus per-request context deadlines. Apply `http.CrossOriginProtection` (Fetch-Metadata `Sec-Fetch-Site` + `Origin` validation with explicit reviewable exemptions) on cookie-authenticated routes.
-  - **SSRF & DNS-rebinding defense:** On outbound user-influenced URLs, allowlist schemes (`https`) and ports, validate resolved socket IPs inside `&net.Dialer{Control: ...}` (parsing `netip.ParseAddrPort` + `.Addr().Unmap()` to reject unspecified, loopback, RFC 1918 / RFC 4193 `IsPrivate()`, link-local/`169.254.169.254`, multicast, IPv4-mapped IPv6, and NAT64 `64:ff9b::/96` right before `connect()` so DNS rebinding has zero TOCTOU window), and set `http.Client.CheckRedirect` to reject or re-validate every redirect hop.
+  - **Cryptography & secrets:** Use `crypto/rand` (`crypto/rand.Read`; `crypto/rand.Text` on Go 1.24+ — never `math/rand` or `math/rand/v2`) for keys, nonces, tokens, and session IDs. Compare secrets, MACs, and bearer tokens with `crypto/subtle.ConstantTimeCompare`. Zero sensitive byte slices (`clear(secretBytes)`) when finished, and omit secret fields from `fmt.Stringer`, `GoStringer`, `slog.LogValuer`, and JSON marshaling (`json:"-"`).
+  - **HTTP server & client hardening:** Never use `http.ListenAndServe` or `http.DefaultServeMux` in production; construct `&http.Server{}` with explicit `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, `IdleTimeout`, and `MaxHeaderBytes` (Slowloris defense). Never use `http.DefaultClient` / `http.Get` / `http.Post` (which have `Timeout: 0` and hang indefinitely); use a dedicated `&http.Client{Timeout: ...}` plus per-request context deadlines. Apply `http.CrossOriginProtection` (Go 1.25+; Fetch-Metadata `Sec-Fetch-Site` + `Origin` validation with explicit reviewable exemptions) on cookie-authenticated routes.
+  - **SSRF & DNS-rebinding defense:** On outbound user-influenced URLs, allowlist schemes (`https`) and ports, and check the address actually dialed inside `&net.Dialer{Control: ...}` (`netip.ParseAddrPort(address)`, then `.Addr().Unmap()` so IPv4-mapped IPv6 is judged as IPv4) right before `connect()`, so DNS rebinding has zero TOCTOU window. `IsGlobalUnicast()` is **not** a public-address test (it is true for `10.0.0.1` and `100.64.0.1`), and `IsPrivate()` covers only RFC 1918 and RFC 4193. Reject unless `IsGlobalUnicast() && !IsPrivate()` (this drops unspecified, loopback, link-local including `169.254.169.254`, multicast, and broadcast) **and** the address is outside an explicit `netip.Prefix` deny list: `0.0.0.0/8`, CGNAT `100.64.0.0/10`, `192.0.0.0/24`, documentation `192.0.2.0/24` / `198.51.100.0/24` / `203.0.113.0/24` / `2001:db8::/32`, benchmarking `198.18.0.0/15`, reserved `240.0.0.0/4`, NAT64 `64:ff9b::/96` and `64:ff9b:1::/48`, Teredo and IETF protocol assignments `2001::/23`, and 6to4 `2002::/16`. Set `http.Client.CheckRedirect` to reject or re-validate every redirect hop.
 
 # 2. Supply Chain Security & Dependencies
 
@@ -75,6 +79,7 @@ Every third-party module in `go.mod` is code that can execute during tests/tools
   - Use sentinel errors (`var ErrNotFound = errors.New("order: not found")`) when callers only need to branch on identity (`errors.Is(err, ErrNotFound)`).
   - Use small concrete error structs (`type DecodeError struct { Offset int; Err error }`) implementing `Error() string` and `Unwrap() error` when callers need structured context (`errors.As(err, &decErr)`). Avoid heap-heavy error allocations on hot failure paths.
   - Never inspect `err.Error()` strings for control flow; error text is for humans and logs.
+  - **Typed-nil trap:** A nil `*MyErr` stored in an `error` interface is `!= nil`, so the caller sees a failure that did not happen. Declare the return as `error` and `return nil` explicitly; never return a typed pointer variable that may be nil through an interface.
 - **Wrap with context, don't stutter, don't log-and-return:**
   - Format error strings in lowercase without punctuation and without "failed to" or "error while" filler (`fmt.Errorf("read header at %d: %w", offset, err)` — Google Go Style).
   - Use `%w` when wrapping an error whose type/identity you intentionally expose as part of your API contract; use `%v` at trust or abstraction boundaries so callers do not couple to internal storage/RPC errors.
@@ -84,9 +89,12 @@ Every third-party module in `go.mod` is code that can execute during tests/tools
   - On writable files/streams, a bare `defer f.Close()` silently drops buffered-write or `fsync` errors! Close explicitly and check the error before returning (while keeping a safety `defer f.Close()` in case of early error return), or assign to a named return `err` inside `defer`.
   - Always check `rows.Err()` / `scanner.Err()` after iteration loops, and on HTTP clients always drain bounded remaining bytes (`_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))`) and `resp.Body.Close()` so the underlying keep-alive TCP connection can be reused.
 - **Goroutine lifecycle, contexts, and lock discipline:**
-  - **Every goroutine has an owner and a stop signal:** Never launch a fire-and-forget `go fn()`. Any function that spawns a goroutine must either wait for it to finish before returning (`sync.WaitGroup`, `errgroup.Group`) or expose an explicit `Shutdown(ctx)` / `Close()` that signals cancellation and waits for exit. Prefer synchronous functions — let the caller decide whether to run them concurrently.
+  - **Every goroutine has an owner and a stop signal:** Never launch a fire-and-forget `go fn()`. Any function that spawns a goroutine must either wait for it to finish before returning (`sync.WaitGroup`, whose `wg.Go(fn)` on Go 1.25+ removes `Add`/`Done` mismatches, or `errgroup.Group`) or expose an explicit `Shutdown(ctx)` / `Close()` that signals cancellation and waits for exit. Prefer synchronous functions — let the caller decide whether to run them concurrently.
   - **Bound concurrency:** Never spawn one goroutine per input item (`for _, x := range items { go process(x) }`). Use `errgroup.Group` with `g.SetLimit(n)`, a fixed worker pool, or a bounded semaphore.
-  - **Context propagation:** Accept `ctx context.Context` as the first parameter of every blocking, I/O, or long-running function; never store a `Context` in a struct field. Check `ctx.Err()` in expensive CPU loops and `select` on `<-ctx.Done()` alongside every channel send/receive so cancelled operations cannot leak goroutines.
+  - **Context propagation:** Accept `ctx context.Context` as the first parameter of every blocking, I/O, or long-running function; never store a `Context` in a struct field. Check `ctx.Err()` in expensive CPU loops and `select` on `<-ctx.Done()` alongside every channel send/receive so cancelled operations cannot leak goroutines. Call `defer cancel()` right after every `context.WithCancel` / `WithTimeout` / `WithDeadline`; a dropped cancel leaks the timer and child context until the parent ends (`go vet` `lostcancel`).
+  - **Channel ownership:** Only the sending side closes a channel, exactly once, and only when receivers need the end-of-stream signal. Never close from the receiver or from one of several senders (a send on a closed channel panics); with several senders, signal stop through a context or a separate done channel and let one owner close after `wg.Wait()`.
+  - **Maps are not safe for concurrent use:** One writer plus any other reader or writer is a fatal runtime error (`concurrent map writes`) that `recover` cannot catch. Guard shared maps with a `sync.Mutex`, confine them to one goroutine, or publish read-only snapshots through `atomic.Pointer[T]`.
+  - **Graceful shutdown:** In `main`, derive the root context from `signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)` (with `defer stop()`), then on cancellation call `srv.Shutdown(shutdownCtx)` with a fresh bounded timeout context and wait for owned goroutines, so in-flight requests finish and deferred cleanup runs.
   - **Never copy `sync` primitives:** `sync.Mutex`, `sync.RWMutex`, `sync.WaitGroup`, `sync.Once`, `sync.Pool`, and `sync/atomic` types (`atomic.Int64`, `atomic.Value`) must never be copied after first use — structs containing them must be passed by pointer (`go vet -copylocks`).
   - **Boundary recovery only:** Use `recover()` only at top-level server/worker/FFI boundaries to log the stack, increment a crash metric, and fail the request cleanly — never as try/catch control flow inside library logic.
 
@@ -94,7 +102,7 @@ Every third-party module in `go.mod` is code that can execute during tests/tools
 
 ## Caller-Owned & Append-Style APIs (`https://go.dev/wiki/Performance`)
 
-- **Append-style byte/slice outputs:** Model hot formatting, serialization, and encoding functions on `strconv.AppendInt` and `encoding.BinaryAppender`:
+- **Append-style byte/slice outputs:** Model hot formatting, serialization, and encoding functions on `strconv.AppendInt` and `encoding.BinaryAppender` (Go 1.24+):
   ```go
   // AppendRecord appends the encoded record to dst and returns the extended slice.
   // Allocates nothing if cap(dst)-len(dst) >= r.EncodedLen().
@@ -111,7 +119,7 @@ In Go, whether an object allocates on the stack (free) or escapes to the heap (G
 
 1. **Return small/medium structs by value, not pointer:** Returning `*Result` forces `Result` to escape to the heap because it outlives the callee's stack frame. Returning `Result` by value stays in CPU registers (Go's register ABI passes up to 9 integer and 15 float registers) or on the caller's stack frame. Pass pointers downward (`func parse(in []byte, out *Result) error`) when `Result` is large or reused.
 2. **Avoid boxing into interfaces on hot paths:** Assigning a non-pointer value to `any` / `io.Reader` / `error` or passing it to `fmt.Printf` / `log.Printf` often forces a heap allocation unless the compiler can devirtualize and prove it does not escape.
-3. **Beware variable-sized `make([]T, n)`:** If `n` is not a compile-time constant (or exceeds the compiler's implicit stack limit, typically 64 KiB), `make([]T, n)` escapes to the heap. For small bounded temporaries, slice a fixed stack array with a heap fallback:
+3. **Beware variable-sized `make([]T, n)`:** When `n` is not a compile-time constant, the backing array goes to the heap unless it does not escape *and* is tiny: Go 1.25+ keeps such a backing store on the stack only up to 32 bytes, and older compilers always heap-allocate it. A constant-size non-escaping `make` stays on the stack up to the implicit limit (64 KiB). For small bounded temporaries larger than a few words, slice a fixed stack array with a heap fallback:
    ```go
    var stackBuf [256]byte
    var buf []byte
@@ -136,17 +144,16 @@ In Go, whether an object allocates on the stack (free) or escapes to the heap (G
 - **Prefer `[]byte` over `string` for mutable data:**
   - Strings in Go are immutable; every modification, concatenation, or `string(b)` / `[]byte(s)` conversion allocates and copies memory (except specific compiler peepholes: `m[string(b)]` map lookups, `for range []byte(s)`, and `strings.Builder.String()`).
   - Keep wire/file data as `[]byte` through parsing and transformation (`bytes.IndexByte`, `bytes.Cut`, `bytes.TrimSpace`). When building a `string`, use `strings.Builder` with a single `b.Grow(n)` upfront — never concatenate with `+` in a loop.
+- **`unsafe` only with a measured win and a stated invariant:** Keep `unsafe` out of ordinary code. Where a profile justifies it (`unsafe.String` / `unsafe.Slice` to skip a copy), isolate it in one small function with a comment stating the invariant (the bytes are never mutated while the string lives; the memory outlives the view), never keep a `uintptr` across statements (the GC does not track it), follow the `unsafe.Pointer` conversion patterns in the package docs, and run `go vet` (`unsafeptr`) and `-race` tests over it.
 - **Optimize string conversions with `strconv`, not `fmt`:**
   - Never use `fmt.Sprintf("%d", n)` or `fmt.Sprint` to convert primitives on hot paths — `fmt` parses the format string at runtime and boxes arguments into `any`.
   - Use `strconv.Itoa`, `strconv.FormatInt`, `strconv.ParseInt`, or zero-allocation `strconv.AppendInt(dst, n, 10)` / `strconv.AppendFloat` / `strconv.AppendBool`.
 
 # 5. Performance, Speed, and Mechanical Sympathy
 
-- **Use concrete structs instead of interfaces for hot paths:**
-  - Interface method calls require an indirect lookup through the `itab`, prevent inlining unless the compiler can devirtualize the call site, and often cause both the receiver and arguments to escape to the heap.
-  - In tight loops, parsers, and compute kernels, depend directly on concrete struct types (`*bytes.Buffer`, `*bufio.Reader`, domain value structs). When an algorithm must operate over a few concrete types without heap boxing, use generics (`func scan[R io.Reader](r R)`) rather than an interface parameter, and benchmark both code size and throughput.
+- **Generics instead of interface parameters in hot kernels:** Per principle 3, tight loops, parsers, and compute kernels depend on concrete types (`*bytes.Buffer`, `*bufio.Reader`, domain value structs). When an algorithm must operate over a few concrete types without heap boxing, use generics (`func scan[R io.Reader](r R)`) rather than an interface parameter, and benchmark both code size and throughput.
 - **Struct field layout, cache locality, and GC `noscan` data:**
-  - **Eliminate alignment padding:** Order struct fields from largest alignment to smallest (`*T` / `[]T` / `string` / `int64` / `float64` [8–24B], then `int32` / `uint32` [4B], `uint16` [2B], `bool` / `uint8` [1B]). Shrinking a struct from 40 to 32 bytes fits two more instances per 64-byte cache line and moves it into a smaller allocator size class (check with `fieldalignment`).
+  - **Eliminate alignment padding:** Order struct fields from largest alignment to smallest (`*T` / `[]T` / `string` / `int64` / `float64` [8–24B], then `int32` / `uint32` [4B], `uint16` [2B], `bool` / `uint8` [1B]). Shrinking a struct from 40 to 32 bytes fits two more instances per 64-byte cache line and moves it into a smaller allocator size class. Apply this to high-cardinality and hot structs only; elsewhere keep fields in the order that reads best. `fieldalignment` (from `golang.org/x/tools`) is an advisory tool to run on those structs, not a global lint gate, because it would also reorder deliberate hot/cold layouts.
   - **Hot/cold splitting:** Keep fields read on every loop iteration in the first 64 bytes of the struct; move cold fields (creation timestamps, debug metadata, error details) to the end or behind a pointer so hot scans don't pull cold data into L1 cache.
   - **False sharing:** Pad independent atomic counters mutated concurrently by different cores (`_ [56]byte` after an `atomic.Int64`) so they don't bounce the same 64-byte cache line across CPU cores.
   - **Pointer-free (`noscan`) data structures:** The Go garbage collector completely skips scanning heap spans whose element type contains **no pointers** (`noscan`). A `string` (pointer + len) or `*Node` forces the GC to trace every element on every mark cycle; a `[16]byte` fixed array, integer index (`uint32` offset into a flat `[]byte` arena), or pointer-free struct costs **zero GC mark time** regardless of how many millions of items exist in memory.
@@ -160,44 +167,11 @@ In Go, whether an object allocates on the stack (free) or escapes to the heap (G
   - Keep mutex critical sections restricted to pure in-memory reads/writes; never perform network/disk I/O, JSON encoding, logging, or heavy allocations while holding a lock.
 - **Hoist bounds checks (BCE) & avoid large `range` value copies:**
   - Check length once before a loop or multi-byte read (`if len(b) < 8 { return ... }; _ = b[7]`) or use `for i := range slice` so the compiler eliminates per-element bounds checks (`go build -gcflags="-d=ssa/check_bce/debug=1"`). When iterating over a slice of large structs, index directly (`for i := range items { item := &items[i] ... }`) instead of `for _, item := range items`, which copies every struct by value on each iteration (`rangeValCopy`).
-- **Profile with `pprof`, `trace`, and PGO (`https://go.dev/wiki/Performance`):**
-  - Never guess where a bottleneck lives. Follow the standard Go performance workflow:
-    1. Write a benchmark (`func BenchmarkX(b *testing.B)` with `b.ReportAllocs()`), run `-count=10`, and verify statistically significant wins with `benchstat old.txt new.txt`.
-    2. Profile CPU (`go test -cpuprofile=cpu.out`), heap allocations (`-memprofile=mem.out`, inspecting `-alloc_objects` and `-alloc_space` for GC churn, and `-inuse_space` for retention), blocking (`-blockprofile`), and mutex contention (`-mutexprofile`). Expose `net/http/pprof` only on a loopback or authenticated admin listener, never on a public mux.
-    3. Run `go tool trace` when CPU isn't saturated but latency is high (diagnosing GC pauses/assists, syscall stalls, channel contention, or poor goroutine scheduling).
-    4. Inspect hot-loop assembly with `go tool pprof -list=FuncName` or `go tool objdump -s FuncName`.
-    5. Commit a representative production CPU profile as `default.pgo` in the `main` package directory so `go build` automatically enables **Profile-Guided Optimization** (typically 2–14% throughput improvement via aggressive cross-package inlining and interface devirtualization).
+- **Measure before and after; never guess where a bottleneck lives:** Write a benchmark (`for b.Loop()` with `b.ReportAllocs()`), run `-count=10`, compare with `benchstat`, then profile. The full workflow (CPU, heap, block, and mutex profiles, `go tool trace`, assembly inspection, PGO with `default.pgo`) is in `references/profiling-and-pgo.md`; load it before optimizing a hot path. Expose `net/http/pprof` only on a loopback or authenticated admin listener, never on a public mux.
 
 # 6. Code Size, WebAssembly (`wasm` / `wasip1`), and TinyGo
 
-## Why Go Binaries Grow & How to Shrink Standard (`gc`) Builds
-
-The standard Go compiler (`gc`) bundles a concurrent garbage collector, M:N goroutine scheduler, stack unwinder, DWARF debug sections, symbol tables, and runtime type/reflection metadata for every reachable type.
-
-- **Strip debug & symbol tables in release builds:** Build with `-trimpath -ldflags="-s -w"` (`-s` omits the symbol table; `-w` omits DWARF debug info, cutting binary size by ~25–35% while keeping panic stack traces intact).
-- **Never break linker dead-code elimination (`cmd/link`):**
-  - The Go linker prunes unreachable functions and methods, **unless** any reachable package calls `reflect.Value.MethodByName`, `reflect.Type.MethodByName`, or `reflect.Type.Method(i)` with a non-constant name. Once dynamic method lookup is reachable, the linker must conservatively retain **every exported method on every reachable type** in the binary!
-  - Audit unexpected binary bloat with `go version -m <bin>`, `go tool nm -size <bin> | sort -rn | head -n 40`, or `-ldflags="-dumpdep"`.
-- **Avoid heavy transitive imports in size-sensitive binaries:**
-  - Importing `net/http`, `fmt`, `encoding/json`, `regexp`, or `reflect` pulls in large runtime and formatting tables. In tiny CLI tools, init containers, or Wasm modules, use `strconv` + `os.Stdout.Write` instead of `fmt`, and zero-reflection parsers instead of `encoding/json`.
-- **Keep generic bodies thin:** Go uses GC-shape stenciling with dictionaries, so all pointer types share one instantiation, but distinct value shapes (`int32`, `int64`, structs) instantiate separate machine code. When a generic function has a large body that does not depend on `T`'s layout, extract a non-generic inner helper.
-- **Static lookup tables:** Declare large read-only lookup tables as package-level `var` arrays (or `//go:embed` byte slices), not giant `const` expressions materialized at every call site.
-
-## WebAssembly (`https://go.dev/wiki/WebAssembly`) & TinyGo
-
-Go supports two primary WebAssembly targets:
-- **Browser / JS Host (`GOOS=js GOARCH=wasm`):** Uses `syscall/js` to interact with browser DOM/JS APIs and requires the `wasm_exec.js` host bridge.
-- **Server / Edge / Sandbox WASI (`GOOS=wasip1 GOARCH=wasm`):** Runs in WASI runtimes (Wasmtime, Wazero, Spin, Envoy/proxy-wasm) over standard POSIX-like syscalls without `syscall/js` or `wasm_exec.js`.
-
-### Why Standard Go `.wasm` Is Too Fat for the Web — and How TinyGo Fixes It
-
-- **The problem:** Compiling even a trivial program with standard Go (`GOOS=js GOARCH=wasm go build`) produces a **2 MB to 12+ MB** `.wasm` binary because `gc` links the full goroutine scheduler, concurrent GC, and reflection metadata. For browser applications where users must download, parse, and compile the `.wasm` payload before execution, multi-megabyte binaries severely degrade page load and Time-to-Interactive.
-- **The TinyGo fix:** **TinyGo** (`tinygo build -o app.wasm -target=wasm -opt=z -no-debug` or `-target=wasip1`) compiles Go via LLVM with a minimal runtime, configurable GC (`-gc=conservative`, or `-gc=leaking` for short-lived stateless WASI invocations), and LLVM whole-program dead-code elimination — shrinking equivalent `.wasm` binaries from megabytes down to **tens of kilobytes**.
-- **Engineering rules for Wasm and TinyGo:**
-  1. **Test with `tinygo` in CI from day one:** TinyGo does not support the full Go standard library (`net/http` servers) or unrestricted reflection. Retrofitting a large standard-Go codebase to TinyGo late in development fails on transitive dependencies that rely on `reflect`. Keep core packages reflection-free and run `tinygo build` / `tinygo test` in CI from the start.
-  2. **Isolate host bindings behind build tags:** Keep `syscall/js` and `//go:wasmimport` glue in `*_js.go`, `*_wasip1.go`, or `*_wasm.go` files. Keep core computation in pure, platform-independent `.go` files that can be tested natively with `go test -race` and `go test -fuzz`.
-  3. **Minimize JS↔Wasm boundary crossings (`syscall/js`):** Every `js.Value.Get` / `Set` / `Call` crosses the Wasm host bridge and allocates wrapper handles. Instead of passing fields element-by-element, batch data in a flat byte buffer and copy once via `js.CopyBytesToGo` / `js.CopyBytesToJS` over a JS `Uint8Array`. Always call `.Release()` on `js.FuncOf` callbacks when unregistered to avoid leaking browser heap objects, and never block the main UI thread in `GOOS=js` (spawn a goroutine for channel waits or async fetches).
-  4. **Pair the exact `wasm_exec.js` and optimize the pipeline:** Upstream Go (`$(go env GOROOT)/lib/wasm/wasm_exec.js`) and TinyGo (`$(tinygo env TINYGOROOT)/targets/wasm_exec.js`) ship incompatible `wasm_exec.js` files that must match the exact compiler and version used to build the `.wasm` artifact. Post-process release `.wasm` files with Binaryen (`wasm-opt -Oz`), pre-compress with Brotli (`.wasm.br`) and Gzip (`.wasm.gz`) at build time, serve with `Content-Type: application/wasm`, and load via `WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject)`.
+Load `references/code-size-wasm-tinygo.md` when binary size matters (small CLI tools, init containers, embedded) or the target is `GOOS=js`, `GOOS=wasip1`, or TinyGo. It covers linker dead-code elimination (and the `reflect` `MethodByName` trap that disables it), heavy transitive imports, generic stenciling, static tables, the two Wasm targets, and the TinyGo rules. Ordinary servers need only the release flags in section 2.
 
 # 7. Project Structure, Packages, and Google Go Style
 
@@ -246,6 +220,8 @@ Go supports two primary WebAssembly targets:
   - Use table-driven tests (`for _, tc := range cases { t.Run(tc.name, func(t *testing.T) { ... }) }`) and compare structured outputs with `cmp.Diff` (`github.com/google/go-cmp/cmp`) or standard `slices.Equal`/`maps.Equal` rather than heavy assertion frameworks.
   - Prefer testing against real in-memory implementations or fakes over brittle mock frameworks.
   - Write native fuzz tests (`func FuzzParseFoo(f *testing.F)`) for every parser, decoder, validator, or state machine exposed to external input.
+  - Write benchmark bodies as `for b.Loop() { ... }` (Go 1.24+; `for range b.N` before that) with `b.ReportAllocs()`.
+  - Test timeouts, retries, and tickers on virtual time with `testing/synctest` (`synctest.Test`, Go 1.25+) instead of real sleeps, and use `t.Context()` (Go 1.24+) for a context cancelled when the test ends.
   - Lock down zero-allocation hot paths in unit tests with `if allocs := testing.AllocsPerRun(100, fn); allocs > 0 { t.Fatalf("got %v allocs, want 0", allocs) }`.
 
 # 9. Enforcement & Build Gate
@@ -264,7 +240,7 @@ go test -mod=readonly -race ./...
 go mod verify
 govulncheck ./...
 
-# 4. Static analysis & struct padding check
+# 4. Static analysis
 golangci-lint run
 ```
 
@@ -275,7 +251,7 @@ version: "2"
 
 linters:
   enable:
-    - govet          # Bug and struct-padding checks (see settings below)
+    - govet          # Bug checks (copylocks, lostcancel, unsafeptr, ...) plus shadow below
     - staticcheck    # Comprehensive bug, performance, and deprecation checks
     - errcheck       # Unchecked error returns
     - errorlint      # Proper errors.Is / errors.As / %w usage
@@ -291,7 +267,6 @@ linters:
   settings:
     govet:
       enable:
-        - fieldalignment
         - shadow
 ```
 
@@ -299,8 +274,8 @@ linters:
 
 Before declaring a change complete, review the diff against these questions:
 
-- **Untrusted input:** Where is the entry validation gate for every external value? Can any input trigger a panic (slice bounds, nil deref, type assertion), an integer wrap-around, a path traversal, or an uncapped `make` / `io.ReadAll`?
-- **Allocations & escape analysis:** Where does this allocate on the heap (`go build -gcflags="-m"`)? Are slices/maps pre-sized, temporary buffers pooled (`sync.Pool` storing pointers) or caller-provided (`dst []byte`), strings avoided for mutation, and `strconv` used instead of `fmt`?
-- **Performance & layout:** Are interfaces used on a hot path where concrete structs belong? Is `defer` inside a loop? Are hot structs field-aligned (`fieldalignment`) and pointer-free (`noscan`) where possible?
-- **Concurrency & reliability:** Does every spawned goroutine have a bounded count, a `ctx.Done()` exit path, and a waiter? Are all errors (including write `Close()` and `rows.Err()`) checked? Does `go test -race` pass?
-- **Code size, Wasm & supply chain:** Did this add a dependency that 20 lines of stdlib code could replace? Does it use `reflect.MethodByName` (breaking linker DCE)? If targeting WebAssembly/TinyGo, does `tinygo build -target=wasm -opt=z -no-debug` succeed with minimal JS↔Wasm bridge crossings?
+- **Untrusted input:** Which values come from outside, where is each one's validation gate, and can any reach a panic, an integer wrap, a path or URL it should not, or an uncapped allocation or read before it?
+- **Failure paths:** Is every error checked and handled exactly once, including `Close()` on writes and iterator `.Err()`? Can a nil pointer come back as a non-nil `error`?
+- **Goroutines:** For each one started: who waits for it, what stops it, and what bounds how many exist? Who closes each channel? Does `go test -race` pass?
+- **Hot paths only:** Where does this allocate per operation (`-gcflags="-m"`, `b.ReportAllocs()`), and is the claim measured rather than assumed?
+- **Dependencies & size:** Did this add a dependency that 20 lines of stdlib code could replace? If the binary is size-sensitive or targets Wasm/TinyGo, were the review questions in `references/code-size-wasm-tinygo.md` checked?

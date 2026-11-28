@@ -7,15 +7,19 @@ description: >-
   field masks, Zero-Trust security, and minimal surface. Use when adding or
   changing an endpoint, RPC, public function signature, tool schema, or error
   contract, or when reviewing an API diff.
-last_updated: 2026-11-15
+last_updated: 2026-11-28
 ---
 
 # First-Principles API Design (`api-design`)
 
 Designs and reviews **HTTP/REST, gRPC/Protobuf, streaming, webhook, and library/tool
-APIs** so they are **effortless for both human developers and LLM/agent callers to
-use correctly**, **fast at scale**, **hardened against abuse and reconnaissance**,
-and **radically minimal in surface area**.
+APIs** so they are **effortless to use correctly** (for developers, and for
+LLM/agent callers when those are an intended use case), **fast and cheap at scale**,
+**hardened against abuse and reconnaissance**, and **minimal in surface area**.
+
+**Start from the problem:** list the typical caller workflows and their volume, then
+count round-trips, payload bytes, and billed or metered calls per workflow. Shape
+the API so the common workflow is one or two cheap calls; the rules below serve that.
 
 Consult [references/errors-batching-and-security.md](references/errors-batching-and-security.md)
 for the two-horizon error schema (`RFC 9457` / gRPC `BadRequest`), safe vs. leaky
@@ -48,6 +52,25 @@ long-term maintenance and security liability:
    * Evolve APIs additively (new optional request fields with safe defaults, new
      response fields that clients ignore when unknown). Bump major versions (`/v2`,
      `package foo.v2`) only when an invariant fundamentally changes.
+4. **When LLM agents are intended callers (tool or function-calling surface):**
+   Apply this item only then; it is protocol-neutral.
+   * **Keep descriptions dry — never repeat the schema in prose:** Tool and
+     parameter descriptions state *what* it does and *when* to call it; declare
+     types, `enum` values, defaults, and bounds in the input schema (saves
+     prompt tokens and prevents doc/schema drift).
+   * **Atomic, composable tools & raw inputs:** Accept raw user inputs instead of
+     forcing the agent to do arithmetic/formatting, avoid hardcoding flow-control
+     rules (`"don't call B after A"`) in descriptions, and return consistent
+     post-update state.
+   * **Count tokens as cost:** Every tool definition and every response is paid
+     for on each turn. Keep the tool count small, return only the fields the task
+     needs, and declare an output schema only where the caller chains on the
+     result. If errors come back as structured values, the output schema must
+     admit the error shape, or validation swallows the self-correction hints.
+   * **Safety metadata is never enforcement:** Mark read-only, destructive or
+     irreversible, and untrusted-content tools with whatever annotations the
+     protocol offers, and still enforce authorization and user confirmation
+     server-side, outside the agent's control.
 
 ---
 

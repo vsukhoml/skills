@@ -6,7 +6,7 @@ description: >-
   shortcuts, mistake-proofing (constraints, previews, undo), and microcopy.
   Use when designing or reviewing a workflow, form, dashboard, navigation,
   shortcut set, or confirmation and error text.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # UI Task Ergonomics, Dashboards & Poka-Yoke (`ui-ergonomics`)
@@ -67,6 +67,15 @@ Measure control efficiency as **physical + cognitive time per task**, not merely
    * **Ban Steering-Law tunnels ($T = a + b \int ds / W(s)$):** Replace cascading
      hover submenus and 2 px splitter/scrollbar hunting with click-pinned menus,
      command palettes, or wide grab zones (`>= 8–12 px` invisible hit halo).
+   * **Composable states & spatial continuity:** Give every control distinct
+     **hover, active/press, and keyboard-focus** feedback on separate visual
+     channels (e.g., elevation/surface shift for hover, subtle press/scale for
+     active, outer ring for `:focus-visible`) so combined states (`hover + press +
+     focus`) remain legible. Anchor popovers/dropdowns to their invoking trigger
+     and animate open from the touching edge (`transform-origin` / native popover
+     anchoring); prefer native declarative disclosures (`popover`/`popovertarget`,
+     `<details>`, native sheets) and native scroll-snap rails over custom z-index
+     overlays or JS touch-drag listeners.
 2. **KLM-GOMS — Eliminate Hand-Homing (`H ≈ 0.4 s` each way) via Keyboard Paths:**
    * Switching hands `Keyboard -> Mouse -> Keyboard` + pointing (`P ≈ 1.1 s`)
      adds `~2 s` per field! High-frequency workflows must support **zero-homing
@@ -138,12 +147,19 @@ order of strength:
   state (URL query params on Web, copyable deep-link / CLI args / persisted
   workspace state on Desktop/TUI, state restoration on Mobile) so Back/Forward,
   refresh/relaunch, and sharing a link with a teammate preserve exact context.
-* **Preserve user input & focus across async updates:** Background polling,
-  streaming refreshes, or UI hydration **must never** steal focus, reset cursor/
-  scroll offset, or overwrite in-progress user typing! Keep pending buttons at
-  their **exact original width with their text label intact** alongside the busy
-  indicator, and apply **anti-flicker hysteresis** (`~150 ms` delay before
-  showing a spinner/skeleton; `~300 ms` minimum hold once shown).
+* **Preserve user input, reading position & zero unsolicited interruptions:**
+  Never open unsolicited modals, promos, or popovers on load; keep legally
+  required notices (e.g., cookie consent) non-modal and **`< 15%` viewport
+  height** with a clear labeled dismiss action, and reserve blocking modal
+  dialogs strictly for consequential actions (deleting, paying, editing sensitive
+  data). Reserve intrinsic dimensions (`width`/`height`/aspect-ratio) for async
+  media/embeds and **never inject content above the current viewport scroll
+  position** while a user reads. Background polling, streaming refreshes, or UI
+  hydration **must never** steal focus, reset cursor/scroll offset, or overwrite
+  in-progress user typing! Keep pending buttons at their **exact original width
+  with their text label intact** alongside the busy indicator, and apply
+  **anti-flicker hysteresis** (`~150 ms` delay before showing a spinner/skeleton;
+  `~300 ms` minimum hold once shown).
 * **Locale-aware numeric & paste Poka-Yoke:** Never silently misparse `1.234` vs
   `1,234` across locales — accept canonical pasted formats, trim stray whitespace,
   and echo the parsed magnitude/currency clearly before commitment.
@@ -168,6 +184,8 @@ order of strength:
 | High-frequency table/form workflow requires `Mouse -> Keyboard -> Mouse` per item | Add keyboard navigation, auto-focus, `Enter`/`Esc`, and shortcut hints |
 | Cascading hover-only submenu or `< 6 px` resize/action target | Use click-opened menu / command palette and >= 24 px pointer floor (>= 44–48 dp/pt touch) |
 | `"Are you sure?"` modal on a routine reversible action | Delete modal; execute immediately and add **Undo** (`Cmd/Ctrl+Z` + toast) |
+| Unsolicited modal/promo on load, or async banner shifts text under reader | Remove on-load modals (keep legal notices non-modal `< 15%` viewport); reserve media size and never insert above scroll |
+| Hover, press, and focus share one style or hover-only actions vanish on touch | Use separate visual channels per state; reveal inline actions on `:focus-within` and by default on `@media (hover: none)` |
 | Destructive button sits adjacent to `Save` or says `"OK"` / `"Confirm"` | Separate spatially, apply danger token, name exact verb + target count |
 | Numeric input or table column omits unit, currency, or timezone | Add explicit unit suffix/adornment (`ms`, `GiB`, `USD`, `UTC`) |
 | Disabled submit button with zero explanation of what is missing | Keep enabled and validate inline on submit, or surface missing prerequisite beside control |

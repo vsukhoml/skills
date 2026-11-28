@@ -6,7 +6,7 @@ description: >-
   CJK and emoji width, BiDi, line wrapping, IME, and truncation. Use when
   choosing fonts or type sizes, rendering or measuring text, aligning numbers
   in tables, or fixing Unicode, emoji, RTL, or truncation bugs.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # First-Principles Typography, Data Legibility & Text Rendering (`ui-typography`)
@@ -40,6 +40,12 @@ set of **semantic role tokens**:
      blur stems on HiDPI and low-DPI alike) and **never use weight `< 400`** at
      `<= 16` logical px or light-on-dark polarity where stem irradiation erodes
      strokes (`ui-colors`).
+   * **Normalize x-height across fallbacks & mixed families:** When loading web
+     fonts over fallbacks or mixing inline monospace (`<code>`) inside proportional
+     prose, mismatched x-heights distort perceived size and trigger layout shift
+     (CLS). Normalize visual scale to the primary font's x-height/cap-height/
+     ch-width (web: `font-size-adjust: from-font` or explicit aspect ratio, with
+     matched-metric fallbacks or `@font-face` `size-adjust`/`ascent-override`).
 2. **User-scalable units & optical floors (`ui-accessibility`):**
    * Express sizes in **OS-scalable units** (`rem`, Android `sp`, Apple `Dynamic
      Type` styles, Qt/GTK logical point scale) so `200%` user font scaling works
@@ -59,6 +65,13 @@ set of **semantic role tokens**:
    * **ALL-CAPS restraint:** Never set full sentences in uppercase (`10–15%` slower
      word-shape recognition). Limit uppercase to short `1–3` word micro-labels/
      badges with **`+0.04em` to `+0.08em`** tracking.
+   * **Optical text-box trimming for compact UI labels:** Font ascender/descender
+     "ghost space" makes single-line badges, buttons, and icon+label rows look
+     vertically off-center even under geometric centering (`ui-layout`). Trim
+     leading to **cap-height + alphabetic baseline** on compact UI controls and
+     flush-top headings (web: `text-box: trim-both cap alphabetic` or
+     `trim-start cap alphabetic`; native baseline/cap-height guides) — **never** on
+     multi-line body prose where leading governs reading rhythm.
 
 ---
 
@@ -99,13 +112,24 @@ misreading an order of magnitude:
      empty-state explanations, and modal body copy even inside wide panes.
    * **Never full-justify UI text** (`text-align: justify` creates uneven "rivers"
      of whitespace, especially in narrow cards or at `200%` zoom).
-2. **Intentional wrapping & long-token safety:**
-   * Balance short multi-line headings (`text-wrap: balance` or natural width caps)
-     and break long unspaced URLs, file paths, or stack-trace symbols cleanly inside
-     their container (`overflow-wrap: anywhere` / `WrapMode::WordOrChar`) so a single
-     `180-char` token never blows out viewport width.
+2. **Intentional wrapping, orphan prevention & long-token safety:**
+   * **Short headings & table headers:** Apply balanced wrapping (`text-wrap:
+     balance`, capped at ~`6–10` lines) **only** to short headings/titles — never
+     globally (`*`, expensive binary-search layout) and avoid on visibly bordered/
+     filled boxes where trailing empty space looks broken.
+   * **Multi-line prose (`>= 3` lines):** Prefer orphan-preventing wrapping
+     (`text-wrap: pretty` on `p`, `li`, `blockquote`) selectively — avoid globally
+     on massive text views where look-back wrapping adds layout cost.
+   * **Single-line chrome & long tokens:** Use `text-wrap: nowrap` (preferred over
+     legacy `white-space: nowrap`) with explicit overflow/ellipsis for tabs/chips.
+     Use **`overflow-wrap: break-word`** for ordinary prose, and restrict
+     **`overflow-wrap: anywhere`** (or `WrapMode::WordOrChar`) to elements carrying
+     long unbroken tokens (`a`, `code`, URLs, paths, hashes) so a `180-char` token
+     never blows out viewport width without letting flex/table `min-content` sizing
+     shatter ordinary words mid-word!
 3. **Smart, Recoverable Truncation (`…`):**
-   * Never truncate form labels, warning banners, or error messages — wrap them!
+   * Never truncate headings, form labels, warning banners, or error messages —
+     wrap them!
    * In bounded list/tree/table slots, use **middle-ellipsis (`prod-us-east-…-db-09`
      or `/var/log/…/auth.log`)** whenever items share a common prefix (`aws-arn-...`,
      file paths, container names) and differ at the suffix!
@@ -178,4 +202,6 @@ point`, or `1 monospace column`:
 | Body or help text stretches `1,600 px` (`210 ch`) across wide window | Constrain prose container to `<= 65–75 ch` |
 | Hardcoded `px` font sizes ignore OS Dynamic Type / `200%` text zoom | Migrate to semantic role tokens in scalable units (`rem` / `sp` / Dynamic Type) |
 | Weight `300` light grey text at `12 px` on dark background | Use weight `>= 400/500` and verify APCA `\|Lc\| >= 75` (`ui-colors`) |
+| Inline `<code>` looks oversized/tiny or web-font swap shifts layout (CLS) | Normalize x-height via `font-size-adjust: from-font` (or matched fallback metrics) |
+| Icon+label button or pill looks vertically off-center, or `text-wrap: balance` applied globally | Trim compact labels with `text-box: trim-both cap alphabetic`; restrict `balance` to short headings only |
 | Dynamic filename/username scrambles punctuation in RTL/LTR mixed label | Wrap interpolated token in `U+2068`..`U+2069` (`FSI`..`PDI`) or `<bdi>` |

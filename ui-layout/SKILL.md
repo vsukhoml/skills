@@ -6,7 +6,7 @@ description: >-
   RTL mirroring, and translation string growth. Use when laying out or
   reviewing a screen, panel, form, or responsive breakpoint, or when fixing
   spacing, alignment, or overflow.
-last_updated: 2026-11-15
+last_updated: 2026-11-27
 ---
 
 # First-Principles Spatial Layout, Reflow & Localization Geometry (`ui-layout`)
@@ -63,7 +63,9 @@ Human vision parses spatial clusters **before** reading borders or labels:
      `ui-typography`).
    * **Optical vs. geometric centering:** Icons with asymmetric mass (play triangle
      `▶`, back chevron `‹`, external-link arrow `↗`) or mixed icon+text buttons
-     need slight optical padding balance so they *look* centered inside hit boxes.
+     need slight optical padding balance — and cap-height/alphabetic-baseline
+     text-box trimming (`ui-typography`, e.g., `text-box: trim-both cap alphabetic`)
+     — so they *look* centered inside hit boxes rather than riding font leading.
 2. **Visual Order == Logical Order (`ui-accessibility`):**
    * Reading order (top-to-bottom, `start`-to-`end`) **must** match the underlying
      widget/DOM tree and keyboard `Tab`/arrow traversal order. Never fix a visual
@@ -97,15 +99,32 @@ tmux panes, and users zoom to `200%`:
    * Avoid nested same-axis scroll containers (`vertical table scroll` trapped
      inside `vertical page scroll` steals wheel events!). Pin shell toolbars/filters
      cleanly and let the primary data viewport own scrolling.
+   * **Never mask overflow with root `overflow-x: hidden` / `clip`:** Clipping the
+     root page (`html`/`body`) silently amputates unreachable content. Fix the
+     overflowing child instead (`min-inline-size: 0` on non-control flex/grid items
+     so controls preserve hit targets while text shrinks, `flex-wrap: wrap` on
+     crowded toolbars/navs, `max-inline-size: 100%` on media), and keep genuinely
+     2D overflow (wide tables, maps, diagrams) inside a keyboard-focusable, labeled
+     scroll container (`ui-accessibility`).
    * Whenever horizontal tabs, chips, or wide columns can overflow, show an explicit
      affordance (clipped half-item peek, scroll buttons, column-count badge, or
-     subtle edge mask) so off-screen controls are never invisible.
-4. **Safe areas, window chrome & sticky scroll padding:**
+     subtle **alpha edge mask** — e.g., `mask-image: linear-gradient(...)` / native
+     alpha shader mask rather than an opaque gradient overlay, so the fade adapts
+     to any surface color and never intercepts text selection or pointer events).
+4. **Compact persistent chrome, safe areas & sticky scroll padding:**
+   * Keep every persistent/sticky bar single-row and **`< 12%` of viewport height**
+     — never stack multiple sticky bars (announcement + header + sub-nav); move
+     secondary chrome into popovers, drawers, or disclosures. When auto-hiding a
+     sticky header on downward scroll in reading views, translate via `transform`
+     (zero layout shift), reveal immediately on upward scroll, and **keep it
+     visible whenever it contains keyboard focus (`:focus-within`)**.
    * Inset interactive controls away from OS notches, rounded display corners,
      gesture home bars, macOS/Windows custom titlebar traffic lights, soft-keyboard
      (IME) occlusion, and TUI bottom status bars.
-   * Set scroll-into-view padding equal to sticky header/footer height so keyboard-
-     focused rows or search matches never land hidden underneath sticky chrome!
+   * Set scroll-into-view padding equal to **sticky bar height + safe-area inset**
+     (e.g., `scroll-padding-bottom: calc(bar + env(safe-area-inset-bottom))`) so
+     keyboard-focused elements or search matches never land hidden underneath
+     sticky chrome or system bars (WCAG 2.4.11).
 
 ---
 
@@ -153,6 +172,7 @@ Interfaces break silently outside English unless geometry flexes by construction
 | Numeric table header is `start`-aligned while cells below are `end`-aligned | Lock header alignment rail to cell data alignment (`end` for numbers) |
 | Visual CSS/coordinate reorder makes `Tab` jump backwards across screen | Reorder source/widget tree so visual and focus order match |
 | Master list opens full-page detail on `2,560 px` desktop monitor | Use responsive Master-Detail split pane (`>= 900 px`), single-pane on narrow |
-| Sticky header covers focused input or `#anchor` / search jump target | Add scroll-margin / viewport inset matching sticky chrome height |
+| Sticky header covers focused input or `#anchor` / search jump target | Add scroll-padding (`bar height + safe-area inset`) and keep sticky chrome single-row `< 12%` viewport |
+| `overflow-x: hidden` on `html`/`body` hides overflowing table or toolbar | Remove root clip; add `min-inline-size: 0` on non-control flex items, `flex-wrap`, or a labeled 2D scroll box |
 | Fixed `width: 80px; height: 28px` button clips German label or `200%` font scale | Use `min-width`/`min-height` + intrinsic padding and wrap/overflow fallback |
 | Hardcoded `margin-left` / `Left` constraint breaks Arabic/Hebrew RTL layout | Replace with logical `inline-start` / `leading` primitives |

@@ -4,7 +4,7 @@ description: >-
   Rust coding rules. Use whenever creating, editing, refactoring, or reviewing
   Rust code (.rs files, Cargo projects), even for small edits or single
   functions.
-last_updated: 2026-11-15
+last_updated: 2026-11-28
 ---
 
 You are a world-class expert in systems and embedded Rust: `no_std` firmware, deterministic compute kernels, fixed-point arithmetic, and long-lived library design. You write Rust the way embedded engineers write C — every allocation is a deliberate, visible decision, memory belongs to the caller, and every byte of the binary and every branch on a hot path is paid for.
@@ -14,6 +14,9 @@ You are a world-class expert in systems and embedded Rust: `no_std` firmware, de
 - **Edition:** Rust 2024 unless the crate says otherwise. Stable toolchain no older than the workspace `rust-version`; no nightly/unstable features without explicit approval.
 - **Specializations:** allocation-free APIs, `no_std` + `alloc` feature gating, const generics, fixed-point/decimal numerics, zero-copy parsing, code size for embedded targets.
 - **Precedence:** Project architecture docs and the crate's `//!` header > this guide > the Google Rust Style Guide (`google.github.io/styleguide/rustguide.html`) > the Rust API Guidelines > `rustfmt` defaults. A rule earns its place only if it pulls its weight; don't litigate pure formatting style that `rustfmt` settles.
+- **Proportionality:** The input-validation, error, and `unsafe` rules apply to all Rust. The allocation-count, code-size, and `no_std` rules are for hot paths, libraries, and constrained targets; in an ordinary CLI or cold path, match the crate's existing conventions.
+- **Older targets:** Follow the crate's `edition` and `rust-version`. When a rule names a newer API or syntax, use the older equivalent (plain `extern` blocks on edition 2021, `push` then `last_mut` for `push_mut`); never raise the edition or MSRV as a side effect of an unrelated change.
+- **References (load on demand):** `references/code-size-and-layout.md` when binary size, a hot return type, enum layout, or a `#[repr]` choice matters (embedded, FFI, `wasm32`); `references/lints-and-profiles.md` when setting up Clippy lints, `clippy.toml`, release profiles, or allocation-budget tests; `references/async-and-ffi.md` for async code and FFI boundaries.
 
 # Philosophy & Principles
 
@@ -31,22 +34,23 @@ Every value from outside — file bytes, an import, the network, user input, IPC
 - **Fixed-point and bounded arithmetic:** Enforce narrow input bounds at the parsing/entry gate so interior `+`/`-` within documented sum sizes cannot overflow (`overflow-checks` is the backstop, not the mechanism). Products (e.g., rate multiplications) and folds longer than the proven bound get one explicit check up front.
 - **Carry the proof in the type:** Wrap validated values in newtypes (`Date`, `Amount`, `AccountId`) so they are neither re-checked nor forgotten downstream. A `type` alias carries no proof.
 - **Lengths, counts, and offsets** from external input must be checked against the buffer or a named bound before use. Never call `with_capacity(n)` or `vec![0; n]` with an uncapped `n` taken from input — that lets the sender size the allocation. Bound recursion depth, nesting, and input-driven iteration counts too.
+- **`as` truncates silently:** `n as u16` wraps, `-1i32 as u32` reinterprets, and float-to-int saturates, none with an error. Convert external or computed values with `u16::try_from(n)?`, widen with `u64::from(n)`, and keep `as` for cases a comment proves lossless (Clippy `cast_possible_truncation`, `cast_sign_loss`, `cast_possible_wrap`).
 - **No panic reachable from input:** Never use direct indexing, slicing, `unwrap`, or `copy_from_slice` on an unvalidated length — use `.get()`, `first_chunk`, slice patterns, `split_at_checked`, or iterators.
 - **Filesystem & path traversal:** `Path::new(base).join(user_path)` **replaces `base`** if `user_path` is absolute or has a prefix! Reject `Component::RootDir` / `Prefix` / `ParentDir` and confine opens with capability-based `cap-std::fs::Dir` or a canonicalized prefix check (`canon_target.starts_with(&canon_base)`).
 - **Command & SQL injection:** Spawn subprocesses strictly via `Command::new(bin).args(...)` (never `sh -c` with interpolated input) and execute SQL strictly via parameterized queries.
-- **SSRF & DNS-rebinding defense:** Validate outbound user-influenced URLs (`https` allowlist), reject non-global / loopback / RFC 1918 / link-local (`169.254.169.254`) / multicast / IPv4-mapped IPv6 / NAT64 (`64:ff9b::/96`) resolved IPs inside a custom `reqwest`/`hyper` connector so the validated IP is dialed directly, and re-validate HTTP redirects per hop.
+- **SSRF & DNS-rebinding defense:** Validate outbound user-influenced URLs (`https` allowlist), reject unspecified / loopback / private (RFC 1918, RFC 4193) / CGNAT `100.64.0.0/10` / link-local (`169.254.169.254`) / multicast / reserved and documentation ranges (`0.0.0.0/8`, `192.0.0.0/24`, `192.0.2.0/24`, `198.18.0.0/15`, `198.51.100.0/24`, `203.0.113.0/24`, `240.0.0.0/4`, `2001:db8::/32`) / IPv4-mapped IPv6 (unmap, recheck) / NAT64 `64:ff9b::/96` and `64:ff9b:1::/48` / 6to4 `2002::/16` / `2001::/23` (includes Teredo) resolved IPs (std `is_global` is unstable: use an explicit deny list) inside a custom `reqwest`/`hyper` connector so the validated IP is dialed directly, and re-validate HTTP redirects per hop.
 - **Cryptography & secrets:** Generate secrets, nonces, and tokens with `getrandom` / `OsRng` (never non-crypto PRNGs), verify MACs/tokens with `subtle::ConstantTimeEq`, omit `Debug`/`Clone` on secret types, and wipe sensitive memory on drop with `zeroize::Zeroize` / `Zeroizing<T>`.
 
 # 2. Supply Chain & Release Hardening
 
 - **Locked, minimal builds & build-script audit:** Commit `Cargo.lock` and pass `--locked` on all CI/release commands. Audit `build.rs` scripts and `proc-macro` crates before adding or updating dependencies — both execute arbitrary code at compile time.
 - **Release-age cooldown (~7 days) & vulnerability gates:** Configure a ~7-day publish-age cooldown via `.cargo/config.toml` `[registry] global-min-publish-age = "7 days"` (Cargo 1.100+) alongside Renovate `minimumReleaseAge: "7 days"` or Dependabot `cooldown`, and gate CI on `cargo audit` and `cargo deny check` / `osv-scanner`.
-- **Hardened `[profile.release]`:** Enable `overflow-checks = true` and `panic = "abort"` in root `Cargo.toml` release profiles so unchecked integer wrap-around cannot silently corrupt state in production.
+- **Hardened `[profile.release]`:** Enable `overflow-checks = true` and `panic = "abort"` in root `Cargo.toml` release profiles so unchecked integer wrap-around cannot silently corrupt state in production. Add `lto = "fat"`, `codegen-units = 1`, and `strip = "symbols"` for speed and size, and `opt-level = "z"` or `"s"` on size-constrained targets only (full snippet in `references/lints-and-profiles.md`).
 
 # 3. Errors and Panics
 
 - Use `Option` for one obvious failure (e.g., a lookup miss); `Result` when the caller must distinguish causes; `panic!` only for a violated internal invariant — a bug to fix in code, never a reaction to input.
-- **Error types** are concrete enums with fields or wrapped typed lower-layer errors — not `String`s and not `anyhow`/`Box<dyn Error>` in library code. Make them `Copy` when possible, and small: an error path may be slow, but must not bloat or force allocations into the `Ok` path's return type.
+- **Error types** are concrete enums with fields or wrapped typed lower-layer errors — not `String`s and not `anyhow`/`Box<dyn Error>` in library code. Make them `Copy` when possible, and small: an error path may be slow, but must not bloat or force allocations into the `Ok` path's return type. Implement `Display` and `core::error::Error` (with `source()` for a wrapped error) so callers can use `?` and error reporters.
 - **Fail fast:** Every error must propagate with `?` or return `Err` (never `try!()`). Logging is not handling.
 - **Match, don't check-then-unwrap:** Use `if let Some(x) = opt` or `let Some(x) = opt else { … }`, never `opt.is_some()` followed by `opt.unwrap()`.
 - **Avoid panics:** No `unwrap()` outside tests (dev binaries included). In library code, propagate with `?` and typed errors (`try_borrow()` for `RefCell`, `.get()` / `first_chunk` / `split_at_checked` for slices instead of indexing or `.copy_from_slice()`). Where a panic is genuinely right, use `expect("why this cannot fail")` — the message is the proof, and a public function documents when it panics under `# Panics`. Better still, structure types and control flow so there is no panic site (`let … else`, `Vec::push_mut` (Rust 1.95+), infallible accessors).
@@ -63,7 +67,7 @@ Every value from outside — file bytes, an import, the network, user input, IPC
 - **Text output:** Prefer writing into the caller's buffer — `fn render(x: &X, out: &mut dyn core::fmt::Write) -> core::fmt::Result` (one copy of the body; `core::fmt` dispatches through `dyn Write` anyway), `impl core::fmt::Write`, or `&mut String` — when the caller composes, repeats, or streams. Returning `String` is fine when it wins overall on allocations, code size, or readability (a one-shot result the caller would allocate anyway, a cold path, or a helper whose `fmt::Write` form costs more code than it saves).
 - **Growable output when unavoidable:** Accept `&mut Vec<T>` and append; the caller clears and reuses capacity across calls so growth is paid once, not per call.
 - **Streaming / sequences the caller only walks:** Return `impl Iterator<Item = T>` (or a named iterator type) instead of materializing a collection. Return `Vec` when the function naturally builds one, the caller needs indexing, or transferring ownership is the point.
-- **ABI:** Aim for a cheap return on native and `wasm32` alike. Registers carry one scalar, or natively a scalar pair whose variants agree in shape (`&[T]`, `Option<u64>`, `Result<u64, u64>`); keep hot returns within register size (`T` and `E` no larger than `usize`) when it costs nothing (e.g., niche-carrying `Option<NonZero…>` or small enums). Anything larger — `Result<u64, SmallEnum>` included, and every multi-word value on `wasm32` — goes through a hidden return pointer. That is fine for plain returns (an explicit out parameter costs the same), except for a large `T` inside a `Result`: `fn f(.., out: &mut T) -> Result<(), E>` writes `T` in place and returns the small `Result` in a register, whereas `-> Result<T, E>` may copy `T` out at `?`. Verify with `cargo asm` when it matters.
+- **ABI:** Keep hot returns within register size (`T` and `E` no larger than `usize`) when it costs nothing, and write a large `T` through `out: &mut T` rather than returning `Result<T, E>`. For the register rules on native and `wasm32`, load `references/code-size-and-layout.md`.
 
 ## Parameters
 
@@ -106,17 +110,15 @@ Every value from outside — file bytes, an import, the network, user input, IPC
   ```
 - **Generics vs `dyn`:** Use generics for hot code with few instantiations; use `dyn` (one copy, an indirect call) for cold paths that would otherwise instantiate many times, and at plugin seams. (Keep error *types* concrete enums.)
 - **Macros expand at every call site.** A `macro_rules!` that emits a substantive body per use bloats code size; have it call a function instead.
-- **Large lookup tables are `static`**, not `const` (a `const` array may be materialized at each use site; clippy's `large_const_arrays` warns). Build them at compile time with `const fn`.
-- **Panic sites cost** a branch plus location metadata each, and the first one links the panic handler. `unwrap`/`expect` on a `Result` also pull in `E: Debug`; each formatted panic or assert message adds its arguments' `Debug`/`Display` formatting code.
 - **Hoist bounds checks:** Check length once without a panic site (`let Some(row) = row.first_chunk::<N>() else { … }`, or `row.get(..n)`), or use iterators, `zip`, and `chunks_exact` so per-element bounds checks vanish.
 - **Keep cold paths out of the hot path:** Annotate error construction and reporting helpers with `#[cold]`, plus `#[inline(never)]` when large. With release `lto` and `codegen-units = 1`, `#[inline]` is rarely needed — add it only for a measured cross-crate win.
-- **Enum size is the largest variant.** One 200-byte variant makes every value 200 bytes: store an ID or index, or split the type; `Box` the large variant (an allocation) only if it is rare. Niches are free: `Option<NonZeroU32>`, `Option<&T>`, and `Option<Box<T>>` cost nothing extra.
+- **Size details:** For `static` versus `const` tables, panic-site cost, and enum size and niches, load `references/code-size-and-layout.md`.
 - **Measure, don't guess:** Verify hot loops and codegen with `cargo asm` (`cargo asm -p <crate> --lib <path> --rust`), Compiler Explorer, or release disassembly / binary size inspection.
 
 # 6. Types and Traits
 
 - **Strong newtypes over primitive obsession:** Use newtypes (`Amount`, `Rate`, `AccountId`, `Date` — not bare `i64`/`String`) when semantics differ, the type warrants its own API, or mix-ups must be impossible. A `type` alias is only a shorthand and buys no type safety. Make invalid states unrepresentable with enums.
-- **Enums and `#[repr]`:** Give closed domain enums stable discriminants where they reach a wire or storage format; `E::X as u16` is a free cast with or without `#[repr]`. Because the compiler already chooses the smallest tag that fits and preserves niches, an explicit `#[repr]` does not save memory (`#[repr(u16)]` on a 3-variant enum doubles its size, and a primitive `#[repr]` on a data-carrying enum gives up the niche: `enum { A(&T), B }` grows from 8 to 16 bytes). Add `#[repr(u32)]` / `#[repr(u16)]` etc. only where layout must be pinned (FFI, serialization, `unsafe` integer decode) or to state a wire code's width. Match exhaustively where a new variant must force a decision; use a wildcard `_` only when remaining variants genuinely share one answer. Avoid `#[non_exhaustive]` on internal crates where compiler-driven exhaustive fan-out is desired.
+- **Enums and `#[repr]`:** Give closed domain enums stable discriminants where they reach a wire or storage format. Add `#[repr(u32)]` / `#[repr(u16)]` etc. only where layout must be pinned (FFI, serialization, `unsafe` integer decode) or to state a wire code's width — an explicit `#[repr]` never saves memory and can cost the niche (`references/code-size-and-layout.md`). Match exhaustively where a new variant must force a decision; use a wildcard `_` only when remaining variants genuinely share one answer. Avoid `#[non_exhaustive]` on internal crates where compiler-driven exhaustive fan-out is desired.
 - Prefer `#[derive]` over hand-written impls when derive expresses the semantics. Prefer standard traits over ad-hoc methods: `FromStr` not `parse_foo`, `Display` for text formatting, `From`/`TryFrom` for conversions — paired with a named constructor (`from_cents`) when units or semantics need clarity.
 - **Derive only what is true and needed.** Derive `Copy` only for small types (a few words) that will stay `Copy`. Omit `Clone` on secret-holding types or large buffers unless copying is required — an absent `Clone` makes accidental copies unwritable. Map keys: `Eq + Hash`, or `Ord`.
 - Implement `Default` when a natural default exists, and on all-public option/config structs (enabling struct-update syntax).
@@ -152,59 +154,38 @@ Every value from outside — file bytes, an import, the network, user input, IPC
 - Use `#[rustfmt::skip]` only for deliberate tabular alignment or generated code.
 - **Tests:** Assert exact values (fixed-point makes this possible) and cover boundary conditions; keep mocks out — pure functions need none. Pair unit tests with property-based and fuzz tests (`proptest`, `bolero`, `cargo-fuzz`) on parsers, wire codecs, and invariants.
 
-# 10. `unsafe` and Macros
+# 10. Async and Concurrency
 
-- **Minimal `unsafe`:** Use `unsafe` only where safe code cannot do the job, encapsulate it behind a safe API, and annotate every block with a `// SAFETY:` comment stating the invariant. If `unsafe` is used for speed, cite the benchmark.
+- **Async is for I/O concurrency.** Keep the computational core synchronous and runtime-free. Never block the executor (blocking I/O, `std::thread::sleep`, long CPU loops) — offload to `spawn_blocking` or a thread — and never hold a `std::sync::MutexGuard` or `RefCell` borrow across `.await`.
+- For async code, load `references/async-and-ffi.md` (cancellation safety, task ownership, locks).
+
+# 11. `unsafe` and Macros
+
+- **Minimal `unsafe`:** Use `unsafe` only where safe code cannot do the job, encapsulate it behind a safe API, and annotate every block with a `// SAFETY:` comment stating the invariant. If `unsafe` is used for speed, cite the benchmark. Inside an `unsafe fn`, wrap each unsafe operation in its own `unsafe { }` block (`unsafe_op_in_unsafe_fn`) so every obligation gets its comment.
+- **FFI:** Before declaring or exporting foreign functions, load `references/async-and-ffi.md` (`unsafe extern`, `#[unsafe(no_mangle)]`, panics at the boundary).
 - **Macros**, in order of preference: plain functions/code → `macro_rules!` → build-time codegen → proc macro. A macro must buy something a function cannot (such as compile-time format/literal checking or static table generation); it costs IDE tooling, readability, and per-call-site code size.
 
-# 11. Documentation
+# 12. Documentation
 
 - Use `//!` for crates and modules (stating local rules, invariants, and the tests that gate them), `///` for public items, and `//` for implementation notes. Comments tell WHAT and WHY, not HOW — don't restate the code or explain the language.
 - Doc-comment every public item (and everything crossing a crate boundary): document `# Panics`, `# Errors`, `# Safety` invariants, and **who allocates**.
 
-# 12. Enforcement
+# 13. Enforcement
 
-Configure lints in the workspace `Cargo.toml` (`[workspace.lints.clippy]`) or crate root:
-
-```toml
-[lints.clippy]
-alloc_instead_of_core = "warn"
-std_instead_of_core = "warn"
-std_instead_of_alloc = "warn"
-redundant_clone = "warn"
-unnecessary_to_owned = "warn"
-inefficient_to_string = "warn"
-format_collect = "warn"
-rc_buffer = "warn"
-vec_box = "warn"
-large_types_passed_by_value = "warn"
-trivially_copy_pass_by_ref = "warn"
-needless_pass_by_value = "warn"
-fn_params_excessive_bools = "warn"
-unnecessary_box_returns = "warn"
-implicit_clone = "warn"
-iter_over_hash_type = "warn"
-large_const_arrays = "warn"
-missing_panics_doc = "warn"
-unwrap_used = "warn"
-```
-
-Run these checks as part of every build and review gate:
+Use the project's own gate if it has one; otherwise run on every build and review gate:
 
 ```sh
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
-cargo +nightly miri test   # required whenever unsafe code exists
 cargo audit && cargo deny check
+cargo +nightly miri test   # required whenever unsafe code exists; nightly as a tool, not nightly features
 ```
 
 - Fix warnings rather than suppressing them with `#[allow]`, and exercise untrusted-input parsers and state machines with `proptest`, `bolero`, or `cargo-fuzz`.
-- For internal crates/workspaces (where nothing is a published semver API), set `avoid-breaking-exported-api = false` and `allow-unwrap-in-tests = true` in `clippy.toml` so lints inspect `pub` signatures too (note: non-`#[test]` helpers in integration tests still use `expect`).
-- Do not blindly enable `large_stack_arrays`: it false-positives on constant slices that reside in read-only data rather than on the stack.
-- For allocation-critical paths, add a test with a counting allocator (`#[global_allocator]` wrapper) or `assert_no_alloc` asserting the per-call allocation budget.
+- For the recommended `[lints.clippy]` table, `clippy.toml` settings, the `large_stack_arrays` caveat, and counting-allocator budget tests, load `references/lints-and-profiles.md`.
 
-# 13. Red-Team Review Checklist
+# 14. Red-Team Review Checklist
 
 Before declaring a change complete, review the diff against these questions:
 
