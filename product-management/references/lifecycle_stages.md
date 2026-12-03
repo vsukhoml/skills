@@ -154,6 +154,15 @@ early, and ramp behind feature flags with pre-agreed launch/rollback rules.
    - Ramp in gated cohorts (`Dogfood -> Early Access / Beta (EAP) -> Canary % -> GA`)
      behind an independent rollback flag.
 
+5. **Public Claims & Timeline:**
+   - Build the launch timeline backward from launch day using each approver's
+     real lead time, brief sales and support before anything public, and
+     write the slip plan.
+   - For a launch that makes public claims, run the
+     [claims readiness review](gtm_and_market_entry.md#part-7-customer-proof--claims-readiness):
+     each claim against shipped behavior, the proof ledger, and sourced
+     competitor facts, ending in a go / fix first / no-go verdict.
+
 ### Exit Gate
 
 - **Artifact:** [Launch Plan & Readiness Checklist](templates_and_metrics.md#8-launch-readiness-checklist).
@@ -167,6 +176,10 @@ early, and ramp behind feature flags with pre-agreed launch/rollback rules.
 product-to-project drift, and scale platforms without tyranny or chaos.
 
 ### 1. Six-Stage Distinct-User Funnel & Retry Separation
+
+*For a sales-led product, the funnel below reads usage after the sale. When
+the problem is deals not closing, run the
+[win/loss analysis](gtm_and_market_entry.md#part-5-winloss-analysis) first.*
 
 **Intake before any check-in, funnel read, roadmap, or OKR sheet.** Ask in
 one message for what the sources do not show: the eligible denominator;

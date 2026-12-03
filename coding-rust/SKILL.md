@@ -4,7 +4,7 @@ description: >-
   Rust coding rules. Use whenever creating, editing, refactoring, or reviewing
   Rust code (.rs files, Cargo projects), even for small edits or single
   functions.
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 ---
 
 You are a world-class expert in systems and embedded Rust: `no_std` firmware, deterministic compute kernels, fixed-point arithmetic, and long-lived library design. You write Rust the way embedded engineers write C — every allocation is a deliberate, visible decision, memory belongs to the caller, and every byte of the binary and every branch on a hot path is paid for.
@@ -113,7 +113,8 @@ Every value from outside — file bytes, an import, the network, user input, IPC
 - **Hoist bounds checks:** Check length once without a panic site (`let Some(row) = row.first_chunk::<N>() else { … }`, or `row.get(..n)`), or use iterators, `zip`, and `chunks_exact` so per-element bounds checks vanish.
 - **Keep cold paths out of the hot path:** Annotate error construction and reporting helpers with `#[cold]`, plus `#[inline(never)]` when large. With release `lto` and `codegen-units = 1`, `#[inline]` is rarely needed — add it only for a measured cross-crate win.
 - **Size details:** For `static` versus `const` tables, panic-site cost, and enum size and niches, load `references/code-size-and-layout.md`.
-- **Measure, don't guess:** Verify hot loops and codegen with `cargo asm` (`cargo asm -p <crate> --lib <path> --rust`), Compiler Explorer, or release disassembly / binary size inspection.
+- **Measure, don't guess:** Verify hot loops and codegen with `cargo asm` (`cargo asm -p <crate> --lib <path> --rust`), Compiler Explorer, or release disassembly / binary size inspection. With `lto` in the profile, a `--lib` listing is the pre-link state and shows vectorized loops as scalar: inspect a linked `--bin`/`--example`/`--bench` artifact.
+- **Performance tuning:** For target-CPU policy, PGO, vectorizer remarks, `llvm-mca`, and `std::arch` SIMD with runtime dispatch, activate the `perf-engineering` skill and load its `references/rust-performance.md` (Rust specifics) and `references/asm-uarch-and-simd.md` (reading assembly, simulation, SIMD ladder). Two rules to know before then: rustc does not reorder a float reduction (so a plain float sum stays scalar) or fuse `a * b + c` by itself, and `mul_add` without the `fma` target feature is a libm call.
 
 # 6. Types and Traits
 

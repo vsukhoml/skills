@@ -24,7 +24,7 @@ flowchart LR
 
 ---
 
-## Skill Catalog (54 Skills)
+## Skill Catalog (55 Skills)
 
 ### 1. Pre-Code Engineering Synthesis (`specs` Suite — 11 Skills)
 
@@ -49,7 +49,7 @@ flowchart LR
 | [coding-c](coding-c/SKILL.md) | C23 (C11/C99 fallbacks) and embedded/HPC C-style C++: UB and untrusted-input gates, ownership and arenas, sanitizer/fuzz build gates; references for SIMD/lock-free performance and embedded/code size. |
 | [coding-css](coding-css/SKILL.md) | Modern browser-native CSS: `@layer`/`:has()` cascade control, OKLCh + `light-dark()` tokens, Grid/Subgrid/Container Queries, compositor motion, support-tier tagging with fallbacks, and a build/delivery reference. |
 | [coding-go](coding-go/SKILL.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening; references for profiling/PGO and code size, TinyGo, and WebAssembly. |
-| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, support-tier tagging, and validation tooling. |
+| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, canonical/indexing/link-preview metadata and JSON-LD structured data, support-tier tagging, and validation tooling. |
 | [coding-kotlin](coding-kotlin/SKILL.md) | Kotlin 2.x & Android: pure `domain`/`commonMain` cores, coroutines and flows, Compose state/side effects/skipping, lifecycle and process death; references for Keystore, R8/NDK/JNI, and Wear OS/large screens. |
 | [coding-python](coding-python/SKILL.md) | Python 3.14+ (3.15-aware: lazy imports, UTF-8 default, `profiling.sampling`): boundary validation, strict typing, `asyncio` structured concurrency, hot-path memory discipline (`__slots__`, `memoryview`), and `uv` hash-locked supply chain. |
 | [coding-rust](coding-rust/SKILL.md) | Rust 2024 ownership, borrowed-view APIs, panic-free arithmetic and checked casts, `unsafe`/Miri proofs, and Cargo supply chain; references for code size/layout, lints/profiles, and async/FFI. |
@@ -68,7 +68,7 @@ flowchart LR
 
 | Skill | Role & Scope |
 | --- | --- |
-| [ui](ui/SKILL.md) | Cross-stack UI architecture and diff-audit router across CLI, TUI, Desktop (Qt/GTK/WinUI/egui), Mobile (Compose/SwiftUI), and Web. |
+| [ui](ui/SKILL.md) | Cross-stack UI architecture and diff-audit router across CLI, TUI, Desktop (Qt/GTK/WinUI/egui), Mobile (Compose/SwiftUI), and Web; reference for diff audits, a rendered sweep at fixed sizes, and a fresh-context visual review. |
 | [ui-ergonomics](ui-ergonomics/SKILL.md) | Critical User Journeys (CUJs), Fitts's/Hick's/KLM-GOMS interaction budgets, addressable state, and Poka-Yoke mistake-proofing. |
 | [ui-cli](ui-cli/SKILL.md) | Dual-audience human TTY vs. pipe/agent CLI design (`stdout` data vs. `stderr` diagnostics, `--json`/`--plain`, `--dry-run`, exit codes). |
 | [ui-performance](ui-performance/SKILL.md) | `60/120 Hz` frame-budget engineering, `10^4–10^8` row virtualization, off-thread snapshots, stream conflation, and chart LOD decimation. |
@@ -84,7 +84,7 @@ flowchart LR
 | [tdd](tdd/SKILL.md) | Vertical-slice red-green-refactor loop at public module seams, golden-oracle tests, and anti-tautological assertions. |
 | [code-review](code-review/SKILL.md) | Structural guardrail execution followed by parallel cold-diff specialist subagents across Correctness, Spec Conformance, Module Depth, and Domain Gates. |
 | [debug](debug/SKILL.md) | Three-horizon defect prevention by construction, design for debuggability (`Clock`/`Rng` seams, `check_rep()`), and hypothesis-driven crash/race forensics. |
-| [perf-engineering](perf-engineering/SKILL.md) | Speed-of-light & Amdahl/Roofline/USL bounds, CPU/off-CPU/PMU profiling, anti-gaming `ABBA` benchmarks, and open-loop load testing. |
+| [perf-engineering](perf-engineering/SKILL.md) | Speed-of-light & Amdahl/Roofline/USL bounds, CPU/off-CPU/PMU profiling, anti-gaming `ABBA` benchmarks, and open-loop load testing; references for assembly reading, `llvm-mca` simulation and SIMD, and Rust tuning with PGO. |
 | [refactoring](refactoring/SKILL.md) | Brownfield Behavioral Contract Ledger (Hyrum's Law), boundary characterization + sabotage gate, module deepening, Mikado Method, and Strangler Fig. |
 
 ### 6. Security & Infrastructure Hardening (`harden` Suite + Web — 10 Skills)
@@ -112,11 +112,12 @@ flowchart LR
 | [tech-docs-review-round](tech-docs-review-round/SKILL.md) | 10 numbered rules (`RR1`–`RR10`) for daily or iterative Google Docs review rounds (watchlist + 3-day Drive discovery, cumulative `ack` diffs, staleness radar, 3-axis action queues), plus `scripts/review_round_collect.py`. |
 | [schwab-api](schwab-api/SKILL.md) | Three-legged OAuth 2.0, account/order REST endpoints, WebSocket streaming, and TypeScript schemas for the Charles Schwab Trading API. |
 
-### 8. Product Strategy, Invention Discovery & Patent Drafting (3 Skills)
+### 8. Product Strategy, Marketing, Invention Discovery & Patent Drafting (4 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
-| [product-management](product-management/SKILL.md) | Principal PM lifecycle partner (`-1 -> 0` opportunity sensing and ACH disconfirmation through CUJs, PRDs/PCBs, launch readiness, funnel/drift audits, and reverse-launch EOL). |
+| [product-management](product-management/SKILL.md) | Principal PM lifecycle partner (`-1 -> 0` opportunity sensing and ACH disconfirmation through CUJs, PRDs/PCBs, go-to-market and market entry (ICP, segment ranking, win/loss, claims readiness), launch readiness, funnel/drift audits, and reverse-launch EOL). |
+| [marketing](marketing/SKILL.md) | Evidence-led marketing execution on top of the `product-management` ICP, positioning, and proof ledger: page and ad copy, shareable content (memes, useful and educational pieces, free diagnostics, benchmarks), first-screen page checks, SEO briefs, export audits, and AI-answer visibility, funnel bottleneck diagnosis, paid plans with stop rules and incrementality pause tests, and referral, viral-loop, promotion, event, and gatekeeper-channel design with reproduction-rate arithmetic, holdout tests, and a refusal list. |
 | [discovering-inventions](discovering-inventions/SKILL.md) | Retrospective codebase/spec mining (Mode A) and human-led TRIZ/SIT co-invention workshops (Mode B) with a 5-gate triage funnel, `scripts/mine_signals.py`, and `scripts/portfolio_lint.py`. |
 | [writing-patents](writing-patents/SKILL.md) | Stage 1 idea grilling and 7-section invention disclosures, Stage 2 self-filed USPTO Patent Center DOCX + `37 CFR 1.84` drawings PDF packages, post-filing/PCT playbooks, and deterministic lint/export/docket scripts. |
 

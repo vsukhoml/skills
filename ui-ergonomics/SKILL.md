@@ -6,7 +6,7 @@ description: >-
   shortcuts, mistake-proofing (constraints, previews, undo), and microcopy.
   Use when designing or reviewing a workflow, form, dashboard, navigation,
   shortcut set, or confirmation and error text.
-last_updated: 2026-11-27
+last_updated: 2026-12-02
 ---
 
 # UI Task Ergonomics, Dashboards & Poka-Yoke (`ui-ergonomics`)
@@ -169,6 +169,14 @@ order of strength:
 * **Three-part error messages:** Every validation or runtime error states **(1)
   what failed**, **(2) why / which constraint tripped**, and **(3) the exact action
   to fix or retry** — preserving everything the user already typed!
+* **Show only what is true:** Never fabricate proof or outcomes. A metric,
+  customer quote, logo, review count, or chart series that nobody supplied stays
+  out (or sits in a slot visibly marked as sample data, never styled as a
+  claim). A control reports success (*"Sent"*, *"Saved"*, *"Reserved"*) only
+  when a real operation stands behind it; a form that is not wired yet validates
+  and says plainly that nothing was sent. An optimistic update may show the
+  result before the response arrives, provided it rolls back visibly and offers
+  a retry when the request fails.
 * **Actionable empty states:** Distinguish *"Zero items exist yet"* (explain what
   belongs here + offer the primary `Create / Import` button) from *"Zero items
   match current filters"* (show active filters + offer a 1-click `Clear filters`
@@ -189,4 +197,5 @@ order of strength:
 | Destructive button sits adjacent to `Save` or says `"OK"` / `"Confirm"` | Separate spatially, apply danger token, name exact verb + target count |
 | Numeric input or table column omits unit, currency, or timezone | Add explicit unit suffix/adornment (`ms`, `GiB`, `USD`, `UTC`) |
 | Disabled submit button with zero explanation of what is missing | Keep enabled and validate inline on submit, or surface missing prerequisite beside control |
+| Form or button shows a success state with no request behind it, or a demo screen carries invented metrics/testimonials | Wire the request or state that nothing was sent; remove unsupplied figures or mark them as sample data |
 | Dashboard shows raw totals with no baseline, threshold, or drill-down link | Add target/delta/sparkline and make anomalies clickable filters |

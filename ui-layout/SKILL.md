@@ -6,7 +6,7 @@ description: >-
   RTL mirroring, and translation string growth. Use when laying out or
   reviewing a screen, panel, form, or responsive breakpoint, or when fixing
   spacing, alignment, or overflow.
-last_updated: 2026-11-27
+last_updated: 2026-12-02
 ---
 
 # First-Principles Spatial Layout, Reflow & Localization Geometry (`ui-layout`)
@@ -86,6 +86,14 @@ tmux panes, and users zoom to `200%`:
      SwiftUI `ViewThatFits` / `GeometryReader`, Compose `BoxWithConstraints`, Qt/GTK
      size policies, TUI column thresholds) — never hardcoded `"phone vs desktop"`
      user-agent checks.
+   * **Reflow the row before the label:** A button, tab, or primary navigation
+     label broken across two lines reads as a defect. When a row of controls runs
+     out of width, in this order: shorten the label (*"Read the documentation"* →
+     *"Read the docs"*), let the row wrap or stack as whole controls, then move
+     the overflow behind a menu or disclosure. Pin a label to one line (`nowrap`
+     or the toolkit's single-line mode) only where the row around it can reflow;
+     under `200%` text scale or a long translation, a wrapped label still beats
+     a clipped one.
 2. **Master-Detail & User-Resizable Split Panes (`ui-ergonomics`):**
    * For high-frequency triage/inspection workflows (logs, mail, issues, traces,
      file trees, DB browsers), prefer a **side-by-side Master-Detail / Inspector
@@ -174,5 +182,6 @@ Interfaces break silently outside English unless geometry flexes by construction
 | Master list opens full-page detail on `2,560 px` desktop monitor | Use responsive Master-Detail split pane (`>= 900 px`), single-pane on narrow |
 | Sticky header covers focused input or `#anchor` / search jump target | Add scroll-padding (`bar height + safe-area inset`) and keep sticky chrome single-row `< 12%` viewport |
 | `overflow-x: hidden` on `html`/`body` hides overflowing table or toolbar | Remove root clip; add `min-inline-size: 0` on non-control flex items, `flex-wrap`, or a labeled 2D scroll box |
+| Button or nav label wraps mid-phrase on a narrow pane while its row stays one line | Shorten the label, wrap or stack whole controls, or collapse overflow into a menu |
 | Fixed `width: 80px; height: 28px` button clips German label or `200%` font scale | Use `min-width`/`min-height` + intrinsic padding and wrap/overflow fallback |
 | Hardcoded `margin-left` / `Left` constraint breaks Arabic/Hebrew RTL layout | Replace with logical `inline-start` / `leading` primitives |

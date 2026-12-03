@@ -38,7 +38,99 @@ change before flagging `Regression`:
 
 ---
 
-## 3. Consolidated Output Format
+## 3. Rendered Sweep at Fixed Sizes
+
+Reading source finds missing labels and tokens; it does not find a toolbar that
+overflows at one width. When the UI can be run, render it and check the result. When
+it cannot, mark every row below `Not verified` in the report; never infer a pass from
+source.
+
+1. **Sizes.** Cover the narrow floor, each layout breakpoint the project declares, a
+   common desktop size, and a wide one. Web default: `320`, `375`, `768`, `1024`,
+   `1280`, `1440`, `1920` CSS px wide. Desktop: the minimum window size, a
+   half-screen tile, and full screen. TUI: `80x24` and one wide pane (`200+` cols).
+   Add one pass at `200%` text scale.
+2. **States.** Render the populated state at every size, and the empty, loading, and
+   error states at the narrowest and one desktop size at minimum.
+3. **Use a real renderer** (the project's own screenshot or end-to-end tooling, a
+   browser automation tool, a simulator, or `tmux` with a fixed geometry) and keep
+   the screenshots as evidence. Emulate the viewport: a headless desktop browser
+   launched at a `320 px` window may clamp to a wider minimum (Chrome reported
+   `500`), so read the actual width back.
+4. **Checks at every size:**
+
+   | Check | Owning skill | Failure |
+   | --- | --- | --- |
+   | The page or pane scrolls sideways | `ui-layout` | Content wider than its container outside a labeled 2D scroll box |
+   | A control label wraps or is clipped | `ui-layout` | Button, tab, or nav label on two lines at normal text scale, or cut off with no way to read it. At `200%` text scale a wrapped label is acceptable (`ui-layout` §3); a clipped one is not |
+   | Text is painted under another element | `ui-layout` | Sticky chrome, an overlay, or a neighbor covers a line of text |
+   | Content is missing at the narrow size | `ui-layout` | A column, action, or paragraph visible on desktop is unreachable on the narrow layout |
+   | Contrast on the rendered background | `ui-colors` | A foreground/background pair measured on what is actually painted falls below its threshold |
+   | Focus is visible and unobscured | `ui-accessibility` | Tabbing lands on a control with no ring, or one hidden behind sticky chrome |
+   | Layout shifts when state changes | `ui-ergonomics` | An error message, spinner, or late-loading media moves the controls around it |
+
+5. **Web: measure the first three mechanically** by evaluating this in the page at
+   each size (run against a test page in headless Chrome, 2026-12-02). It reports
+   candidates to inspect, not findings: `overflowing` also lists content inside
+   intentional scroll boxes and off-canvas drawers, and `clipped` also lists
+   intentional clips.
+
+   ```js
+   (() => {
+     const root = document.documentElement, vw = root.clientWidth;
+     const sel = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList[0] ? '.' + e.classList[0] : '');
+     const overflowing = [...document.querySelectorAll('body *')]
+       .filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); })
+       .filter((e, _, all) => !all.some((p) => p !== e && p.contains(e)))   // outermost offenders only
+       .map(sel);
+     const wrapped = [...document.querySelectorAll('button, [role=button], [role=tab], nav a, input[type=submit]')]
+       .filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1; })
+       .map(sel);
+     const clipped = [...document.querySelectorAll('body *')]
+       .filter((e) => e.childElementCount === 0 && e.textContent.trim() && getComputedStyle(e).textOverflow !== 'ellipsis' && getComputedStyle(e).overflow !== 'visible' && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1))
+       .map(sel);
+     return { width: vw, pageScrollsSideways: root.scrollWidth > vw, overflowing, wrapped, clipped };
+   })()
+   ```
+
+6. **Budget the loop:** one batch of captures, one batch of fixes, one confirming
+   capture of the sizes that failed. Report what remains instead of looping.
+
+---
+
+## 4. Fresh-Context Visual Review
+
+The session that built a screen reads its own intent into it. After the sweep, hand
+the screenshots to a reviewer that has none of that context: a subagent with no
+transcript where the harness has one, otherwise a cold re-read of the screenshots
+before reopening the source.
+
+1. **Inputs, and nothing else:** the screenshots (narrowest, one desktop, one wide; the
+   empty and error states) and the project's token or convention file. Do not pass
+   the build transcript, the plan, reasons for any choice, or the screen's intended
+   purpose: keep one line stating the purpose and primary action aside, to compare
+   with the reviewer's answer to the first question.
+2. **Questions, answered from the screenshots:**
+   * What is this screen for, and what is its primary action? (An answer that
+     differs from the line held back is a hierarchy finding.)
+   * At the narrowest size, can every action and every column that names or acts on a
+     row still be reached?
+   * Is anything clipped, overlapped, wrapped mid-label, or separated from the thing
+     it belongs to?
+   * Does any number, quote, logo, or success message look invented or unearned?
+   * Which states are missing or look unfinished (empty, loading, error)?
+   * What is the single largest defect?
+3. **Output:** a first word of `recapture` (a screenshot is blank, mid-load, or shows
+   the wrong state; list which and stop), `fix`, or `pass`; then at most `8` findings,
+   one line each, worst first, with the screenshot and region. The reviewer fixes
+   nothing and does not comment on taste or on a direction it would not have chosen.
+4. **Settle each finding** against a recapture as `resolved`, `partial`, or
+   `unresolved` with a reason, and carry the unresolved ones into the findings table.
+   One review round; a second only after a `recapture`.
+
+---
+
+## 5. Consolidated Output Format
 
 ### A. Scope & Domain Coverage
 
@@ -73,6 +165,7 @@ note below; they never affect the verdict.)*
 ### C. Verification & Verdict
 
 - List commands, contrast/palette scripts, or interactive walks actually run vs.
-  items marked `Not verified`.
+  items marked `Not verified`. Name the sizes and states rendered in the sweep (§3)
+  and whether the visual review (§4) ran in a fresh context or in-thread.
 - End with **`Verdict: Block`** (one or more `HIGH` findings remain in scope) or
   **`Verdict: Approve`** (zero `HIGH` findings in inspected scope).

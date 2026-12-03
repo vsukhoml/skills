@@ -6,7 +6,7 @@ description: >-
   and focus, hit targets, live announcements, reduced motion, forced colors,
   and 200% scaling. Use when building or auditing a screen, component, form,
   dialog, or keyboard flow for accessibility or screen-reader support.
-last_updated: 2026-11-27
+last_updated: 2026-12-02
 ---
 
 # Universal Accessibility Trees, Keyboard & Sensory Ergonomics (`ui-accessibility`)
@@ -82,6 +82,10 @@ created or modified view twice:
      **visible by default on non-hover/touch devices (`@media (hover: none)`)**.
      Hover-triggered menus/tooltips must also open via click/tap/keyboard, stay
      open when the pointer moves onto them, and close on `Esc` (WCAG 1.4.13).
+     A tooltip may wait on pointer hover (`~800–1,000 ms` is a common default),
+     but opens with **`0` delay on keyboard focus**: a keyboard user who waits on
+     every stop cannot scan a toolbar. Focus rings likewise appear instantly,
+     never faded in.
    * **Keyboard-scrollable 2D overflow:** Any horizontally scrolling region (wide
      tables, diagrams, non-interactive card rails) whose children aren't focusable
      must be keyboard-focusable and labeled (`tabindex="0"`, `role="region"`,
@@ -178,6 +182,10 @@ created or modified view twice:
   `gtk-enable-animations`), disable parallax, auto-playing motion, spatial sliding/
   bouncing, and spinning loaders in favor of instant state changes or subtle opacity
   cross-fades (`<= 120 ms`).
+* **Auto-advancing content pauses (WCAG 2.2.2):** Carousels, tickers, rotating
+  banners, and auto-scrolling logs pause on pointer hover **and** on keyboard focus
+  inside them, and anything that moves for more than `5 s` shows a visible
+  pause/stop control.
 * **Honor OS `high-contrast` / `forced-colors`:** Preserve real borders (`1 px`
   transparent/semantic borders that become visible under forced colors) rather than
   relying solely on drop shadows or `2%` background tints to separate cards/buttons.
@@ -203,5 +211,6 @@ created or modified view twice:
 | Modal opens while background remains `Tab`-reachable, or `Esc` loses focus to root | Trap focus in modal, bind `Esc`, restore focus to invoking trigger on close |
 | `Tab` steps through every cell of a 200-row table or 12-button toolbar | Single `Tab` stop on composite widget + Arrow-key roving focus |
 | Drag-only kanban/list reorder or pinch-only chart zoom | Add keyboard reorder (`Alt+Up/Down` / menu) and `+`/`-`/reset zoom buttons |
+| Carousel/ticker advances while the user reads or tabs through it | Pause on hover and focus; add a visible pause control for motion past `5 s` |
 | Error shown only via red border or ephemeral self-dismissing toast | Set invalid state, link persistent inline recovery text, announce politely |
 | Fixed pixel container height clips text at `200%` OS font scale | Replace fixed height with min-height + content growth / responsive wrap |

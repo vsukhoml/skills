@@ -3,11 +3,13 @@ name: perf-engineering
 description: >-
   Systems performance engineering: profiling (CPU, off-CPU, allocation, lock,
   and PMU flamegraphs), statistically rigorous benchmarks and load tests, and
-  ordered optimization from algorithm to memory layout to SIMD, across native
-  code, managed runtimes, databases, distributed services, and firmware. Use
-  when code is slow, a latency or throughput target is missed, a benchmark or
-  load test is needed, or an optimization or performance claim needs proof.
-last_updated: 2026-11-15
+  ordered optimization from algorithm to memory layout to SIMD, assembly and
+  microarchitecture analysis (llvm-mca), and Rust tuning with PGO, across
+  native code, managed runtimes, databases, distributed services, and firmware.
+  Use when code is slow, a latency or throughput target is missed, a benchmark
+  or load test is needed, a hot loop's assembly or vectorization needs review,
+  or an optimization or performance claim needs proof.
+last_updated: 2026-12-02
 ---
 
 # Systems Performance, Profiling & Rigorous Benchmarking (`perf-engineering`)
@@ -22,6 +24,13 @@ away correctness, numerical accuracy, or maintainability for an unmeasured speed
 * Consult [references/optimization-moves.md](references/optimization-moves.md)
   for concrete data-layout, allocation, fast-path, concurrency, flat-profile, and
   Top-Down microarchitectural (`TMAM`) optimization patterns plus CI counter gates.
+* Consult [references/asm-uarch-and-simd.md](references/asm-uarch-and-simd.md)
+  once a profile has named a hot loop: reading compiler output, vectorizer remarks,
+  `llvm-mca` simulation and its limits, per-instruction `perf annotate`, and the SIMD
+  ladder from auto-vectorization to intrinsics.
+* Consult [references/rust-performance.md](references/rust-performance.md) for Rust:
+  release profile and target CPU, `cargo asm` traps under LTO, why float loops do not
+  vectorize, `std::arch` dispatch, and the PGO recipe.
 
 *(For frame-budget UI virtualization and `60/120 Hz` rendering pipelines, also
 activate any available UI responsiveness and large-data rendering skill; for SQL
@@ -86,6 +95,12 @@ instrument to the physical bottleneck:
      `llvm-mca` / `uiCA`, `perf stat --topdown`) $\rightarrow$ classifies hot loops
      into **Retiring vs. Bad Speculation vs. Front-End Bound vs. Back-End (Memory vs.
      Core) Bound** in minutes instead of guessing across dozens of blind edits.
+     Read the hot loop's assembly before editing it: confirm it is vectorized and that
+     samples land on the vector copy, then simulate the loop body to separate a
+     dependency chain from a saturated execution unit
+     ([references/asm-uarch-and-simd.md](references/asm-uarch-and-simd.md)). A simulator
+     models no cache misses or mispredictions, so its result is a hypothesis to confirm
+     with counters.
    * **Causal Profiling** (`coz` / virtual-speedup experiments) $\rightarrow$ in
      async/pipelined systems, confirms speeding up stage $A$ actually moves end-to-end
      throughput rather than merely increasing stage $A$'s idle wait on stage $B$.
@@ -150,7 +165,10 @@ cannot fool you or be gamed by an automated edit:
    cold error paths (`[[unlikely]]` / `#[cold]`) so hot functions inline frame-free;
    copy aliased struct fields to locals before tight loops; replace unpredictable
    data-dependent branches (`~5 ns`/miss) with branchless masks/tables; apply SIMD
-   verified across build flags and CPU baselines.
+   verified across build flags and CPU baselines. Climb the SIMD ladder one rung at a
+   time (make the loop vectorizable, state aliasing and alignment, restructure, then
+   intrinsics with a scalar reference test), and record the target CPU and dispatch
+   policy ([references/asm-uarch-and-simd.md](references/asm-uarch-and-simd.md) §7–§8).
 
 ---
 
@@ -180,3 +198,4 @@ cannot fool you or be gamed by an automated edit:
 | Endpoint has `800 ms p99` at `8%` CPU, yet engineer stares at on-CPU flame graph | Capture **off-CPU / lock / block / tracing** profiles to see I/O, mutex, or pool waits |
 | Closed-loop `wrk` load test reports `12 ms p99` during `2 s` GC freezes | Switch to **open-loop constant-arrival-rate** load generation to avoid Coordinated Omission |
 | CI test `assert time.time() - t0 < 0.05` flakes every day on noisy runners | Gate CI on deterministic proxies (`allocs == 0`, query count, instruction count) + dedicated perf bench |
+| "The loop is vectorized" claimed from source, or `llvm-mca` output reported as a speedup | Find the packed instructions in the linked binary, confirm samples land on them, and re-measure on hardware |

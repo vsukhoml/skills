@@ -3,10 +3,11 @@ name: coding-html
 description: >-
   Modern HTML and web-forms coding rules. Use whenever creating, editing,
   refactoring, or reviewing HTML documents, server/static templates, forms,
-  semantic markup, media embeds, or Custom Elements (.html, .htm, Go/Jinja/
+  semantic markup, media embeds, canonical links, indexing and link-preview
+  metadata, JSON-LD structured data, or Custom Elements (.html, .htm, Go/Jinja/
   Askama templates, JSX/Vue/Svelte markup), even for small edits or single
   components.
-last_updated: 2026-11-28
+last_updated: 2026-12-02
 ---
 
 Write semantic, accessible HTML that works before JavaScript runs: every element carries accurate built-in semantics and keyboard operability, forms autofill correctly, and markup stays valid under a strict CSP.
@@ -23,6 +24,7 @@ Write semantic, accessible HTML that works before JavaScript runs: every element
 - `references/validation-tooling.md` — when setting up or changing HTML validation, template linting, or rendered-output conformance tests.
 - `references/webmcp-declarative-forms.md` — only when the project asks for agent-callable forms (`toolname` attributes; Chrome origin trial, experimental).
 - `references/installable-web-apps.md` — when adding a web app manifest or an install button.
+- `references/search-metadata.md` — when a page is public and meant to be found or shared: canonical links, `robots` directives, `hreflang`, Open Graph previews, JSON-LD structured data, sitemaps.
 
 # Philosophy & Principles
 
@@ -53,6 +55,7 @@ Write semantic, accessible HTML that works before JavaScript runs: every element
   </html>
   ```
   - Always include `<!DOCTYPE html>`, `<meta charset="utf-8">`, `<html lang="...">` (plus `lang="..."` on embedded foreign-language passages), and `<meta name="viewport" content="width=device-width, initial-scale=1">` — **never** disable zooming (`maximum-scale=1`, `user-scalable=no`).
+  - **Public, indexable pages** carry, in server-rendered `<head>`: a unique `<title>` and `<meta name="description">`, exactly one absolute self-referencing `<link rel="canonical">`, and link-preview tags; structured data goes in a `<script type="application/ld+json">` data block generated from the same data as the visible page and JSON-encoded with `<` escaped as `\u003c`. Pages that must stay out of indexes get `<meta name="robots" content="noindex">` and are not blocked in `robots.txt`. Rules and pitfalls in `references/search-metadata.md`.
   - Emit a keyboard **skip link** (`<a class="skip" href="#main">Skip to content</a>`) first in `<body>` pointing to the page's single `<main id="main">`.
   - Keep at most one `banner` (`<header>`), one `<main>`, and one `contentinfo` (`<footer>`) landmark per page; wrap search and filtering forms in **`<search>`** (replaces `role="search"`).
 - **Heading, table, BiDi & element semantics (`ui-typography`, `ui-accessibility`):**
@@ -160,5 +163,6 @@ Before declaring a markup change complete, answer:
 - **Controls:** Does every control have a visible bound label that matches its accessible name, the right `type`/`inputmode`/`autocomplete`, and an error that is announced and reachable?
 - **Loading:** Which element is the LCP, is it discoverable in raw HTML with dimensions, and can anything this diff adds shift layout after first paint?
 - **Trust:** Can any interpolated value reach the output without contextual escaping? Is every inline `<script>`/`<style>`, handler, or third-party URL covered by the CSP and SRI?
+- **Discovery (public pages):** Does the raw HTML hold one absolute canonical that agrees with internal links, sitemap, and `og:url`? Does every value in structured data match the visible page?
 - **Support:** Which features in the diff are tagged *(newly)* or *(limited)*, and what does the user get without each?
 - **Scope:** Did the diff stay inside the project's existing templates, framework, and conventions?

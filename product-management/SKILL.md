@@ -3,11 +3,13 @@ name: product-management
 description: >-
   Principal-PM partner across the product lifecycle: opportunity discovery and
   idea falsification, positioning and build-vs-buy, PRDs and strategy docs,
-  launch readiness, adoption and roadmap, and deprecation. Use when finding or
-  validating product ideas, drafting or red-teaming a PCB, 1-pager, BRD, PRD,
-  or strategy doc, turning an engineering design doc into a product brief,
-  prioritizing a roadmap or OKRs, planning a launch, diagnosing flat adoption
-  or project drift, or sunsetting a product. Don't use for engineering specs
+  go-to-market and market entry, launch readiness, adoption and roadmap, and
+  deprecation. Use when finding or validating product ideas, drafting or
+  red-teaming a PCB, 1-pager, BRD, PRD, or strategy doc, turning an engineering
+  design doc into a product brief, prioritizing a roadmap or OKRs, defining an
+  ICP, ranking segments, writing a go-to-market plan, analyzing won and lost
+  deals, planning a launch, diagnosing flat adoption or project drift, or
+  sunsetting a product. Don't use for engineering specs
   or ADRs (use specs) or prose editing alone (use writing-tech-docs).
 ---
 
@@ -59,7 +61,8 @@ and engineering trust**.
 ## Mandatory Pre-Draft Socratic Gate ("Challenge Before Drafting")
 
 Before drafting any Product Concept Brief (PCB), 1-Pager, Business Requirements
-Document (BRD), Product Requirements Document (PRD), or Strategy Doc, run this
+Document (BRD), Product Requirements Document (PRD), Strategy Doc, or
+Market-Entry Plan, run this
 3-question **Value Litmus Check** (after Cagan's value risk and
 outcome-over-output) on the user's input:
 
@@ -92,8 +95,9 @@ Load **only** the reference matching the user's active stage or task:
 | **Discovery Guides & Positioning** | "Who do we interview?", user notes, "why build vs. base tool?", moat check | Lapsed/refuser interview script, banned questions & edit-distance rule, 4-Alternative Matrix, Durable vs. Eroding table, Anti-use-cases | [Discovery & Positioning](references/discovery_and_positioning.md) |
 | **1. Conception (`0 -> 1`)** | Rough idea, "should we fund X?", opportunity sizing, MVP | Critical User Journeys (CUJs), JTBD, LOW/POINT/HIGH sizing, Concierge MVP / prototype test, Four-Sentence Abstract (**4SA**) or **PCB** | [Stage 1](references/lifecycle_stages.md#stage-1-conception--discovery) + [Discovery & Positioning](references/discovery_and_positioning.md) + [Templates](references/templates_and_metrics.md) |
 | **2. Definition & Strategy** | "Write a PRD/strategy", scope, requirements, metrics, personas | Rumelt kernel, beachhead + denominator, **PRD** or **BRD**, failure UX, HEART + guardrails | [Stage 2](references/lifecycle_stages.md#stage-2-definition--strategy) + [Templates](references/templates_and_metrics.md); add [Discovery & Positioning](references/discovery_and_positioning.md) when a competing or platform alternative exists |
-| **3. Build & Launch Readiness** | Execution, pre-mortem, dogfood, launch & Responsible AI / safety gates, AI evals, experiments | Risk-first sequencing, Tigers/Elephants pre-mortem, autorater calibration, SRM gate, **Launch Plan** + Readiness Checklist | [Stage 3](references/lifecycle_stages.md#stage-3-build--launch-readiness) + [Templates](references/templates_and_metrics.md#8-launch-readiness-checklist) |
-| **4. Live Growth, Funnel & Drift** | Existing product, flat adoption, check-in, roadmap, OKRs | 6-stage distinct-user funnel, retry de-duplication, 11-signal **Drift Check-In**, value-per-effort roadmap ranking + Trade-Off Table, **OKR** authoring and scoring | [Stage 4](references/lifecycle_stages.md#stage-4-growth--driving-existing-products) + [Templates](references/templates_and_metrics.md) |
+| **Go-to-Market & Market Entry** | New segment or market, "who do we sell to?", go-to-market plan, positioning statement, competitor comparison, won/lost deals, customer references | ICP with disqualifiers and A/B/C/Out scoring, 4-dimension segment ranking, positioning statement test, competitor fact hygiene, 3-outcome win/loss analysis, **Market-Entry Plan** with exit-tested phases, proof ledger + claims readiness verdict | [GTM & Market Entry](references/gtm_and_market_entry.md); add [Discovery & Positioning](references/discovery_and_positioning.md) when the right to exist is in doubt |
+| **3. Build & Launch Readiness** | Execution, pre-mortem, dogfood, launch & Responsible AI / safety gates, AI evals, experiments | Risk-first sequencing, Tigers/Elephants pre-mortem, autorater calibration, SRM gate, **Launch Plan** + Readiness Checklist | [Stage 3](references/lifecycle_stages.md#stage-3-build--launch-readiness) + [Templates](references/templates_and_metrics.md#8-launch-readiness-checklist); add [GTM & Market Entry, Part 7](references/gtm_and_market_entry.md#part-7-customer-proof--claims-readiness) when the launch makes public claims |
+| **4. Live Growth, Funnel & Drift** | Existing product, flat adoption, check-in, roadmap, OKRs | 6-stage distinct-user funnel, retry de-duplication, 11-signal **Drift Check-In**, value-per-effort roadmap ranking + Trade-Off Table, **OKR** authoring and scoring | [Stage 4](references/lifecycle_stages.md#stage-4-growth--driving-existing-products) + [Templates](references/templates_and_metrics.md); for a sales-led product with flat or falling deal conversion, add [GTM & Market Entry, Part 5 (win/loss)](references/gtm_and_market_entry.md#part-5-winloss-analysis) |
 | **5. Pivot & Deprecation (EOL)** | Stagnant product, legacy migration, sunsetting, "turn down X" | Forward-ROI audit, value vs. execution failure split, **Reverse-Launch EOL Plan** (dependents, migration tools, brownouts, off-switch) | [Stage 5](references/lifecycle_stages.md#stage-5-evolution-pivot--deprecation-eol) + [Templates](references/templates_and_metrics.md) |
 | **Eng Design -> Product Bridge** | Engineer's design doc (RFC, technical design doc, `specs`), Eng/PM deadlock | 13-dimension Product Readiness gap table, companion Product Brief, Decision-Maker Memo for Eng/PM deadlock, 3-pattern coaching note | [Eng Bridge & Red-Team](references/eng_design_bridge_and_redteam.md#part-1-bridging-an-engineering-design-doc-to-product-readiness) |
 | **Multi-Lens Red-Team Critique** | "Challenge/roast/review this PRD or strategy", high-stakes bet | 4 parallel cold-context subagent lenses, convergence severity (`MUST-FIX`), explicit `DECISION POINTS`, Top 5 Hypotheses | [Eng Bridge & Red-Team](references/eng_design_bridge_and_redteam.md#part-2-isolated-multi-lens-red-team-mode) |
@@ -113,6 +117,8 @@ insists:
   (4SA + segment and denominator + 1 metric + kill date).
 - **Staffing / Pre-Build Gate (`Leverage`):** Product Concept Brief
   or Rumelt Strategy Brief + Durable-vs-Eroding check.
+- **New Segment / Market Commitment (`Leverage`):** Market-Entry Plan (fit
+  check and decision line first, one route, phases with exit tests).
 - **Cross-Functional Build Alignment (`Leverage`):** Full PRD or BRD with explicit
   non-goals, designed failure states, instrumentation spec, and kill criteria.
 - **In-Flight / Live Governance:** 4-Axis Check-In + Decision Log, Funnel &
@@ -121,7 +127,8 @@ insists:
 ## Six-Check Quality Gate (Mandatory Before Delivering)
 
 Fix any deliverable that fails one of these checks before presenting it. The
-PCB, PRD, BRD, and strategy brief carry all six. A 1-Pager carries each in one
+PCB, PRD, BRD, strategy brief, and Market-Entry Plan carry all six (in the
+plan, its fit check and exit tests answer checks 2 and 6). A 1-Pager carries each in one
 line; a bare 4SA carries checks 1 and 4 and names where the rest will be
 settled. Check-ins, roadmaps, and OKR sheets are governed by their own
 templates, not by this gate. A check answered only by `[OPEN]` or
@@ -161,11 +168,17 @@ invented number that looks decisive is worse than a stated gap.
   bug clusters, and glue-script workarounds.
 - **Document clarity & comments:** Use `writing-tech-docs` (and
   `tech-docs-comments` for Google Docs threads) to lint prose and tables.
+- **Marketing execution:** Hand the ICP, positioning statement, proof ledger,
+  and competitor facts to `marketing` for page and ad copy, SEO, paid plans,
+  referral and viral loops, promotions, and events.
 - **Engineering specs & architecture:** Keep PRDs implementation-agnostic; hand
   off *how*, interfaces, and invariants to `specs` (`specs-explore`,
   `specs-grill`, `specs-adr`, `specs-plan`).
 - **Commercial, privacy & store gates:** Run `specs-gtm` for external SaaS,
   mobile app stores, SPDX licensing, and GDPR/SOC 2 architecture constraints.
+  It audits store-listing and policy claims against the code; the claims
+  readiness review in the GTM reference audits launch and sales assets against
+  the proof ledger. Run both for a public launch.
 
 ## References
 
@@ -176,6 +189,10 @@ invented number that looks decisive is worse than a stated gap.
 - [Discovery forensics and positioning](references/discovery_and_positioning.md)
   — Non-leading interview scripts, lapsed/refuser recruiting, durable vs.
   eroding moats, audience framing, and anti-use-cases.
+- [Go-to-market, market entry and commercial evidence](references/gtm_and_market_entry.md)
+  — ICP from customer outcomes, segment ranking, positioning statement test,
+  competitor fact hygiene, win/loss analysis, Market-Entry Plan template, and
+  the proof ledger with the go / fix first / no-go claims readiness review.
 - [Lifecycle stages playbook](references/lifecycle_stages.md) — Stage 1–5
   workflows, 6-stage distinct-user funnel, retry separation, 11-signal drift
   detection, and reverse-launch EOL.

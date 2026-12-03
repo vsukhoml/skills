@@ -14,7 +14,7 @@ Load this file when the task is on a measured hot path: SIMD vectorization, lock
 - Prefer `SoA` (Struct-of-Arrays) layouts so vector loads (`_mm256_load_ps`, `_mm512_loadu_si512`, ARM NEON `vld1q_*`) fetch packed lanes directly without gather instructions.
 - Pad allocated array capacities up to a multiple of the SIMD register width (e.g., 64 bytes) so hot loops can process full registers without scalar tail branches, or use masked operations (`_mm512_maskz_loadu_epi32`) for the tail.
 - Prefer branchless masked blends (`_mm256_blendv_epi8`, `_mm512_mask_add_*`) over data-dependent branches inside vectorized loops.
-- Verify codegen and auto-vectorization in assembly (`objdump -d -S -M intel`, Compiler Explorer); drop to intrinsics only when the compiler falls short.
+- Verify codegen and auto-vectorization in assembly (`objdump -d -S -M intel`, Compiler Explorer); drop to intrinsics only when the compiler falls short. For the full method (vectorizer remarks, `llvm-mca` region markers and how to read the report, per-instruction `perf annotate`, tail and alignment rules), activate the `perf-engineering` skill and load its `references/asm-uarch-and-simd.md`.
 
 ## 2. Lock-free concurrency and parallel loops
 

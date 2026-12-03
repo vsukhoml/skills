@@ -131,14 +131,17 @@ Commercial & Compliance Addendum.** Write one when the initiative involves
 external monetization, enterprise contracts, regulated data, or multi-org
 commercial obligations. A BRD states the business case and obligations and
 leaves PRD sections 4–5 (CUJs, requirements) to the PRD that follows it; when
-both would be short, keep one PRD and append the addendum as section 10:
+both would be short, keep one PRD and append the addendum as section 10. A
+new segment or market gets its own Market-Entry Plan
+([GTM & Market Entry, Part 6](gtm_and_market_entry.md#part-6-market-entry-plan))
+instead of a longer go-to-market line here:
 
 ```markdown
 ## 10. Commercial & Compliance Addendum
 - **Pricing, Packaging & Unit Economics:** <packaging tier, price metric, margin/COGS ceiling, billing triggers>
 - **Service-Level Agreements (SLAs) & Support Tiers:** <uptime commitments, response windows, escalation paths>
 - **Regulatory, Legal & Licensing Obligations:** <GDPR/SOC 2/data residency, audit trails, SPDX/OSS licensing>
-- **Go-to-Market & Channel Constraints:** <sales/partner enablement, migration/contract terms>
+- **Go-to-Market & Channel Constraints:** <ICP and disqualifiers, primary route (sales-led / inbound / partner), sales/partner enablement, migration/contract terms>
 ```
 
 ---
@@ -287,9 +290,19 @@ The **Launch Plan** says what happens and who is told; the **Readiness
 Checklist** is its go/no-go gate. Deliver both for an EAP or GA launch; for a
 dogfood or canary step the checklist alone is enough.
 
+**Build the timeline backward from launch day:** place each row by counting
+working days back from T-0, using the real lead time of each reviewer and
+approver (the offsets in the template are placeholders). Never shorten an
+approver's typical lead time to make the date fit: cut or move an asset
+instead, and list the cut. Brief sales, support, and partners before anything
+public. For a launch that makes public claims, fill section 4 of the checklist
+from the claims readiness review
+([GTM & Market Entry, Part 7](gtm_and_market_entry.md#part-7-customer-proof--claims-readiness)).
+
 ```markdown
 ## Launch Plan: <Product / Feature Name>
 **Launch Owner:** <name> | **Launch Date:** YYYY-MM-DD | **Go/No-Go Decider:** <name>
+**Scope & date confirmed by:** <named release owner, date confirmed>
 
 ### 1. Launch Tier & Goal
 - **Tier:** <Silent / flag-only | Targeted (named segment) | Broad announcement> — <why this tier fits the reversal cost>
@@ -303,13 +316,15 @@ dogfood or canary step the checklist alone is enough.
 | Support, sales / partner teams | | | | | |
 | Leadership & stakeholders | | | | | |
 
-### 3. Timeline (T-minus)
-| When | Milestone | Owner |
-| :--- | :--- | :--- |
-| T-4 wk | Compliance reviews cleared; instrumentation verified | |
-| T-2 wk | Docs, support enablement, and comms drafts reviewed | |
-| T-1 wk | Readiness Checklist go/no-go | |
-| T-0 | Ramp starts per rollout gates | |
+### 3. Timeline (built backward from T-0)
+| When | Milestone | Approver & typical lead time | Owner |
+| :--- | :--- | :--- | :--- |
+| T-4 wk | Scope freeze; compliance reviews cleared; instrumentation verified | | |
+| T-2 wk | Docs, support enablement, and comms drafts reviewed; public claims sent for approval | | |
+| T-1 wk | Sales, support, and partners briefed (before anything public); Readiness Checklist and claims readiness go/no-go | | |
+| T-0 | Ramp starts per rollout gates | | |
+- **Latest date to fix a blocker:** <launch date minus the longest approval still needed>
+- **If the release slips:** <which assets and announcements hold, who tells sales, support, and partners, and by when>
 
 ### 4. Post-Launch Review
 - **Day 1 / Week 1:** <guardrails, rollback triggers, support volume, TTFS>
@@ -334,6 +349,12 @@ dogfood or canary step the checklist alone is enough.
 - [ ] **Gated ramp plan:** `Dogfood -> Early Access / Beta (EAP) -> Canary % -> GA` with numeric widening bars at each step.
 - [ ] **Independent rollback flag:** Kill-switch tested; numeric auto/manual rollback triggers agreed.
 - [ ] **Ownership & support:** On-call rotation, bad-result seam owner, help docs, and release notes live; partner `P0/P1` KRs confirmed.
+
+### 4. Public Claims & Proof (Broad or Targeted Announcements)
+- [ ] **Claims match the product:** Every claim in every public and sales asset describes behavior that ships in this release; no roadmap item is presented as shipped.
+- [ ] **Proof within its permission:** Every customer name, logo, quote, and number has a recorded permission status that covers where it appears.
+- [ ] **Competitor statements sourced and dated;** assets not supplied for review are listed, not passed.
+- [ ] **Verdict recorded:** Go / Fix first / No-go, with the latest date to fix and an owner for every blocker.
 ```
 
 ---

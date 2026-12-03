@@ -4,7 +4,7 @@ description: >-
   Router for the ui-* suite: UI architecture, design, and audit for CLI,
   terminal TUI, desktop, mobile, and web. Use when designing, building,
   optimizing, or reviewing a UI, CLI, dashboard, or UI diff.
-last_updated: 2026-11-15
+last_updated: 2026-12-02
 ---
 
 # First-Principles User Interface Engineering & Review (`ui`)
@@ -81,15 +81,17 @@ When creating a screen, dashboard, CLI/TUI, or desktop/mobile workflow:
 4. **Walk all 6 states + keyboard/AT (`ui-accessibility`):** Verify `Empty`,
    `Filtered-Empty`, `Loading`, `Populated`, `Stale/Offline`, and `Error` states
    plus narrow/`200%`-scaled, RTL/wide-glyph, reduced-motion, and keyboard-only
-   walks before declaring completion.
+   walks before declaring completion. When the UI can be run, render it at the
+   sweep sizes and have a fresh-context reviewer read the screenshots
+   ([references/review-and-audit.md](references/review-and-audit.md) §3–§4).
 
 ---
 
 ## Auditing an Existing Screen or Git Change
 
 Consult [references/review-and-audit.md](references/review-and-audit.md) for
-diff-scope resolution, removed-signal regression checks, and the consolidated
-output table. Follow four rules on every review:
+diff-scope resolution, removed-signal regression checks, the rendered sweep at
+fixed sizes, the fresh-context visual review, and the consolidated output table. Follow four rules on every review:
 
 1. **Resolve scope & recon first (never mutate the tree):**
    * For a **screen/flow audit**, state the exact views and states inspected
@@ -121,6 +123,9 @@ output table. Follow four rules on every review:
    * Control or value clipped/overlapped on supported resize/`200%` scale, or
      truncated data with no keyboard- and pointer-reachable way to view full text.
    * User-facing error that states no actionable recovery path.
+   * Success state shown with no operation behind it (an unwired form that says
+     *"Sent"*), or an invented metric, quote, or logo presented as fact
+     (`ui-ergonomics`). Optimistic updates with rollback are not this failure.
 3. **Prefer the cheapest fix:**
    1. **Delete** (redundant lines/chrome, confirmation popups on reversible
       actions, animations on high-frequency keys/clicks, unused tokens).

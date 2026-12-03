@@ -7,7 +7,7 @@ description: >-
   packs. Use early when scoping the commercial or distribution model of a
   product, and before launch when preparing policies, certifications, or App
   Store and Google Play listings.
-last_updated: 2026-11-15
+last_updated: 2026-12-02
 ---
 
 # SPECS Go-To-Market, Compliance & Marketplace Synthesis (`specs-gtm`)
@@ -178,6 +178,10 @@ the repository to extract **ground truth**:
   alignment, browser `manifest.json`).
 * **Auth, deletion & billing flows:** Sign-in providers, in-app + web deletion
   endpoints, store/web billing adapters, and demo/seed fixtures.
+* **Listing & marketing claims:** Every feature claim, customer name, logo,
+  quote, number, award, and competitor comparison in the listing copy,
+  screenshots, and public pages, each traced to shipped behavior or to a
+  written record (a permission, a source with a date).
 
 ### 2. Report Blocking Readiness Gaps First
 
@@ -186,7 +190,18 @@ Present a **Go / No-Go Gap Table** separating:
   account purge, missing web deletion URL for Play Store, undeclared SDK tracking
   in platform privacy disclosures, copyleft library linked into a proprietary app
   binary, unaligned native shared libraries, or missing reviewer demo bypass).
-* **`DRIFT` warnings** where desired GTM claims exceed current code behavior.
+* **`DRIFT` warnings** where desired GTM claims exceed current code behavior:
+
+  | Claim in listing, screenshots, or public pages | Evidence required | Otherwise |
+  | --- | --- | --- |
+  | A feature or capability | The behavior ships in this build, on this platform and tier | Remove it, or reword to what ships; never present a roadmap item as available |
+  | A customer name, logo, quote, or result | A written permission record covering public use of that exact item | Remove it; one approval (a quote) does not cover another (the logo) |
+  | A number (users, uptime, speed, savings, rating) | Its period, sample, and who measured it, reproducible from telemetry or a cited source | Remove it or state the basis beside it |
+  | A competitor comparison or "best / first / only" | A source and a date for each compared fact | Remove it; store metadata policies commonly forbid unverifiable superlatives and other products' names (check the current policy of each target store) |
+
+  A claim that a store's metadata policy forbids outright is `BLOCKING`, not
+  `DRIFT`. For launch and sales assets beyond the listing, the
+  `product-management` skill's claims readiness review applies the same checks.
 
 ### 3. Generate Version-Controlled Governance & Store Artifacts
 
