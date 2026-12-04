@@ -7,7 +7,7 @@ description: >-
   packs. Use early when scoping the commercial or distribution model of a
   product, and before launch when preparing policies, certifications, or App
   Store and Google Play listings.
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 # SPECS Go-To-Market, Compliance & Marketplace Synthesis (`specs-gtm`)
@@ -110,6 +110,16 @@ Walk the unresolved pillars concisely (leading each question with a grounded
      residency (`EU` vs `US` cells); customer data & AI policy (**zero-data-
      retention** LLM endpoints, opt-out from model training/analytics, explicit
      sub-processor inventory).
+   * *Public web & paywall AI-crawler posture (when shipping public, editorial,
+     or catalog web surfaces):* Decide **AI model-training opt-out** (`robots.txt`
+     crawler tokens, e.g., `Google-Extended` and vendor training bots) separately
+     from **Search RAG / snippet grounding** (`nosnippet` / `max-snippet` /
+     `data-nosnippet` + paywall structured data, or out-of-band Search generative
+     AI controls; see `coding-html` `references/search-metadata.md`) — and choose
+     **subdomain vs. subdirectory** hosting (`blog.example.com` vs.
+     `example.com/blog`) knowing Search Console generative-AI settings inherit
+     parent-to-child while Google Search Favorites eligibility applies only to
+     domains and subdomains.
 3. **Security Posture & Target Certifications:**
    * Target bar: *Baseline / Enterprise Security Questionnaire / SOC 2 Type II /
      ISO 27001 / HIPAA / PCI-DSS*?
@@ -214,8 +224,9 @@ existing store-sync layout the repo already uses):
      element, purpose, storage location, encryption, TTL, deletion path, and
      third-party sub-processor (verified in code).
    * `privacy-and-data-use-inputs.md`: Engineering-accurate inputs for Privacy
-     Policy, Cookie/SDK disclosure, Customer Data & AI-Training/ZDR Policy, and
-     DPA Annexes *(marked as factual engineering draft for legal review)*.
+     Policy, Cookie/SDK disclosure, Customer Data & AI-Training/ZDR Policy,
+     public web AI-crawler / Search-grounding posture (if applicable), and DPA
+     Annexes *(marked as factual engineering draft for legal review)*.
    * `security-and-compliance-matrix.md`: Control mapping (SOC 2 TSC / ISO 27001
      Annex A / GDPR Art. 25 & 32 / HIPAA) pointing each control to concrete repo
      files, CI checks, and operational runbooks.

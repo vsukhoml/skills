@@ -1,6 +1,6 @@
 # Personal Skills for Coding Agents
 
-A curated suite of **first-principles engineering skills** for AI coding agents across the full software lifecycle: product discovery and strategy, pre-code specification and premise fact-checking, language-specific systems guidelines, data modeling, API and UI/CLI design, test-driven development, scientific debugging, performance engineering, brownfield refactoring, container and release engineering, host/service/supply-chain/binary security hardening, plain-English technical documentation, and invention discovery / patent drafting.
+A curated suite of **first-principles engineering skills** for AI coding agents across the full software lifecycle: product discovery and strategy, pre-code specification and premise fact-checking, language-specific systems guidelines, data modeling, API and UI/CLI design, test-driven development, formal verification, scientific debugging, performance engineering, brownfield refactoring, container and release engineering, host/service/supply-chain/binary security hardening, plain-English technical documentation, and invention discovery / patent drafting.
 
 ## Design Principles
 
@@ -16,7 +16,7 @@ The diagram below shows how the skill families connect from problem framing thro
 flowchart LR
   S["Specify & Fact-Check (specs*)"] --> D["Model & Design (data-modeling, api-design, ui*)"]
   D --> C["Build & Test (coding-*, tdd)"]
-  C --> V["Review, Debug & Tune (code-review, debug, perf, refactoring)"]
+  C --> V["Verify, Debug & Tune (formal-verification, code-review, debug, perf, refactoring)"]
   V --> H["Harden & Ship (harden*, docker-opt, web-hardening, release-eng)"]
 ```
 
@@ -24,7 +24,7 @@ flowchart LR
 
 ---
 
-## Skill Catalog (55 Skills)
+## Skill Catalog (56 Skills)
 
 ### 1. Pre-Code Engineering Synthesis (`specs` Suite — 11 Skills)
 
@@ -49,7 +49,7 @@ flowchart LR
 | [coding-c](coding-c/SKILL.md) | C23 (C11/C99 fallbacks) and embedded/HPC C-style C++: UB and untrusted-input gates, ownership and arenas, sanitizer/fuzz build gates; references for SIMD/lock-free performance and embedded/code size. |
 | [coding-css](coding-css/SKILL.md) | Modern browser-native CSS: `@layer`/`:has()` cascade control, OKLCh + `light-dark()` tokens, Grid/Subgrid/Container Queries, compositor motion, support-tier tagging with fallbacks, and a build/delivery reference. |
 | [coding-go](coding-go/SKILL.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening; references for profiling/PGO and code size, TinyGo, and WebAssembly. |
-| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, canonical/indexing/link-preview metadata and JSON-LD structured data, support-tier tagging, and validation tooling. |
+| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, canonical/indexing/AI-snippet/link-preview metadata and JSON-LD structured data, support-tier tagging, and validation tooling. |
 | [coding-kotlin](coding-kotlin/SKILL.md) | Kotlin 2.x & Android: pure `domain`/`commonMain` cores, coroutines and flows, Compose state/side effects/skipping, lifecycle and process death; references for Keystore, R8/NDK/JNI, and Wear OS/large screens. |
 | [coding-python](coding-python/SKILL.md) | Python 3.14+ (3.15-aware: lazy imports, UTF-8 default, `profiling.sampling`): boundary validation, strict typing, `asyncio` structured concurrency, hot-path memory discipline (`__slots__`, `memoryview`), and `uv` hash-locked supply chain. |
 | [coding-rust](coding-rust/SKILL.md) | Rust 2024 ownership, borrowed-view APIs, panic-free arithmetic and checked casts, `unsafe`/Miri proofs, and Cargo supply chain; references for code size/layout, lints/profiles, and async/FFI. |
@@ -77,11 +77,12 @@ flowchart LR
 | [ui-typography](ui-typography/SKILL.md) | Semantic type scales, tabular numerals (`tnum`), UTF-8/`NFC`/`UAX #29` grapheme safety, BiDi isolation, and copyable data text. |
 | [ui-colors](ui-colors/SKILL.md) | Perceptual OKLCh/OKLab ramps, semantic/dataviz tokens, WCAG 2.2 + APCA contrast gates, and `scripts/oklch_palette.py` compile-time codegen. |
 
-### 5. Verification, Debugging, Performance & Refactoring (5 Skills)
+### 5. Verification, Debugging, Performance & Refactoring (6 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
 | [tdd](tdd/SKILL.md) | Vertical-slice red-green-refactor loop at public module seams, golden-oracle tests, and anti-tautological assertions. |
+| [formal-verification](formal-verification/SKILL.md) | Kernel isolation, 7-part formal specification contracts (assumptions, state, guards vs. caller preconditions, postconditions, frames, variants/fairness, non-vacuity), representation routing (`Z3`, `Alloy`, `TLA+`/`Quint`, `Kani`/`CBMC`, `Dafny`/`Verus`/`Frama-C`, `Lean 4`), `scripts/proof_gate.py`, and spec-to-code bridges. |
 | [code-review](code-review/SKILL.md) | Structural guardrail execution followed by parallel cold-diff specialist subagents across Correctness, Spec Conformance, Module Depth, and Domain Gates. |
 | [debug](debug/SKILL.md) | Three-horizon defect prevention by construction, design for debuggability (`Clock`/`Rng` seams, `check_rep()`), and hypothesis-driven crash/race forensics. |
 | [perf-engineering](perf-engineering/SKILL.md) | Speed-of-light & Amdahl/Roofline/USL bounds, CPU/off-CPU/PMU profiling, anti-gaming `ABBA` benchmarks, and open-loop load testing; references for assembly reading, `llvm-mca` simulation and SIMD, and Rust tuning with PGO. |
@@ -117,7 +118,7 @@ flowchart LR
 | Skill | Role & Scope |
 | --- | --- |
 | [product-management](product-management/SKILL.md) | Principal PM lifecycle partner (`-1 -> 0` opportunity sensing and ACH disconfirmation through CUJs, PRDs/PCBs, go-to-market and market entry (ICP, segment ranking, win/loss, claims readiness), launch readiness, funnel/drift audits, and reverse-launch EOL). |
-| [marketing](marketing/SKILL.md) | Evidence-led marketing execution on top of the `product-management` ICP, positioning, and proof ledger: page and ad copy, shareable content (memes, useful and educational pieces, free diagnostics, benchmarks), first-screen page checks, SEO briefs, export audits, and AI-answer visibility, funnel bottleneck diagnosis, paid plans with stop rules and incrementality pause tests, and referral, viral-loop, promotion, event, and gatekeeper-channel design with reproduction-rate arithmetic, holdout tests, and a refusal list. |
+| [marketing](marketing/SKILL.md) | Evidence-led marketing execution on top of the `product-management` ICP, positioning, and proof ledger: page and ad copy, shareable content (memes, useful and educational pieces, free diagnostics, benchmarks), first-screen page checks, SEO briefs, Search Console / platform-property / AI-search export audits, and AI-answer visibility, funnel bottleneck diagnosis, paid plans with stop rules and incrementality pause tests, and referral, viral-loop, promotion, event, and gatekeeper-channel design with reproduction-rate arithmetic, holdout tests, and a refusal list. |
 | [discovering-inventions](discovering-inventions/SKILL.md) | Retrospective codebase/spec mining (Mode A) and human-led TRIZ/SIT co-invention workshops (Mode B) with a 5-gate triage funnel, `scripts/mine_signals.py`, and `scripts/portfolio_lint.py`. |
 | [writing-patents](writing-patents/SKILL.md) | Stage 1 idea grilling and 7-section invention disclosures, Stage 2 self-filed USPTO Patent Center DOCX + `37 CFR 1.84` drawings PDF packages, post-filing/PCT playbooks, and deterministic lint/export/docket scripts. |
 
@@ -149,6 +150,7 @@ Several skills include CLI tools for deterministic verification. They use only t
 | [ui-colors/scripts/oklch_palette.py](ui-colors/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
 | [harden-audit/scripts/audit.sh](harden-audit/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
 | [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, and leaked sanitizer runtimes. |
+| [formal-verification/scripts/proof_gate.py](formal-verification/scripts/proof_gate.py) | Audits formal specs, proofs, and solver scripts (`.lean`, `.dfy`, `.rs`, `.tla`/`.cfg`, `.qnt`, `.als`, `.c`/`.h`, `.py`, `.sh`) for `FV000`–`FV013`: `sorry`/`admit`/`axiom`/`assume`/`OMITTED` loopholes, bodyless Dafny lemmas, missing CBMC `--unwinding-assertions`, vacuous checks, and `--freeze` / `--check-frozen` spec tampering. |
 | [discovering-inventions/scripts/mine_signals.py](discovering-inventions/scripts/mine_signals.py) | Scans repositories, design docs, and git history for constraint collisions, workarounds, and architectural deltas to produce Mode A reading lead sheets. |
 | [discovering-inventions/scripts/portfolio_lint.py](discovering-inventions/scripts/portfolio_lint.py) | Lints invention portfolios and 1-page Invention Briefs for required sections, human-conception records (`90 FR 54636`), premise labels, bar dates, and search-scope firewalls. |
 | [writing-patents/scripts/patent_lint.py](writing-patents/scripts/patent_lint.py) | Lints Stage 1 disclosures/working notes and Stage 2 claims, specifications, provisionals, and Office-action replies against USPTO drafting and claim rules. |
@@ -156,3 +158,7 @@ Several skills include CLI tools for deterministic verification. They use only t
 | [writing-patents/scripts/build_drawings_pdf.py](writing-patents/scripts/build_drawings_pdf.py) | Compiles Mermaid/DOT figures into monochrome `37 CFR 1.84` PDF sheets with margin, font-embedding, text-height, and numeral cross-check validation. |
 | [writing-patents/scripts/patent_docket.py](writing-patents/scripts/patent_docket.py) | Computes US and PCT patent prosecution, priority, maintenance, and response deadlines with weekend/federal-holiday rollover (`35 U.S.C. § 21(b)`). |
 | [writing-patents/scripts/law_currency_check.py](writing-patents/scripts/law_currency_check.py) | Audits `law_currency.md` and `law_currency_post_filing.md` for malformed entries, stale volatile rules, unverified citations, and unlogged legal references. |
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -363,10 +363,12 @@ cost warrants:
   fixed-point calculation, prove equivalence across **every** 64/128-bit input:
   - **Z3 (`python3-z3` / `z3-solver`):** Model `BitVec('x', 64)` and verify
     `solver.check(fast != spec) == unsat` in a 15-line Python test.
-  - **Lean 4 (`bv_decide`):** `Std.Tactic.BVDecide` (Lean ≥ 4.12) bit-blasts
-    `BitVec` and `Bool` goals to bundled CaDiCaL, prints concrete counterexamples
-    when a claim is false, and checks an **LRAT proof certificate inside Lean's
-    trusted kernel** (`bv_decide?` caches a `bv_check` certificate for fast CI):
+  - **Lean 4 (`bv_decide` & `omega`):** `Std.Tactic.BVDecide` (Lean ≥ 4.12)
+    bit-blasts `BitVec` and `Bool` bitwise/shift/add goals to bundled CaDiCaL,
+    prints concrete counterexamples when false, and checks an LRAT certificate via
+    compiled reflection (`._native.bv_decide.ax_*` in `#print axioms`; for wide
+    64/128-bit variable `*`/`/` fixed-point math where SAT bit-blasting times out,
+    lift to `Nat` via `BitVec.toNat` + `omega`):
     ```lean
     import Std.Tactic.BVDecide
 

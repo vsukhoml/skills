@@ -58,10 +58,11 @@ A common failure is not design taste but that something the business
 already has (the promise it pays to advertise, a rating it earned) never
 reaches the screen where the visitor decides. Check the page visitors really
 land on: the destination of each ad first, then the page linked from
-listings and profiles, then the page that ranks.
+listings and Search/social profiles, then the page that ranks or is cited in
+AI answers.
 
-1. **Write down the promise word for word:** the ad text, listing, or search
-   snippet the visitor saw before arriving.
+1. **Write down the promise word for word:** the ad text, listing, search
+   snippet, or AI-answer citation the visitor saw before arriving.
 2. **Render the first screen at phone size** and capture it, waiting long
    enough for banners, popups, and chat bubbles to appear, because the
    visitor sees those too. Use the rendered sweep in the `ui` skill's review
@@ -198,14 +199,24 @@ scratch in the native format, one standalone post carrying a single idea, or
 **skip, with the reason**. A numbered process suits a carousel or thread; a
 story with a turn suits long text or a short video script; original data
 suits a chart with a post. Three to six pieces across two or three platforms
-is the normal ceiling.
+is the normal ceiling. When the company publishes on YouTube, Instagram,
+TikTok, or X, check verified **platform properties** in Google Search Console
+(for example, comparing `/shorts/` vs `/watch` or `/reels/` vs `/p/`, and
+checking the 24-hour filter after posting) to see which formats and rising
+search terms win Google Search and AI-Search discovery, not only in-app feed
+views.
 
 **7. Seed and measure.** Content rarely spreads from zero
 ([Promotion & Word of Mouth, Parts 1–2](promotion_and_word_of_mouth.md#part-1-what-the-evidence-says)).
 Plan the first audience: owned list, community where the company is a known
-member, partners, and paid boost of the pieces that already perform. Measure
-shares per viewer and, more important, visits and activations from shared
-links against a normal week. Views alone are not a result.
+member, partners, and paid boost of the pieces that already perform. On owned
+publications and newsletters (hosted on an eligible domain or subdomain, not a
+subdirectory), an **"Add to favorites"** link
+(`https://www.google.com/preferences/favorites?q=<domain>`, replacing legacy
+*"Preferred Sources"* wording) helps loyal readers see future pieces in Google
+Top Stories, Discover, and AI Search supporting links. Measure shares per
+viewer and, more important, visits and activations from shared links against a
+normal week. Views alone are not a result.
 
 **8. Ship several small pieces, not one big bet.** Hit rates are low and
 unpredictable. Budget a batch, keep what the numbers favour, and reuse the

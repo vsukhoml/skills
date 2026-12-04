@@ -7,7 +7,7 @@ description: >-
   metadata, JSON-LD structured data, or Custom Elements (.html, .htm, Go/Jinja/
   Askama templates, JSX/Vue/Svelte markup), even for small edits or single
   components.
-last_updated: 2026-12-02
+last_updated: 2026-12-03
 ---
 
 Write semantic, accessible HTML that works before JavaScript runs: every element carries accurate built-in semantics and keyboard operability, forms autofill correctly, and markup stays valid under a strict CSP.
@@ -24,7 +24,7 @@ Write semantic, accessible HTML that works before JavaScript runs: every element
 - `references/validation-tooling.md` — when setting up or changing HTML validation, template linting, or rendered-output conformance tests.
 - `references/webmcp-declarative-forms.md` — only when the project asks for agent-callable forms (`toolname` attributes; Chrome origin trial, experimental).
 - `references/installable-web-apps.md` — when adding a web app manifest or an install button.
-- `references/search-metadata.md` — when a page is public and meant to be found or shared: canonical links, `robots` directives, `hreflang`, Open Graph previews, JSON-LD structured data, sitemaps.
+- `references/search-metadata.md` — when a page is public and meant to be found or shared: canonical links, `robots` and AI-snippet/crawler controls, `hreflang`, Open Graph previews, JSON-LD structured data, sitemaps, and Search Favorites links.
 
 # Philosophy & Principles
 
@@ -55,7 +55,7 @@ Write semantic, accessible HTML that works before JavaScript runs: every element
   </html>
   ```
   - Always include `<!DOCTYPE html>`, `<meta charset="utf-8">`, `<html lang="...">` (plus `lang="..."` on embedded foreign-language passages), and `<meta name="viewport" content="width=device-width, initial-scale=1">` — **never** disable zooming (`maximum-scale=1`, `user-scalable=no`).
-  - **Public, indexable pages** carry, in server-rendered `<head>`: a unique `<title>` and `<meta name="description">`, exactly one absolute self-referencing `<link rel="canonical">`, and link-preview tags; structured data goes in a `<script type="application/ld+json">` data block generated from the same data as the visible page and JSON-encoded with `<` escaped as `\u003c`. Pages that must stay out of indexes get `<meta name="robots" content="noindex">` and are not blocked in `robots.txt`. Rules and pitfalls in `references/search-metadata.md`.
+  - **Public, indexable pages** carry, in server-rendered `<head>`: a unique `<title>` and `<meta name="description">`, exactly one absolute self-referencing `<link rel="canonical">`, and link-preview tags; structured data goes in a `<script type="application/ld+json">` data block generated from the same data as the visible page and JSON-encoded with `<` escaped as `\u003c`. Pages that must stay out of indexes get `<meta name="robots" content="noindex">` and are not blocked in `robots.txt`; snippet and Search-AI grounding limits use `nosnippet` / `max-snippet` / `data-nosnippet` rather than AI-training `robots.txt` tokens. Rules and pitfalls in `references/search-metadata.md`.
   - Emit a keyboard **skip link** (`<a class="skip" href="#main">Skip to content</a>`) first in `<body>` pointing to the page's single `<main id="main">`.
   - Keep at most one `banner` (`<header>`), one `<main>`, and one `contentinfo` (`<footer>`) landmark per page; wrap search and filtering forms in **`<search>`** (replaces `role="search"`).
 - **Heading, table, BiDi & element semantics (`ui-typography`, `ui-accessibility`):**
