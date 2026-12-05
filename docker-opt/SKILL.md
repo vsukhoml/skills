@@ -1,11 +1,9 @@
 ---
 name: docker-opt
 description: >-
-  Container image optimization: multi-stage Dockerfiles, minimal base images
-  (scratch, Distroless, Wolfi/Chainguard, Chiseled, UBI Micro, Alpine), build
-  caching, cost, and image security. Use when creating, reviewing, shrinking,
-  speeding up, or hardening a Dockerfile, .dockerignore, docker-compose.yml,
-  or Kubernetes pod spec.
+  Dockerfile and container image optimization: multi-stage builds, minimal
+  base images, caching, size. Use when writing, shrinking, or speeding up a
+  Dockerfile, compose file, or pod spec.
 last_updated: 2026-11-15
 ---
 

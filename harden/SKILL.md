@@ -1,13 +1,9 @@
 ---
 name: harden
 description: >-
-  Router, methodology, and change-safety protocol for the harden-* suite:
-  security hardening of Linux servers, VPSes, VMs, container hosts, services,
-  production binaries, and the software supply chain. Use when the user wants
-  to secure, lock down, harden, or audit a server or its configs, asks why a
-  port is reachable or whether a config is safe, sets up a new box or
-  production release, or mentions bots, brute force, exposed databases, or a
-  suspected compromise, even if they never say "harden".
+  Router for security hardening of Linux servers, containers, services,
+  binaries, and the supply chain. Use when asked to secure, lock down, or
+  audit a server or config, even without the word harden.
 last_updated: 2026-11-15
 ---
 

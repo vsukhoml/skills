@@ -1,12 +1,9 @@
 ---
 name: harden-ssh
 description: >-
-  OpenSSH and Dropbear hardening: admin-access model (public SSH, WireGuard,
-  bastion, SSH certificates), key-only sshd drop-in, FIDO2 keys, SFTP chroots,
-  brute-force handling, and lockout-safe rollout. Use when the user mentions
-  sshd_config, SSH keys, brute-force or bot logins, fail2ban, changing the SSH
-  port, disabling root or password login, ssh-audit, bastions or jump hosts,
-  or SSH on OpenWrt or embedded devices.
+  SSH hardening: sshd_config, keys, FIDO2, certificates, bastions, fail2ban,
+  brute force, lockout-safe rollout. Use when configuring or reviewing SSH
+  access.
 last_updated: 2026-11-15
 ---
 

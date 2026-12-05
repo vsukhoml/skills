@@ -1,9 +1,9 @@
 ---
 name: specs-explore
 description: >-
-  Read-only thinking partner for the SPECS suite. Use when the user wants to
-  explore an idea, investigate a problem, compare approaches, or clarify
-  requirements before or during a change, without starting implementation.
+  Read-only thinking partner. Use when exploring an idea, investigating a
+  problem, comparing approaches, or clarifying requirements before writing
+  code.
 last_updated: 2026-11-15
 ---
 

@@ -1,10 +1,9 @@
 ---
 name: specs
 description: >-
-  Pre-code engineering synthesis (SPECS): core methodology, traceability IDs,
-  and router for the specs-* suite. Use when starting a new application or a
-  large feature in an existing application, or when a change needs a spec,
-  design, or plan before code.
+  Router for SPECS pre-code engineering: specs, designs, plans, and
+  traceability IDs. Use when starting a new app or large feature, or when a
+  change needs a spec or plan before code.
 last_updated: 2026-11-15
 ---
 

@@ -1,11 +1,9 @@
 ---
 name: ui-typography
 description: >-
-  UI typography and Unicode text engineering for desktop, mobile, TUI, and
-  web: type scales, legibility floors, tabular numerals, grapheme clusters,
-  CJK and emoji width, BiDi, line wrapping, IME, and truncation. Use when
-  choosing fonts or type sizes, rendering or measuring text, aligning numbers
-  in tables, or fixing Unicode, emoji, RTL, or truncation bugs.
+  UI typography and Unicode text: type scales, fonts, tabular numbers, emoji
+  and CJK width, RTL, wrapping, truncation. Use when choosing fonts or fixing
+  text rendering.
 last_updated: 2026-11-27
 ---
 

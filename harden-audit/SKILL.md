@@ -1,12 +1,9 @@
 ---
 name: harden-audit
 description: >-
-  Read-only security audit and attack-surface inventory of a Linux server,
-  VPS, VM, or container host, with a bundled evidence-collector script, an
-  outside-in port scan, and light compromise triage. Use before changing a
-  live system, when asked "is my server secure", "what is exposed", or "audit
-  this box", or when a compromise, cryptominer, or unexplained traffic or CPU
-  is suspected.
+  Read-only security audit of a Linux server or container host: exposed ports,
+  services, configs, compromise signs. Use for "is my server secure", a
+  suspected compromise, or before changing a live box.
 last_updated: 2026-11-15
 ---
 

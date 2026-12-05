@@ -1,13 +1,9 @@
 ---
 name: harden-docker
 description: >-
-  Docker and Podman host and container hardening: daemon.json, the Docker
-  socket and docker group, rootless versus userns-remap, runtime flags
-  (non-root, read-only rootfs, cap_drop, seccomp), compose networks, secrets,
-  and minimal images. Use when the user shares a Dockerfile,
-  docker-compose.yml, daemon.json, or `docker run` command, mounts
-  docker.sock, runs databases in Docker, or asks whether containers or a
-  container host are secure.
+  Docker and Podman security: daemon.json, docker.sock, rootless mode,
+  capabilities, read-only rootfs, compose networks, secrets. Use when
+  reviewing a Dockerfile, compose file, or docker run.
 last_updated: 2026-11-15
 ---
 

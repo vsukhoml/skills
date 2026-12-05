@@ -1,9 +1,8 @@
 ---
 name: coding-go
 description: >-
-  Go coding rules. Use whenever creating, editing, refactoring, or reviewing
-  Go code (.go files, go.mod/go.work projects, TinyGo, or WebAssembly
-  targets), even for small edits or single functions.
+  Go coding rules. Use whenever writing, editing, or reviewing Go code (.go,
+  go.mod, TinyGo, WebAssembly), even for small edits.
 last_updated: 2026-11-28
 ---
 

@@ -1,11 +1,9 @@
 ---
 name: data-modeling
 description: >-
-  Data modeling and minimal storage selection (plain files, SQLite/DuckDB,
-  PostgreSQL/ClickHouse, MCU flash), indexing, concurrency, and zero-downtime
-  schema evolution; challenges unnecessary databases and entities. Use when
-  choosing persistence, designing file or database schemas, writing
-  migrations, or tuning queries.
+  Data modeling and storage choice (files, SQLite, DuckDB, Postgres,
+  ClickHouse). Use when choosing persistence, designing a schema, writing a
+  migration, or tuning a query.
 last_updated: 2026-11-15
 ---
 

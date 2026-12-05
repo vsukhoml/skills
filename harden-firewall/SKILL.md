@@ -1,12 +1,9 @@
 ---
 name: harden-firewall
 description: >-
-  Host firewall design and packet-filter review: nftables at IPv4/IPv6 parity,
-  iptables, ufw, and firewalld pitfalls, the Docker published-port bypass,
-  rate limiting, egress filtering, and lockout-safe apply with timed rollback.
-  Use when the user mentions iptables, nftables, ufw, firewalld, security
-  groups, open or unexpectedly reachable ports, Docker ignoring the firewall,
-  or IPv6 exposure, or wants to restrict which ports a server exposes.
+  Host firewall rules: nftables, iptables, ufw, firewalld, IPv6 parity, Docker
+  port bypass, lockout-safe apply. Use when ports are open or unexpectedly
+  reachable, or when writing firewall rules.
 last_updated: 2026-11-15
 ---
 

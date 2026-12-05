@@ -1,14 +1,9 @@
 ---
 name: harden-supply-chain
 description: >-
-  Software supply-chain security for servers, container images, and CI/CD:
-  APT/RPM repo trust, verified downloads instead of curl|sh, dependency
-  locking and hash verification (npm, pnpm, uv, pip, Go, Cargo), digest
-  pinning, SBOMs and signing, GitHub Actions hardening, secrets, and response
-  to compromised dependencies. Use when the user installs third-party
-  software, writes a Dockerfile or CI workflow, asks about pinning, lockfiles,
-  SBOMs, signing, Renovate/Dependabot, or npm/PyPI security, or reacts to a
-  supply-chain incident.
+  Supply-chain security: verified downloads, lockfiles and hash pinning, image
+  digests, SBOMs, signing, GitHub Actions, secrets. Use when installing
+  third-party software, writing CI, or pinning deps.
 last_updated: 2026-11-15
 ---
 

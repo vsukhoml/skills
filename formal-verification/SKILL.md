@@ -1,12 +1,10 @@
 ---
 name: formal-verification
 description: >-
-  Formal specification, model checking, and machine-checked proof for stateful,
-  concurrent, distributed, and algorithmic kernels (TLA+/Quint, Alloy, Z3,
-  Lean 4, Dafny, Verus, Kani/CBMC, Frama-C). Use when modeling, proving, or
-  auditing state machines, async protocols, concurrency primitives, policy
-  evaluators, fixed-point math, or tricky algorithms.
-last_updated: 2026-12-03
+  Formal verification with TLA+, Quint, Alloy, Z3, Lean 4, Dafny, Verus, Kani,
+  or CBMC. Use to model or prove state machines, protocols, concurrency, or
+  tricky math, or to audit a spec or proof.
+last_updated: 2026-12-05
 ---
 
 # Formal Verification & Executable Specification (`formal-verification`)
@@ -22,7 +20,7 @@ assumptions hold at runtime, and proof loopholes are closed.
 Consult on demand:
 - [references/representations-and-templates.md](references/representations-and-templates.md) — idiomatic skeletons and tool-specific traps for `TLA+`/`Quint`, `Alloy 6`, `Z3`, `Lean 4` (`bv_decide` & executable reference oracles), `Dafny`, `Verus`, `Kani`, `CBMC`, and `Frama-C WP`.
 - [references/modeling-patterns-and-pitfalls.md](references/modeling-patterns-and-pitfalls.md) — modeling networks, crash-recovery, fencing epochs, idempotency, and linearizability; defeating state-space explosion and SMT quantifier timeouts; counterexample forensics; and real-world post-mortems of why formally verified systems still ship critical bugs.
-- `scripts/proof_gate.py` — zero-dependency stdlib audit script that rejects `sorry`/`admit`/`axiom`/`assume`/`external_body`/`OMITTED` loopholes, missing CBMC `--unwinding-assertions`, and vacuous Alloy/TLA+/Z3 setups.
+- `scripts/proof_gate.py` — zero-dependency stdlib gate (`--list-rules`) that blocks `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`external_body`/`OMITTED` loopholes, bodyless Dafny axioms, disabled CBMC/Kani unwinding checks, and vacuous Alloy/TLA+/Z3 setups, and freezes spec contracts (`--freeze` / `--check-frozen`).
 
 ---
 
@@ -175,11 +173,11 @@ captures the bug class before climbing to interactive proof:
 
 | Problem Shape | Best Representation | Primary Tooling | Strengths & Practical Limits |
 | :--- | :--- | :--- | :--- |
-| **Bit-vector tricks, fixed-point / fee math, branchless/SIMD equivalence, config/policy SAT** | Quantifier-free `BitVec` / `LIA` (`SMT-LIB` / `Nat` lift) | **`Z3`** (`z3-solver`), **`Lean 4`** (`bv_decide` for bitwise/shifts/add; `BitVec.toNat` + `omega` for wide `*`/`/`/`%`) | `bv_decide` bit-blasts 64/128-bit bitwise/shift/add goals in `<1 s`, but SAT bit-blasting times out on wide variable `*`/`/` dividers — lift wide `mul`/`div` to `Nat` + `omega` |
+| **Bit-vector tricks, fixed-point / fee math, branchless/SIMD equivalence, config/policy SAT** | Quantifier-free `BitVec` / `LIA` (`SMT-LIB` / `Nat` lift) | **`Z3`** (`z3-solver`), **`Lean 4`** (`bv_decide` for bitwise/shifts/add; `BitVec.toNat` + `omega` for wide `*`/`/`/`%`) | `bv_decide` bit-blasts 64/128-bit bitwise/shift/add goals in `<1 s`, but SAT bit-blasting times out on wide variable `*`/`/` dividers — lift wide `mul`/`div` to `Nat` + `omega` (Lean) or to `Int` with an explicit overflow obligation (Z3) |
 | **Relational graphs, RBAC/ABAC delegation, topology invariants, memory consistency models** | First-order relational + linear temporal logic | **`Alloy 6`** | Instant visual counterexamples within a small scope (`for 5`, `1..10 steps`); bounded scope is bug-finding, not unbounded proof |
 | **Async / distributed protocols, retries, crashes, replication, leases, state machines** | Action + temporal state machines | **`TLA+`** (`TLC`, `Apalache`), **`Quint`**, **`Stateright`** (Rust), **`P`**, **`Hypothesis` `RuleBasedStateMachine`** (Python sim) | Gold standard for multi-node interleavings & crash/reorder races; keep bounds tiny (`2–4` nodes, `2` values) to prevent state explosion |
 | **In-process lock-free atomics, mutexes & async task interleavings** | Stateless concurrency model checking | **`loom`** / **`shuttle`** (Rust), **`GenMC`** / **`CDSChecker`** (C/C++) | Runs real source code across thread/memory-order permutations without separate spec translation |
-| **Bounded safety of real C/Rust/Python code** (parsers, framing loops, slices, zero panic/UB/overflow) | Bit-precise Bounded Model Checking (BMC) | **`Kani`** (Rust), **`CBMC`** (C/C++), **`CrossHair`** (Python) | Verifies production source directly up to unwind bound `K` (or unbounded with loop contracts); always enable `--unwinding-assertions` |
+| **Bounded safety of real C/Rust/Python code** (parsers, framing loops, slices, zero panic/UB/overflow) | Bit-precise Bounded Model Checking (BMC) | **`Kani`** (Rust), **`CBMC`** (C/C++), **`CrossHair`** (Python) | Verifies production source directly up to unwind bound `K` (or unbounded with loop contracts); never disable unwinding checks, and pass `--unwinding-assertions` explicitly for CBMC before 6 |
 | **Unbounded imperative algorithms, mutable arrays/trees, OS/storage components** | Auto-active Hoare / separation logic + SMT | **`Dafny`**, **`Verus`** / **`Creusot`** (Rust), **`Frama-C WP`** (C) | Proves arbitrary lengths $N$; requires explicit loop invariants, frame clauses, variants, and trigger-clean quantifiers |
 | **Complex inductive algorithms, DSL/policy evaluators, crypto math, or cross-language Reference Oracles** | Dependent type theory / pure functional spec | **`Lean 4`** (+ `Charon`/`Aeneas` for safe Rust), **`SAW`** (crypto) | Maximum expressiveness + tiny trusted kernel; pair pure Lean 4 reference models with differential fuzzing against production code |
 
@@ -229,9 +227,10 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
      - `Z3` / `SMT`: assert `solver.check(Pre) == sat` *before* checking
        `solver.check(Pre /\ Not(Post)) == unsat`.
      - `TLA+` / `Quint`: check `TLC` exit code (`0` clean; `10` assumption;
-       `11` deadlock; `12` safety; `13` liveness), confirm **every** action has
-       `> 0` distinct transitions in `TLC -coverage`, and verify reachability
-       witnesses (`_POSSIBLE` or inverted bait invariants).
+       `11` deadlock; `12` invariant; `13` liveness or action `PROPERTY`; `14`
+       assert; `75`/`150+` errors), confirm **every** action has `> 0` distinct
+       transitions in `TLC -coverage 1`, and verify reachability witnesses (an
+       inverted bait invariant that TLC must report violated).
      - `Alloy`: execute `run { ... }` witnesses before relying on `check { ... }`.
      - `Kani`: place `kani::cover!(...)` on key branches to confirm `SATISFIED`.
 4. **Run the Saboteur (Mutation) Gate:**
@@ -243,17 +242,29 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
 5. **Close the Proof & Run `scripts/proof_gate.py`:**
    - Scale model bounds (using `SYMMETRY` sets only for `CHOOSE`-free safety!) or
      complete inductive/loop proofs.
-   - In `Lean 4`, compile via dependency-aware `lake lean <file>` (not bare
-     `lake env lean`, which trusts stale `.olean`s) with `-DwarningAsError=true`
-     (Lean exits `0` on `sorry` warnings by default!), and verify `#print axioms`
-     lists only `propext`, `Quot.sound`, `Classical.choice` (plus auto-generated
-     `<thm>._native.bv_decide.ax_*` **only** when `bv_decide` is intentionally
-     used — `bv_decide` evaluates its LRAT checker via compiled code; use
-     `BitVec.toNat` + `omega` if a zero-native-trust proof is required).
-   - Run the deterministic hygiene and frozen-spec gate:
+   - In `Lean 4`, compile via dependency-aware
+     `lake lean <file> -- -DwarningAsError=true` (not bare `lake env lean`,
+     which trusts stale `.olean`s; Lean exits `0` on `sorry` warnings by
+     default!), and verify `#print axioms` lists only `propext`, `Quot.sound`,
+     `Classical.choice` (plus auto-generated `<thm>._native.bv_decide.ax_*`
+     **only** when `bv_decide` is intentionally used — `bv_decide` evaluates
+     its LRAT checker via compiled code; use `BitVec.toNat` + `omega` if a
+     zero-native-trust proof is required). A `<thm>._native.native_decide.ax_*`
+     axiom means `native_decide` slipped in.
+   - Run the deterministic hygiene and frozen-spec gate on the spec, proof, and
+     run-script directories (it exits `2` when it finds no files or no
+     baseline, never a silent pass):
      ```sh
      python3 <skill-dir>/scripts/proof_gate.py --strict --check-frozen <paths>
      ```
+   - **Waivers need a human.** `fv-gate: allow FVxxx -- <reason>` comments
+     silence one rule on one line; never add one without explicit approval.
+     The report lists every waiver for review.
+   - **Freeze scope:** the gate freezes theorem statements, contracts
+     (`requires`/`ensures`, ACSL), spec functions, and model definitions, not
+     proof bodies or implementation code. In TLA+, Quint, and Alloy, name proof
+     scaffolding `IndInv*`, `Inductive*`, `Aux*`, `Lemma*`, or `*Helper*` so it
+     stays editable after `--freeze`.
 6. **Reproduce Counterexamples in Real Code Before Calling Them Bugs:**
    - Whenever a checker emits a counterexample trace, write down the minimal
      trace in domain terms and **reproduce it deterministically against unchanged
@@ -298,10 +309,11 @@ shelfware. Wire at least one deterministic bridge into CI:
 
 ## 6. Hard Limits of Formal Methods & Boundary Seam Audit
 
-Even flagship formally verified systems (such as `seL4`) regularly ship
-Critical and High severity vulnerabilities **in verified configurations** — not
-because the theorem prover was unsound, but because real executions crossed an
-unmodeled boundary or violated a hidden platform assumption.
+Even flagship formally verified systems (such as `seL4`) have shipped security
+fixes that affected **verified configurations** — not because the theorem
+prover was unsound, but because real executions crossed an unmodeled boundary
+or violated a hidden platform assumption (cases and sources in
+`references/modeling-patterns-and-pitfalls.md` §5).
 
 ### Never Claim Blanket "Verified" Status
 Report every verification result as an explicit **4-part assurance statement** —

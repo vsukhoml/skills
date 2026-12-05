@@ -38,12 +38,13 @@ VARIABLES
 vars == <<leaseOwner, currentEpoch, nodeEpoch, storageEpoch, inFlightWrites>>
 None == "None"
 
+\* `\in SUBSET` (not `\subseteq`) lets TLC enumerate TypeOK as an initial predicate.
 TypeOK ==
   /\ leaseOwner \in Nodes \cup {None}
   /\ currentEpoch \in 0..MaxEpoch
   /\ nodeEpoch \in [Nodes -> 0..MaxEpoch]
   /\ storageEpoch \in 0..MaxEpoch
-  /\ inFlightWrites \subseteq [node: Nodes, epoch: 1..MaxEpoch]
+  /\ inFlightWrites \in SUBSET [node: Nodes, epoch: 1..MaxEpoch]
 
 Init ==
   /\ leaseOwner = None
@@ -76,7 +77,7 @@ SendWrite(n) ==
 \* Action 4: Storage accepts write ONLY if m.epoch >= storageEpoch (fencing rule)
 AcceptWrite(m) ==
   /\ m \in inFlightWrites
-  /\ m.epoch >= storageEpoch
+  /\ m.epoch >= storageEpoch          \* SABOTEUR: delete this guard; TLC must violate NoStaleWriteAccepted
   /\ storageEpoch' = m.epoch
   /\ UNCHANGED <<leaseOwner, currentEpoch, nodeEpoch, inFlightWrites>>
   \* Note: keeping m in inFlightWrites models network replay/duplication for free!
@@ -88,14 +89,16 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* TARGET SAFETY PROPERTY: Storage never accepts a stale epoch below
-\* what it has already fenced, and never exceeds issued epochs.
-SafetyEpochBounded == storageEpoch <= currentEpoch
+\* TARGET SAFETY PROPERTY (an action property, checked as PROPERTY): storage
+\* never accepts a write older than one it already accepted, so a zombie
+\* holder of an expired lease can never overwrite a newer holder's data.
+NoStaleWriteAccepted == [][storageEpoch' >= storageEpoch]_storageEpoch
 
-\* Inductively needed strengthening (relates wire messages and worker state):
+\* Inductive strengthening (relates wire messages and worker state). TLC's normal
+\* run checks it only on reachable states; FencedLeaseInd.cfg checks inductiveness.
 InductiveInv ==
   /\ TypeOK
-  /\ SafetyEpochBounded
+  /\ storageEpoch <= currentEpoch
   /\ \A n \in Nodes : nodeEpoch[n] <= currentEpoch
   /\ \A m \in inFlightWrites : m.epoch <= currentEpoch
 
@@ -106,17 +109,47 @@ CanFenceStaleWorker ==
 ====
 ```
 
-Companion `FencedLease.cfg`:
+Companion `FencedLease.cfg` (normal run), `FencedLeaseInd.cfg` (inductiveness:
+TLC starts from **every** state satisfying `InductiveInv`, so any violation
+proves the invariant is not inductive), and `FencedLeaseBait.cfg` (witness:
+TLC **must** report `CanFenceStaleWorker` violated, proving a zombie can be
+fenced):
 ```text
+\* FencedLease.cfg
 CONSTANTS
   Nodes = {n1, n2}
   MaxEpoch = 3
 SPECIFICATION Spec
 INVARIANTS
   TypeOK
-  SafetyEpochBounded
   InductiveInv
+PROPERTY
+  NoStaleWriteAccepted
+
+\* FencedLeaseInd.cfg
+CONSTANTS
+  Nodes = {n1, n2}
+  MaxEpoch = 3
+INIT InductiveInv
+NEXT Next
+INVARIANT InductiveInv
+CHECK_DEADLOCK FALSE \* starts from unreachable states that may have no successor
+
+\* FencedLeaseBait.cfg
+CONSTANTS
+  Nodes = {n1, n2}
+  MaxEpoch = 3
+SPECIFICATION Spec
+INVARIANT CanFenceStaleWorker
 ```
+
+Write the target property so the saboteur gate can fail: a bound like
+`storageEpoch <= currentEpoch` still holds after the fencing guard is deleted,
+so it proves nothing about fencing. `NoStaleWriteAccepted` fails as soon as the
+guard is removed (TLC exit `13`, *"Action property NoStaleWriteAccepted is
+violated"*). With TLC 1.7.4, the normal and inductiveness runs pass (365 and
+13,683 distinct states), the bait run fails with exit `12`, and the saboteur
+fails with exit `13`.
 
 ### Sharp TLA+ / TLC / Apalache / Quint Traps
 
@@ -128,29 +161,35 @@ INVARIANTS
   stuttering action (`CapReached == currentEpoch = MaxEpoch /\ UNCHANGED vars`)
   rather than blanket `CHECK_DEADLOCK FALSE`, which hides real protocol deadlocks
   at epoch `1`!
-- **Primed variable traps in TLA+:** Never write `x' = x + 1 /\ x' > 0` in the
-  wrong order or reference `x'` inside a helper before TLC binds `x'`. Bind
+- **Primed variable traps in TLA+:** TLC evaluates conjuncts left to right, so
+  `x' > 0 /\ x' = x + 1` fails (`x'` is read before it is bound); write
+  `x' = x + 1 /\ x' > 0`, and never reference `x'` inside a helper before TLC
+  binds it. Bind
   next-state values once per action (`LET nextX == ... IN x' = nextX`), and list
   every untouched variable in `UNCHANGED <<...>>`.
 - **`SYMMETRY` soundness limits:** Declare `Nodes = {n1, n2}` as a `SYMMETRY`
   permutation set in `.cfg` **only** for safety checking without `CHOOSE`:
   combining `SYMMETRY` with `CHOOSE x \in Nodes : TRUE` or temporal liveness
   (`~>`, `[]<>`) is **unsound** in TLC and silently misses counterexamples!
-- **Action coverage, exit codes & `_POSSIBLE`:** Run `timeout 120s java -XX:+UseParallelGC -jar tla2tools.jar -coverage 1 -dumpTrace json trace.json FencedLease.tla`.
+- **Action coverage, exit codes & witnesses:** Run `timeout 120s java -XX:+UseParallelGC -jar tla2tools.jar -coverage 1 -dumpTrace json trace.json FencedLease.tla`.
   Check TLC's specific exit codes (`0` = pass, `10` = `ASSUME` false, `11` =
-  deadlock, `12` = safety/action violation, `13` = liveness violation, `150+` =
-  SANY/config error). Any action reporting `0` distinct states generated is dead
-  code (usually an unsatisfiable guard or writing `x = x'` instead of `x' = x`).
-  Use `_POSSIBLE` (or invert a witness invariant like `CanFenceStaleWorker` in a
-  separate smoke `.cfg`) to prove key scenarios actually occur.
+  deadlock, `12` = invariant violation, `13` = temporal `PROPERTY` violation,
+  liveness or an action property like `[][A]_v`, `14` =
+  `Assert` failure, `75` or `150+` = parse, config, or system error). Any action
+  reporting `0` distinct states generated is dead code (usually an
+  unsatisfiable guard). Prove key scenarios actually occur by inverting a
+  witness invariant like `CanFenceStaleWorker` in a separate smoke `.cfg`:
+  that run must **fail** with a trace.
 - **`Apalache` & `Quint`:** Start `Quint` workflows with fast concrete simulation
   (`quint typecheck && quint run --invariant=...` on a concrete instance module
-  `module spec_small { import spec(Nodes = Set("n1", "n2")).* }`, since bare
+  `module spec_small { import spec(Nodes = Set("n1", "n2")).* from "./spec" }`, since bare
   `const` without instantiation cannot execute!) before reaching for slow
   exhaustive `quint verify` / `apalache-mc check --length=12`.
 - **Mechanical TLA+ Refactoring Checklists:**
-  - *Adding a state variable `v`:* Update all **five** places or SANY/TLC breaks
-    silently: *(1)* `VARIABLES`, *(2)* `vars` tuple, *(3)* `TypeOK`, *(4)* `Init`,
+  - *Adding a state variable `v`:* Update all **five** places. A miss in `Init`
+    or an `UNCHANGED` makes TLC stop with an error; a miss in `vars` or `TypeOK`
+    is silent (stuttering and type checks no longer cover `v`): *(1)*
+    `VARIABLES`, *(2)* `vars` tuple, *(3)* `TypeOK`, *(4)* `Init`,
     and *(5)* **every** `UNCHANGED` tuple — including *both* branches of nested
     `IF/THEN/ELSE` and *every* disjunct of `\/` inside actions!
   - *Splitting an atomic action `A` across an interleaving boundary:* Add a
@@ -223,27 +262,33 @@ check DelegationNeverEscalates for 5
 <a id="3-z3-python--lean-4-bv_decide--executable-oracles"></a>
 ## 3. Z3 (`Python`) & Lean 4 (`bv_decide` & Executable Oracles)
 
-### A. Z3 Bit-Vector / Fixed-Point Proof Pattern (Always Two Solver Calls!)
+### A. Z3 Fixed-Point Proof Pattern (Always Two Solver Calls!)
 
 Never run a single `unsat` check without first checking that your preconditions
-are satisfiable (`sat`):
+are satisfiable (`sat`). Wide 64-bit `BitVec` multiply and divide of two
+variables bit-blast slowly (the `BitVec` version of this proof ran for minutes),
+so lift `u64` code to unbounded `Int`s and add the overflow bound as a proof
+obligation:
 
 ```python
 import z3
 
 
 def verify_fee_split() -> None:
-    amount = z3.BitVec("amount", 64)
-    bps = z3.BitVec("bps", 64)  # basis points in [0, 10_000]
+    amount, bps, bps2 = z3.Ints("amount bps bps2")
+    u64 = 2**64
+    pre = z3.And(0 <= amount, amount < 2**50, 0 <= bps, bps <= bps2, bps2 <= 10_000)
 
-    pre = z3.And(z3.ULE(amount, (1 << 50) - 1), z3.ULE(bps, 10_000))
+    def fee(rate: z3.ArithRef) -> z3.ArithRef:
+        # u64 implementation: (amount * rate + 5_000) / 10_000, rounding half up.
+        return (amount * rate + 5_000) / 10_000  # z3 Int `/` floors for non-negative values
 
-    # Candidate fixed-point split (unsigned 64-bit arithmetic):
-    fee = z3.UDiv(amount * bps + z3.BitVecVal(5_000, 64), z3.BitVecVal(10_000, 64))
-    net = amount - fee
-
-    # Conservation + bounds + monotonicity properties:
-    post = z3.And(z3.ULE(fee, amount), fee + net == amount)
+    post = z3.And(
+        amount * bps2 + 5_000 < u64,                        # intermediate never overflows u64
+        fee(bps) <= amount,                                 # never charge more than the amount
+        fee(bps) <= fee(bps2),                              # monotonic in the rate
+        z3.Abs(fee(bps) * 10_000 - amount * bps) <= 5_000,  # rounding error <= half a unit
+    )
 
     # 1. NON-VACUITY GATE: Preconditions must be satisfiable!
     s_vac = z3.Solver()
@@ -258,18 +303,25 @@ def verify_fee_split() -> None:
         m = s_ref.model()
         raise AssertionError(f"Counterexample: amount={m[amount]}, bps={m[bps]}")
     assert verdict == z3.unsat, f"Solver inconclusive: {verdict}"
+    # SABOTEUR: widen the bound to `amount < 2**61`; the solver must find an overflow.
 ```
 
-- **Z3 traps:** Remember Python `/` is float, `>>` on `BitVec` in Z3 is
-  **arithmetic** shift (`z3.LShR(x, k)` is unsigned logical shift!), and `<`,
+Each conjunct of `post` must be able to fail. A clause such as
+`fee + net == amount` with `net = amount - fee` is true by construction and
+proves nothing.
+
+- **Z3 traps:** On Python ints `/` is float division; on z3 `Int` it is integer
+  division; on `BitVec` it is **signed** division. `>>` on `BitVec` is an
+  **arithmetic** shift (`z3.LShR(x, k)` is the unsigned logical shift), and `<`,
   `<=`, `/` on `BitVec` are **signed** (`z3.ULT`, `z3.ULE`, `z3.UDiv`,
-  `z3.URem` are unsigned!). Always test signed vs. unsigned explicitly!
+  `z3.URem` are unsigned). Always test signed vs. unsigned explicitly.
 
 ### B. Lean 4: Kernel-Checked `bv_decide` & Executable Reference State Machine
 
 Lean 4 excels at two practical software workflows:
-1. **`Std.Tactic.BVDecide`** for fast SAT-backed 64/128-bit bitwise, mask, shift,
-   and saturating-add proofs (note: `bv_decide` checks its LRAT certificate via
+1. **`Std.Tactic.BVDecide`** (`import Std.Tactic.BVDecide`) for fast SAT-backed
+   64/128-bit bitwise, mask, shift, and saturating-add proofs (note: `bv_decide`
+   checks its LRAT certificate via
    compiled reflection, adding `<thm>._native.bv_decide.ax_*` in `#print axioms`,
    and **times out** if asked to bit-blast 64/128-bit variable `*` + `/`
    dividers — for wide `mul`/`div`/`mod` fixed-point math, lift to `Nat` via
@@ -327,7 +379,8 @@ theorem cancel_preserves_valid (o o' : Order)
 - **Lean 4 traps:**
   - **Build & `sorry` exit-0 trap:** Bare `lean` / `lake build` exits `0` when
     `sorry` is present (emitting only a warning!), and `lake env lean <file>`
-    trusts stale `.olean` imports. Always verify with `lake lean <file>` (or
+    trusts stale `.olean` imports. Always verify with
+    `lake lean <file> -- -DwarningAsError=true` (or
     `lean -DwarningAsError=true <file>` for standalone files) plus
     `scripts/proof_gate.py`.
   - **Natural subtraction (`Nat.sub`) & division by zero:** In Lean `Nat`,
@@ -342,8 +395,9 @@ theorem cancel_preserves_valid (o o' : Order)
     inside a tactic block shadows the ambient `[inst : C α]` instance during
     later elaboration, causing mysterious type mismatches; bind `[m0 : C α]`
     explicitly in the signature and pin ambient facts with `@` before `let`!
-  - **Ban `native_decide` in high-assurance proofs:** `native_decide` emits
-    `Lean.ofReduceBool` (trusting native codegen + C runtime); prefer `decide`
+  - **Ban `native_decide` in high-assurance proofs:** `native_decide` adds a
+    `<thm>._native.native_decide.ax_*` axiom (`Lean.ofReduceBool` on older
+    toolchains) that trusts native codegen and the C runtime; prefer `decide`
     (`decide +kernel`), `omega`, `grind`, or `bv_decide`.
 
 ---
@@ -370,27 +424,32 @@ Every verified stateful method or loop needs **four** explicit annotations:
 ### Preventing SMT Quantifier Butterfly Effects (Dafny / Verus)
 
 - **Bodyless Dafny `lemma` / `method` trap:** In Dafny, writing `lemma Foo(x: int) ensures P(x)`
-  **without a `{ ... }` body** declares an unproved **axiom** and `dafny verify`
-  exits `0`! Every lemma and method must carry a `{ ... }` body (`scripts/proof_gate.py`
-  flags bodyless declarations via `FV004`).
+  **without a `{ ... }` body** declares an unproved **axiom**, and a bodyless
+  `function` with `ensures` asserts its postcondition the same way. Every lemma
+  and method outside a `trait` or abstract module must carry a `{ ... }` body
+  (`scripts/proof_gate.py` blocks bodyless declarations via `FV004`).
 - **Wrap complex recursive/quantified predicates as `opaque`** (`#[verifier::opaque]`
   in Verus, `opaque predicate` in Dafny) and reveal them selectively inside the
   single lemma that proves a property about them. Exposing 10 nested `forall`
   definitions globally causes Z3 E-matching trigger storms where renaming an
   unrelated local variable flips a 1-second proof into a 60-second timeout!
 - **Isolate nonlinear integer math (`a * b`, `a / b`, `a % b`):** Prove
-  arithmetic identities in small standalone lemmas (`#[verifier::nonlinear_arith]`
-  in Verus) rather than mixing nonlinear math into 100-line heap/slice proofs.
+  arithmetic identities in small standalone lemmas (`by (nonlinear_arith)` in
+  Verus) rather than mixing nonlinear math into 100-line heap/slice proofs.
 
 ### Kani & CBMC Bounded-Model-Checking Must-Haves
 
-- **Always enforce unwind assertions:**
-  - `CBMC`: always pass `--unwinding-assertions` alongside `--unwind K` (without
-    it, loops exceeding `K` iterations are **silently truncated**, missing deep
-    bugs!).
-  - `Kani`: set `#[kani::unwind(K)]` at least `1` larger than the maximum
-    possible loop trip count so Kani proves the loop never attempts a `K`-th
-    back-edge, or use `#[kani::loop_invariant(...)]` for unbounded loops.
+- **Never disable unwinding checks:**
+  - `CBMC`: pass `--unwind K --unwinding-assertions`. CBMC 6 checks unwinding by
+    default, but older releases **silently truncate** loops past `K` without the
+    flag. Never pass `--no-unwinding-assertions` or `--partial-loops`
+    (`scripts/proof_gate.py` blocks them as `FV010` and flags a missing explicit
+    flag as `FV014`).
+  - `Kani`: unwinding checks are on by default; never pass
+    `--no-unwinding-checks`. Set `#[kani::unwind(K)]` at least `1` larger than
+    the maximum possible loop trip count so Kani proves the loop never attempts
+    a `K`-th back-edge, or use `#[kani::loop_invariant(...)]` (unstable
+    `-Z loop-contracts`) for unbounded loops.
 - **Guard `kani::assume` with `kani::cover!`:** Every `kani::assume(cond)` narrows
   the input space; pair non-trivial assumptions with `kani::cover!(...)` on key
   execution paths so a contradictory assumption cannot silently prune 100% of

@@ -1,15 +1,9 @@
 ---
 name: tech-docs-review-round
 description: >-
-  Runs a daily or on-demand review round on Google Docs under review, combining
-  an explicit watchlist with automatic discovery of docs created, revised,
-  collaborated on, or widely shared in the past 2 to 3 days. Collects comments,
-  Suggesting-mode edits, cumulative text diffs since the last acknowledged
-  round, multi-stage commenter idle warnings, and whole-doc consistency checks
-  in one script call. Use for scheduled daily review automations or interactive
-  review rounds on shared technical Google Docs. Don't use for pull-request code
-  reviews (use code-review) or one-off outbound reviews of another author's doc
-  (use writing-tech-docs and tech-docs-comments).
+  Daily or on-demand review round over shared Google Docs: new comments,
+  suggestions, text diffs, idle commenters. Use for scheduled or interactive
+  doc review rounds.
 last_updated: 2026-11-24
 ---
 

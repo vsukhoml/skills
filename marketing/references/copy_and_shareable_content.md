@@ -213,8 +213,10 @@ member, partners, and paid boost of the pieces that already perform. On owned
 publications and newsletters (hosted on an eligible domain or subdomain, not a
 subdirectory), an **"Add to favorites"** link
 (`https://www.google.com/preferences/favorites?q=<domain>`, replacing legacy
-*"Preferred Sources"* wording) helps loyal readers see future pieces in Google
-Top Stories, Discover, and AI Search supporting links. Measure shares per
+*"Preferred Sources"* wording since 2026-12-01; check
+[SEO, Part 3](seo.md#part-3-visibility-in-ai-answers) before quoting the link
+format) helps loyal readers see future pieces in Google Top Stories, Discover,
+and AI Search supporting links. Measure shares per
 viewer and, more important, visits and activations from shared links against a
 normal week. Views alone are not a result.
 

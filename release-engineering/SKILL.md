@@ -1,12 +1,9 @@
 ---
 name: release-engineering
 description: >-
-  Release engineering and CI/CD architecture for containers, native binaries,
-  desktop and mobile apps, libraries, cloud services, and firmware OTA:
-  deployment model selection, reproducible builds, artifact size minimization,
-  build-once promotion, canary and ring rollout, and fast rollback. Use when
-  designing or reviewing a build, release, or deploy pipeline, packaging or
-  versioning an artifact, or planning a rollout or rollback.
+  Release and CI/CD design: build pipelines, reproducible builds, versioning,
+  packaging, canary rollout, rollback, firmware OTA. Use when designing or
+  reviewing a build, release, or deploy pipeline.
 last_updated: 2026-11-15
 ---
 

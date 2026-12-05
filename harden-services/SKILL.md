@@ -1,14 +1,9 @@
 ---
 name: harden-services
 description: >-
-  Hardening of network services and data stores: Redis/Valkey, MongoDB,
-  PostgreSQL, MySQL/MariaDB, Elasticsearch/OpenSearch, memcached, RabbitMQ,
-  Kafka, etcd, ClickHouse, vector databases, Ollama, MinIO,
-  Prometheus/Grafana, admin UIs, and nginx/Caddy TLS proxies, including
-  default traps of official Docker images. Use when the user configures,
-  deploys, or reviews one of these services, or asks about database or cache
-  security, exposed DB ports, a ransom note in a database, or TLS and proxy
-  headers.
+  Security of databases, caches, brokers, and proxies (Redis, Postgres, MySQL,
+  MongoDB, Kafka, nginx, Caddy). Use when deploying or reviewing one, or when
+  a database port is exposed.
 last_updated: 2026-11-15
 ---
 

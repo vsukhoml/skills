@@ -1,9 +1,8 @@
 ---
 name: ui
 description: >-
-  Router for the ui-* suite: UI architecture, design, and audit for CLI,
-  terminal TUI, desktop, mobile, and web. Use when designing, building,
-  optimizing, or reviewing a UI, CLI, dashboard, or UI diff.
+  Router for UI design and review across CLI, TUI, desktop, mobile, and web.
+  Use when designing, building, or reviewing a UI, dashboard, or UI diff.
 last_updated: 2026-12-02
 ---
 

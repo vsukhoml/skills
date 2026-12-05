@@ -1,10 +1,8 @@
 ---
 name: coding-css
 description: >-
-  Modern CSS architecture and coding rules. Use whenever creating, editing,
-  refactoring, or reviewing CSS stylesheets, design tokens, or <style> blocks
-  (.css, .scss, .less, inline styles, Tailwind or CSS-in-JS styling, CSS
-  build/minification pipelines), even for small edits or single rules.
+  CSS coding rules. Use whenever writing, editing, or reviewing stylesheets,
+  design tokens, Tailwind, or CSS-in-JS, even for small edits.
 last_updated: 2026-12-02
 ---
 

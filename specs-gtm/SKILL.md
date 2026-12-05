@@ -1,12 +1,9 @@
 ---
 name: specs-gtm
 description: >-
-  Go-to-market constraints for the SPECS suite: turns commercial, regulatory,
-  privacy and AI-data-use, licensing, SLO, support, and app-store or
-  marketplace requirements into specs, ADRs, guardrails, and store-submission
-  packs. Use early when scoping the commercial or distribution model of a
-  product, and before launch when preparing policies, certifications, or App
-  Store and Google Play listings.
+  Go-to-market engineering requirements: privacy and AI-data policy,
+  licensing, SLOs, compliance, App Store and Google Play submission. Use when
+  scoping commercial requirements or store listings.
 last_updated: 2026-12-03
 ---
 

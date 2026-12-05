@@ -1,13 +1,9 @@
 ---
 name: tech-docs-diagrams
 description: >-
-  Decides when a technical diagram earns its space and creates, revises,
-  reviews, or triages source-backed diagrams (Mermaid and Graphviz DOT) in
-  Markdown and Google Docs. Use when deciding whether to add a diagram,
-  authoring, reviewing, or triaging comments on architecture, topology, state,
-  or sequence diagrams in technical documents, or configuring editable diagrams
-  in Google Docs. Don't use for numeric data charts or slide-only marketing
-  visuals.
+  Mermaid and Graphviz diagrams for technical docs and Google Docs: whether to
+  add one, authoring, and review. Use for architecture, sequence, state, or
+  topology diagrams. Not for data charts.
 last_updated: 2026-11-24
 ---
 

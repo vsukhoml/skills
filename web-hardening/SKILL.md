@@ -1,12 +1,9 @@
 ---
 name: web-hardening
 description: >-
-  Security hardening of the HTTP surface of a web app, with performance kept:
-  security headers, default-on CSRF, hash-allowlisted CSP, XSSI prefixes,
-  BREACH-scoped compression, asset pipelines, and conformance tests. Use when
-  adding or changing backend routes or handlers, response headers, cookies,
-  sessions, or CSRF, serving static assets or JSON, enabling compression or
-  caching, or reviewing web security, even for one small endpoint.
+  Web app HTTP security: headers, CSP, CSRF, cookies and sessions, XSSI, safe
+  compression and caching. Use when adding or changing routes, handlers,
+  headers, cookies, or static assets.
 last_updated: 2026-11-27
 ---
 

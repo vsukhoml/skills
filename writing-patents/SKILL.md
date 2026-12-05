@@ -1,16 +1,10 @@
 ---
 name: writing-patents
 description: >-
-  Grills a technical idea to isolate what is patentable, writes a
-  seven-section Invention Disclosure (IDF) for patent counsel, and prepares
-  self-filed USPTO provisional or non-provisional packages: claims,
-  specification, Patent Center DOCX, drawings PDF, and filing checklists. Use
-  when stress-testing an idea for novelty, obviousness, 35 U.S.C. 101
-  eligibility, or design-arounds; drafting or improving an IDF; drafting or
-  auditing patent claims or a specification; preparing a USPTO filing;
-  planning a PCT or foreign filing; or responding to an office action. Don't
-  use for freedom-to-operate or infringement opinions, trademarks or
-  copyright, or engineering specs and ADRs (use specs).
+  Patent drafting: invention disclosures, claims, specifications, USPTO and
+  PCT filings, office actions. Use to test an idea for patentability or draft
+  or file a patent. Not for infringement opinions.
+
 ---
 
 # Patent writing and self-filing preparation (`writing-patents`)

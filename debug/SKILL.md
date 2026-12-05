@@ -1,11 +1,9 @@
 ---
 name: debug
 description: >-
-  Hypothesis-driven debugging, crash and heisenbug forensics, incident triage,
-  and defect prevention by design across native, managed, distributed, and
-  firmware systems. Use when a bug, crash, hang, flaky test, memory
-  corruption, or production incident needs a root cause, a minimal reproducer,
-  a git bisect, or a fix that also prevents sibling bugs.
+  Root-cause debugging of bugs, crashes, hangs, flaky tests, memory
+  corruption, and production incidents. Use when something fails and the cause
+  is unknown, or a fix needs a reproducer.
 last_updated: 2026-11-15
 ---
 

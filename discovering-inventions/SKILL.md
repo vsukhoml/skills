@@ -1,15 +1,10 @@
 ---
 name: discovering-inventions
 description: >-
-  Mines codebases, commit history, design docs, and specs for overlooked
-  inventions, or runs a human-led invention workshop (TRIZ, SIT) on a system's
-  unresolved trade-offs, then triages candidates into a ranked portfolio and
-  1-page Invention Briefs routed to patent, trade secret, defensive
-  publication, or drop. Use when asked to mine a repo or design doc for
-  patentable ideas, run an invention harvesting session, brainstorm patent
-  candidates, or rank what is worth filing. Don't use for drafting a
-  disclosure or patent application (use writing-patents) or for
-  freedom-to-operate or infringement opinions.
+  Finds patentable inventions in code, commits, and design docs, or runs an
+  invention workshop, and ranks them. Use to mine for patent ideas. Not for
+  drafting applications (use writing-patents).
+
 ---
 
 # Invention discovery and harvesting (`discovering-inventions`)

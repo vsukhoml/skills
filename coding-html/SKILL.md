@@ -1,12 +1,9 @@
 ---
 name: coding-html
 description: >-
-  Modern HTML and web-forms coding rules. Use whenever creating, editing,
-  refactoring, or reviewing HTML documents, server/static templates, forms,
-  semantic markup, media embeds, canonical links, indexing and link-preview
-  metadata, JSON-LD structured data, or Custom Elements (.html, .htm, Go/Jinja/
-  Askama templates, JSX/Vue/Svelte markup), even for small edits or single
-  components.
+  HTML and web-form coding rules, including SEO metadata and JSON-LD. Use
+  whenever writing, editing, or reviewing HTML, templates, forms, or
+  JSX/Vue/Svelte markup, even for small edits.
 last_updated: 2026-12-03
 ---
 

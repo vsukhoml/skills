@@ -120,10 +120,10 @@ Combinatorial state spaces grow as $|S_{\text{node}}|^N \times |M|^K$. Keep
 exhaustive models small and abstract:
 
 1. **Apply the Small-Scope Hypothesis:** Start with `2–3` nodes/threads, `1–2`
-   distinct data values (`Values = {v1, v2}`), `1–2` keys, and `2–3` epochs. In
-   both Intel hardware coherence and AWS distributed storage studies, small
-   configurations exercising 100% of actions caught every protocol bug found
-   before symbolic/simulation runs.
+   distinct data values (`Values = {v1, v2}`), `1–2` keys, and `2–3` epochs.
+   Industrial reports (for example, AWS's use of TLA+ on its storage and
+   replication protocols) found the subtle protocol bugs in configurations this
+   small, provided every action was exercised.
 2. **Exploit Data Independence:** If the protocol routes/commits payloads without
    inspecting their bytes, replace arbitrary byte arrays or JSON records with a
    2-element abstract constant set `{v1, v2}` (enough to detect lost updates,
@@ -138,8 +138,9 @@ exhaustive models small and abstract:
    - **Tier 1 (PR CI, `< 10 s`):** Exhaustive BFS on minimal bounds (`Nodes = 3, MaxEpoch = 3`).
    - **Tier 2 (Nightly / Pre-release, `1–10 min`):** Larger configurations via
      `TLC -simulate`, `quint run`, `shuttle`, or Python `Hypothesis`
-     `run_state_machine_as_test(Machine)` (never call `Machine.TestCase().runTest()`
-     directly — it is a 0-step no-op in `unittest`!). Set simulation step depth
+     `run_state_machine_as_test(Machine)` or a module-level
+     `TestMachine = Machine.TestCase` (a machine class alone is never collected
+     by the test runner, so it runs zero steps). Set simulation step depth
      (`stateful_step_count` / `--max-steps`) to **`>= 5–10×`** the minimum bug
      trace length (`>= 50` steps): shallow 15–20-step random walks across 4+
      guarded actions routinely miss 7-step protocol bugs!
@@ -217,11 +218,15 @@ its sanity gates pass, simplify one candidate at a time:
 <a id="5-why-verified-systems-still-break-real-world-seam-checklist"></a>
 ## 5. Why "Verified" Systems Still Break: Real-World Seam Checklist
 
-Even systems with machine-checked C and binary proofs (`seL4` 17.0.0 is a
-textbook case study, where 10 of 14 security advisories affected *verified*
-configurations) suffer Critical crashes and isolation bypasses when reality
-diverges from the formal model's boundary. Run this checklist before signing off
-on any formal assurance claim:
+Even systems with machine-checked C and binary proofs suffer crashes and
+isolation bypasses when reality diverges from the formal model's boundary.
+`seL4`'s release notes are a good case study: most advisories hit unverified
+configurations, and some hit verified ones through assumptions outside the
+proofs (for example, cache maintenance on unmapped frames in 16.0.0; see
+<https://docs.sel4.systems/releases/sel4/16.0.0> and the
+[verified-configurations](https://docs.sel4.systems/projects/sel4/verified-configurations.html)
+page for what the proofs exclude). Run this checklist before signing off on any
+formal assurance claim:
 
 1. **Inventory omitted state (deny/trap by default):**
    - *Failure pattern:* An information-flow or isolation proof models architectural
@@ -261,7 +266,7 @@ on any formal assurance claim:
      CPUs where execution discloses page contents.
    - *Check:* Every `unmap`, `delete`, `revoke`, `reset`, and `context_switch`
      operation must explicitly flush/stop **all** cached hardware/engine projections
-     (TLB by target ASID/VMID, I-cache, IOMMU/DMAiotlb, pending timers/IRQs) and
+     (TLB by target ASID/VMID, I-cache, IOMMU/DMA IOTLB, pending timers/IRQs) and
      validate hardware-specific domain constraints (canonical addresses, alignment,
      physical window bounds).
 5. **Lock CI to the exact `#ifdef`, fastpath, SMP, and property matrix:**

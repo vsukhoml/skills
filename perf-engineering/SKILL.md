@@ -1,14 +1,9 @@
 ---
 name: perf-engineering
 description: >-
-  Systems performance engineering: profiling (CPU, off-CPU, allocation, lock,
-  and PMU flamegraphs), statistically rigorous benchmarks and load tests, and
-  ordered optimization from algorithm to memory layout to SIMD, assembly and
-  microarchitecture analysis (llvm-mca), and Rust tuning with PGO, across
-  native code, managed runtimes, databases, distributed services, and firmware.
-  Use when code is slow, a latency or throughput target is missed, a benchmark
-  or load test is needed, a hot loop's assembly or vectorization needs review,
-  or an optimization or performance claim needs proof.
+  Performance engineering: profiling, flamegraphs, benchmarks, load tests,
+  optimization down to SIMD, assembly, and PGO. Use when code is slow, a
+  latency target is missed, or a speedup needs proof.
 last_updated: 2026-12-02
 ---
 

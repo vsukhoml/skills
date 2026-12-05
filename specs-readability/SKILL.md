@@ -1,10 +1,8 @@
 ---
 name: specs-readability
 description: >-
-  Code readability, comment, and API documentation review for the SPECS suite,
-  in any language, including governing-comment traceability. Use when
-  reviewing changed source files or auditing the comments and docstrings of a
-  codebase. Not for spec or design Markdown.
+  Reviews code readability, comments, and docstrings in any language. Use when
+  reviewing changed source files or auditing comments. Not for Markdown docs.
 last_updated: 2026-11-15
 ---
 

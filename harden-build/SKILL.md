@@ -1,14 +1,10 @@
 ---
 name: harden-build
 description: >-
-  Production binary hardening and verification gates for C/C++, Rust, Go, and
-  native Python wheels: compiler and linker exploit mitigations (PIE, RELRO,
-  FORTIFY, CET, PAC/BTI, CFI) with an ELF checker script, sanitizers, fuzzing,
-  MC/DC and mutation coverage, formal verification, and reproducible builds.
-  Use when preparing a production release, auditing compiler or ELF flags,
-  wiring fuzzing or coverage gates, or proving critical loops, parsers, or
-  state machines.
-last_updated: 2026-11-15
+  Release binary hardening: compiler and linker mitigations, ELF checks,
+  sanitizers, fuzzing, coverage gates, reproducible builds. Use when preparing
+  a production build or auditing build flags.
+last_updated: 2026-12-05
 ---
 
 # Build-Time Binary Hardening & Software Assurance
@@ -336,6 +332,11 @@ inputs or all interleavings mathematically**. Applied to whole CRUD apps it
 drowns in effort; applied to the **small, load-bearing core** (50–500 lines) it
 eliminates entire classes of catastrophic bugs permanently.
 
+This section covers the release-gate view: which proofs to wire into CI next to
+sanitizers and fuzzers. For writing the specification itself, choosing a tool,
+templates, non-vacuity and saboteur gates, and the `proof_gate.py` loophole
+check, use the `formal-verification` skill.
+
 ### Target Selection (Where Formal Methods Pay Off)
 
 Prove code that sits on one of these five boundaries:
@@ -405,8 +406,8 @@ overflow, and assertion failures up to a loop bound — or unbounded with a
   to prove the loop inductively in seconds without unrolling `2^32` iterations.
 - **C (`cbmc`):**
   ```sh
-  # --unwinding-assertions is MANDATORY: without it, CBMC silently truncates deeper
-  # loops instead of proving that the loop bound is never exceeded!
+  # Pass --unwinding-assertions explicitly: CBMC before 6 silently truncates deeper
+  # loops without it, and it documents intent. Never pass --no-unwinding-assertions.
   cbmc parser.c --function parse_packet \
     --bounds-check --pointer-check --signed-overflow-check \
     --unsigned-overflow-check --div-by-zero-check --nan-check \

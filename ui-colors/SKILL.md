@@ -1,11 +1,9 @@
 ---
 name: ui-colors
 description: >-
-  Perceptual UI color systems in OKLCh and OKLab for web, desktop, mobile, GPU
-  shaders, and TUI: constant-hue ramps, semantic tokens, data-visualization
-  scales, WCAG 2.2 and APCA contrast checks, and a palette script with codegen
-  for sRGB, P3, and ANSI. Use when choosing or generating a palette, theme,
-  light and dark modes, or chart colors, or when checking contrast.
+  UI color systems in OKLCh: palettes, light and dark themes, semantic tokens,
+  chart colors, WCAG and APCA contrast. Use when choosing colors or checking
+  contrast.
 last_updated: 2026-11-27
 ---
 

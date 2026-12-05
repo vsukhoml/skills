@@ -1,12 +1,9 @@
 ---
 name: api-design
 description: >-
-  Designs and reviews backend, library, SDK, and agent/tool APIs (REST,
-  gRPC/Protobuf, streaming, webhooks): self-correcting validation errors,
-  strict unknown-field rejection, dry-run, idempotency, batching, pagination,
-  field masks, Zero-Trust security, and minimal surface. Use when adding or
-  changing an endpoint, RPC, public function signature, tool schema, or error
-  contract, or when reviewing an API diff.
+  Designs and reviews APIs: REST, gRPC/Protobuf, SDKs, webhooks, agent tool
+  schemas. Use when adding or changing an endpoint, RPC, public signature,
+  tool schema, or error contract.
 last_updated: 2026-11-28
 ---
 

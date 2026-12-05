@@ -1,9 +1,9 @@
 ---
 name: schwab-api
 description: >-
-  Charles Schwab Trading API reference: OAuth, account, order, and market-data
-  endpoints. Use when building or debugging an application that calls the
-  Schwab API.
+  Charles Schwab Trading API reference: OAuth, accounts, orders, market data.
+  Use when building or debugging code that calls the Schwab API.
+
 ---
 
 # Schwab API Guide

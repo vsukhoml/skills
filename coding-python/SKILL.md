@@ -1,10 +1,9 @@
 ---
 name: coding-python
 description: >-
-  Python coding rules. Use whenever creating, editing, refactoring, or
-  reviewing Python code (.py files, pyproject.toml, uv/pip/poetry projects,
-  Cython/PyO3 extensions, or Pyodide/WASI targets), even for small edits or
-  single functions.
+  Python coding rules. Use whenever writing, editing, or reviewing Python
+  (.py, pyproject.toml, uv or pip projects, Cython/PyO3), even for small
+  edits.
 last_updated: 2026-11-28
 ---
 

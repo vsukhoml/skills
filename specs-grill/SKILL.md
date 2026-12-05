@@ -1,11 +1,9 @@
 ---
 name: specs-grill
 description: >-
-  Adversarial review and interview for the SPECS suite: finds contradictions,
-  gaps, ambiguities, and unverified premises in a spec, design, or proposal,
-  then settles the open decisions with the user round by round. Use when a
-  spec, design, or idea is fuzzy, thin, or suspect, and as the quality gate
-  before planning or implementation.
+  Adversarial review of a spec, design, or proposal: finds gaps,
+  contradictions, and unverified premises, then settles open decisions with
+  the user. Use when a design is fuzzy or before planning.
 last_updated: 2026-11-15
 ---
 

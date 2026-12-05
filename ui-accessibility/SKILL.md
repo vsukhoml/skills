@@ -1,11 +1,9 @@
 ---
 name: ui-accessibility
 description: >-
-  UI accessibility for desktop, mobile, TUI, and web (WCAG 2.2 AA):
-  accessibility trees (name, role, state, actions), full keyboard navigation
-  and focus, hit targets, live announcements, reduced motion, forced colors,
-  and 200% scaling. Use when building or auditing a screen, component, form,
-  dialog, or keyboard flow for accessibility or screen-reader support.
+  UI accessibility (WCAG 2.2 AA) for web, desktop, mobile, and TUI: screen
+  readers, keyboard focus, motion, scaling. Use when building or auditing a
+  screen, form, dialog, or component.
 last_updated: 2026-12-02
 ---
 

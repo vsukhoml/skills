@@ -1,11 +1,9 @@
 ---
 name: specs-discover
 description: >-
-  Documentation gap analysis for the SPECS suite: compares an existing
-  codebase with its specs and ADRs and proposes a prioritized, evidence-based
-  list of missing or stale documentation. Use to bootstrap SPECS artifacts on
-  an undocumented project or to find coverage gaps on a documented one.
-  Proposes only; it drafts nothing.
+  Finds missing or stale specs and ADRs by comparing code with its docs;
+  proposes, drafts nothing. Use on an undocumented project or to find
+  documentation gaps.
 last_updated: 2026-11-15
 ---
 

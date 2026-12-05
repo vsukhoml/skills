@@ -1,12 +1,9 @@
 ---
 name: harden-host
 description: >-
-  Linux OS hardening baseline for Debian, Ubuntu, and RHEL-family servers,
-  VPSes, and VMs: package and service minimization, automatic security
-  updates, users and sudo, sysctl and kernel parameters, systemd sandboxing,
-  AppArmor/SELinux, and logging. Use when setting up or locking down a host,
-  when asked about sysctl, unattended-upgrades, sudo, systemd hardening, or
-  CIS/STIG baselines, or when an audit flags OS-level issues.
+  Linux host hardening for Debian, Ubuntu, and RHEL: updates, sudo, sysctl,
+  systemd sandboxing, AppArmor/SELinux, CIS baselines. Use when setting up or
+  locking down a server or VM.
 last_updated: 2026-11-15
 ---
 

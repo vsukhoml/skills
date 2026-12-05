@@ -1,11 +1,9 @@
 ---
 name: ui-ergonomics
 description: >-
-  UI task ergonomics: critical user journeys and friction logs, dashboard and
-  common-view design, interaction cost (Fitts, KLM-GOMS, Hick), keyboard
-  shortcuts, mistake-proofing (constraints, previews, undo), and microcopy.
-  Use when designing or reviewing a workflow, form, dashboard, navigation,
-  shortcut set, or confirmation and error text.
+  UI task ergonomics: user journeys, dashboards, interaction cost, keyboard
+  shortcuts, mistake-proofing, microcopy. Use when designing or reviewing a
+  workflow, form, navigation, or error text.
 last_updated: 2026-12-02
 ---
 
