@@ -4,7 +4,7 @@ description: >-
   Host firewall rules: nftables, iptables, ufw, firewalld, IPv6 parity, Docker
   port bypass, lockout-safe apply. Use when ports are open or unexpectedly
   reachable, or when writing firewall rules.
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # Firewall Hardening
@@ -15,7 +15,10 @@ it. This skill is about knowing the **real kernel ruleset** and making it
 survive all of those.
 
 **Reference files** (validated with `nft -c` and loaded twice for idempotency
-on nftables 1.1.3; the iptables script was run against iptables-nft):
+on nftables 1.1.3; the iptables script was run against iptables-nft. The
+2026-12-05 additions — the Azure/Alibaba metadata rules, the commented E2
+egress block and the commented private-range drop — have not been re-run
+through `nft -c`: validate before first use):
 
 | File | Install as | Purpose |
 | --- | --- | --- |
@@ -63,7 +66,11 @@ Rules of the road:
    echo; don't block it, because it is useful for ops and hides nothing.
 4. **Admin plane separate from service plane.** Best is SSH only on `wg0`
    (WireGuard does not answer unauthenticated packets, so the port looks
-   closed). Next is an allow-list of admin sets. Last resort is public SSH
+   closed). The VPN interface is an authenticated network, not a trusted
+   one: allow from it the specific admin ports (22), not everything, so one
+   stolen peer key is an SSH login attempt and not a route to every published
+   container port and loopback-adjacent service (`harden-ssh`
+   `references/vpn-admin-plane.md`). Next is an allow-list of admin sets. Last resort is public SSH
    with a per-source rate limit. See `harden-ssh` §2.
 5. **Allow-lists as named sets** (`flags interval`). Update them atomically
    with `nft add element`. No rule rewrites needed.
@@ -72,13 +79,55 @@ Rules of the road:
    **/64**: one customer owns 2^64 addresses, so per-address limits are
    useless.
 7. **Log drops at a limited rate**, or the log becomes the DoS.
-8. **Egress is policy too.** Default-allow output is normal. Decide
-   explicitly about:
+8. **Egress is policy too.** After code execution, the attacker's next three
+   steps are all outbound: fetch tools, open a reverse shell or tunnel, and
+   exfiltrate. Inbound rules stop none of them. Pick a tier per host and say
+   which one in the report:
+
+   | Tier | Rule | Use when |
+   | --- | --- | --- |
+   | **E0** | Output default-allow, metadata blocked for non-root | Hosts that run no internet-facing code and parse no untrusted input. This is what `host_fw.nft` does as shipped. |
+   | **E1** (default for anything internet-facing) | E0, plus each internet-facing service and each container network has an egress allow-list | Web apps, API servers, parsers, CI runners |
+   | **E2** | Output default-drop for the whole host; explicit allows for DNS, NTP, package mirrors, and named upstreams | High-value hosts, data stores, anything holding signing keys |
+
+   - **E1 for systemd services:** `IPAddressDeny=any` plus `IPAddressAllow=`
+     per unit (`harden-host` §6), or `meta skuid` rules in the output chain
+     (example in `host_fw.nft`). Both filter by address, so a service that
+     must call named third-party APIs goes through an allow-listing forward
+     proxy instead (see below).
+   - **E1 for containers:** data stores and workers sit on `internal: true`
+     networks with no route out (`harden-docker` §4). A container that needs
+     the internet reaches it only through an egress proxy container that
+     allow-lists destination hostnames (Squid with `dstdomain` ACLs, Envoy,
+     or Smokescreen, which also refuses private and link-local targets and so
+     doubles as an SSRF guard). The app gets `HTTPS_PROXY` and no direct
+     route.
+   - **Lateral movement:** bridge and service egress to RFC 1918 and other
+     private ranges is denied except for the named peers. On provider
+     "private networks", neighbors are other VMs, sometimes other customers.
+     `docker_guard.nft` has the commented rule.
+   - **DNS is an exfiltration channel.** Under E2, allow port 53 only to the
+     configured resolver, not to any address. An allow-list that permits
+     arbitrary DNS has a hole the size of a tunnel.
+   - **E2 lockout and breakage risks:** unattended upgrades, ACME renewal,
+     NTP, log shipping, backup uploads and the dead-man switch's own
+     dependencies all need allows. Apply it with the §6 protocol, watch the
+     reject counters for a full day/week cycle in log-only mode first
+     (`host_fw.nft` has the commented E2 block), and keep `ct state
+     established,related accept` first so inbound sessions keep working.
+
+   Decide explicitly about:
    - **Cloud metadata** (`169.254.169.254`, `fd00:ec2::254`): root only, and
      never containers. Both reference files do this, **for TCP/80 only**. On
      GCE and OCI the same address is also the DNS resolver (and NTP on GCE),
      used by non-root `systemd-resolved`/`chrony` and by containers, so a full
      block breaks resolution and time.
+   - **Provider-specific credential endpoints** are blocked the same way:
+     Azure WireServer `168.63.129.16` on TCP 80 and 32526 (it serves extension
+     settings and certificates; port 53 on the same address is Azure DNS and
+     stays open) and Alibaba `100.100.100.200`. ECS task credentials
+     (`169.254.170.2`) and EKS Pod Identity (`169.254.170.23`) are *meant* to
+     be read by the container: scope the task or pod role instead of blocking.
    - **AWS EC2 Instance Connect** fetches SSH keys from IMDS as user
      `ec2-instance-connect`. Allow that user first (the commented rule in
      `host_fw.nft`), or the metadata block becomes an SSH lockout.
@@ -253,6 +302,11 @@ nft -c -f /etc/nftables.conf                                   # 8. the boot con
   map in the audit report.
 - The Docker canary is filtered. Published DB ports are unreachable from
   outside.
+- The egress tier is recorded, and it holds. For E1, test from the service's
+  own position (`sudo -u svc-myapp curl -m3 https://example.com` for `meta
+  skuid` rules; a throwaway container on the app's network for containers):
+  a destination that is not on the allow-list fails, and so does a private
+  neighbor address. The reject counters increment.
 - Metadata is blocked for non-root users and containers:
   `sudo -u nobody curl -m2 http://169.254.169.254/` fails, and so does
   `docker run --rm curlimages/curl -m2 http://169.254.169.254/`.

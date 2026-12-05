@@ -100,6 +100,9 @@ gh api repos/actions/checkout/commits/v5 --jq .sha     # tag → commit (works f
 | Static analysis of workflows: `zizmor .github/workflows` (and in CI) | Catches all of the above before merge |
 | Runtime egress monitoring or blocking on runners (e.g. a pinned harden-runner-style step) | Exfiltration from a compromised step |
 | Secret scanning + push protection; gitleaks/trufflehog in pre-commit | Secrets committed to the repo |
+| Rulesets on the default branch and on `v*` tags: PR with review required, no force-push, no deletion, no admin bypass | A stolen maintainer token pushing a commit or tag that the genuine release workflow then builds and signs |
+| CODEOWNERS for `.github/`, Dockerfiles, lockfiles and deploy scripts; organization-wide 2FA | A workflow edit that exfiltrates secrets riding in on an ordinary-looking PR; account takeover by password reuse |
+| Fine-grained, expiring tokens; no classic `repo`-scoped PATs in CI or on servers | One leaked token granting every repository |
 
 ## When an action or dependency you use is reported compromised
 

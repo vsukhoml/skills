@@ -20,7 +20,9 @@
 #                ownership of SUID and /usr/local binaries, and hash unmanaged
 #                executables (slow on big hosts)
 #   --no-docker  skip container inspection
-# Remote:  scp audit.sh HOST:/tmp/ && ssh -t HOST 'sudo bash /tmp/audit.sh > /tmp/audit.txt' && scp HOST:/tmp/audit.txt .
+# Remote (never stage in /tmp: a predictable root-executed path there is a local privesc):
+#   D=$(ssh HOST 'umask 077; mktemp -d "$HOME/.harden-audit.XXXXXX"'); scp audit.sh "HOST:$D/"
+#   ssh -t HOST "umask 077; sudo bash '$D/audit.sh' > '$D/audit.txt'"; scp "HOST:$D/audit.txt" .; ssh HOST "rm -rf '$D'"
 # Without root it still runs; root-only sections are marked incomplete.
 # Requires bash 4+, GNU coreutils/findutils, iproute2 (best effort elsewhere).
 
@@ -409,6 +411,12 @@ if [ -n "$SSHD_T" ]; then
   printf '%s\n' "$SSHD_T" | grep -iE '^(ciphers|macs|kexalgorithms) ' | grep -qiE 'cbc|hmac-sha1|hmac-md5|group1-|group14-sha1|3des|arcfour' &&
     flag MEDIUM "sshd offers legacy crypto (CBC/SHA1/MD5/group1/3DES)"
   printf '%s\n' "$SSHD_T" | grep -qi '^permituserenvironment yes' && flag MEDIUM "sshd PermitUserEnvironment yes"
+  # Keys served by a program never show up in authorized_keys: legitimate with EC2 Instance
+  # Connect or SSSD, a clean-looking backdoor otherwise.
+  for k in authorizedkeyscommand authorizedprincipalscommand; do
+    v=$(sv "$k")
+    case "$v" in '' | none) ;; *) flag MEDIUM "sshd $k is set ($v): logins are also authorized by this program — confirm you configured it" ;; esac
+  done
   # sshhole (Nov 2026; https://sshhole.com, Alpine advisory 2026-11-05, OpenSSH 10.6p2):
   # sshd that checks passwords itself (musl libc, or UsePAM no) accepted any
   # 257-1024 char password for accounts whose shadow hash is exactly "*". Fixed in OpenSSH 10.6p2.

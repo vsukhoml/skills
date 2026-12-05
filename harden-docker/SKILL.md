@@ -4,7 +4,7 @@ description: >-
   Docker and Podman security: daemon.json, docker.sock, rootless mode,
   capabilities, read-only rootfs, compose networks, secrets. Use when
   reviewing a Dockerfile, compose file, or docker run.
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # Docker / Container Hardening
@@ -92,6 +92,21 @@ running.
 
 - **Recommendation:** rootless (Docker or Podman) for single-tenant app hosts
   whose stacks don't need privileged features.
+- **None of these modes is a boundary for code you do not trust.** All three
+  share the host kernel, and every runc or kernel escape applies. If the
+  workload *is* someone else's code (CI jobs for outside contributors,
+  customer plugins or uploads that get executed, code written by an LLM
+  agent, multi-tenant builds), put a second kernel boundary under it:
+
+  | Option | Boundary | Cost |
+  | --- | --- | --- |
+  | gVisor (`runsc`, as a Docker `--runtime`) | Userspace kernel intercepts syscalls | Syscall-heavy and I/O-heavy loads slow down; some syscalls unsupported |
+  | Kata Containers / Firecracker microVMs | Hardware virtualization per container | Needs KVM (nested virtualization on a VPS); more RAM per sandbox |
+  | A separate, disposable VM per trust zone | Hypervisor | Simple and strong; coarse |
+
+  Add egress tier E1 or E2 (`harden-firewall` §2), no secrets in the sandbox,
+  and tear it down after each job. Flags in §5 reduce what an escape gets.
+  They do not make sharing a kernel with hostile code safe.
 - Rootful + `userns-remap` when tooling assumes rootful Docker.
 - Plain rootful only with the full flag discipline below.
 - **Podman + Quadlet** (`.container` units) runs containers as systemd
@@ -113,9 +128,15 @@ running.
   network can reach each other on all ports. `icc` does not apply there.
 - **Never `network_mode: host`** for internet-facing services unless you
   intend host-level binding. All network isolation disappears.
-- **Metadata endpoint.** Containers reach `169.254.169.254` by default. Block
-  it in the forward path (`docker_guard.nft` / `docker-user-fw.sh`), and on
-  AWS set IMDSv2 hop limit 1.
+- **Metadata endpoint.** Containers reach `169.254.169.254` by default (and
+  Azure WireServer `168.63.129.16`, Alibaba `100.100.100.200`). Block them in
+  the forward path (`docker_guard.nft` / `docker-user-fw.sh`), and on AWS set
+  IMDSv2 hop limit 1.
+- **Egress.** A container on a normal bridge can reach the whole internet and
+  the host's private network. For anything that parses untrusted input, give
+  it only an `internal: true` network plus an allow-listing egress proxy
+  container (`harden-firewall` §2.8, tier E1), and enable the private-range
+  drop in `docker_guard.nft` against lateral movement.
 - **IPv6.** If containers get IPv6, apply the same rules to the IPv6 forward
   path. The reference nft table is `inet` for this reason.
 
@@ -161,6 +182,21 @@ Any container holding the socket **and** facing the internet is Critical.
 - For build-time secrets, use
   `RUN --mount=type=secret,id=...`, built with
   `docker buildx build --secret id=...,src=...`.
+- **Registry credentials.** `docker login` without a credential helper
+  writes the token base64-encoded (not encrypted) to
+  `~/.docker/config.json`, readable by anything running as that user. On
+  servers, use a pull-only token scoped to the repositories this host runs,
+  or the cloud's instance-role credential helper
+  (`docker-credential-ecr-login`, `docker-credential-gcr`), and keep the file
+  mode 600. On workstations and CI, configure `credsStore`. A push-capable
+  registry token on a production host lets a compromised app poison the
+  image everyone else pulls. Audit:
+  `jq '(.auths // {} | keys), (.credsStore // "no credsStore: tokens are stored in this file")' ~/.docker/config.json`.
+- **Know who can read a "secret".** Compose file-based secrets are bind
+  mounts. Anyone in the `docker` group, and any container holding the
+  socket, can read every one of them (`docker exec`, or a new container
+  mounting the path). Secrets isolation between containers ends at the
+  socket.
 - Keep secret files at `chmod 600`, outside VCS. Encrypt them in git with
   sops + age if they must be versioned (`harden-supply-chain`).
 
@@ -272,6 +308,20 @@ Any container holding the socket **and** facing the internet is Critical.
   it usually needs the Docker socket.
 - `docker system df` plus a weekly prune timer
   (`docker image prune -af --filter until=168h`) keeps disks healthy.
+- **The runtime is part of the escape surface: patch it like the kernel.**
+  Container breakouts are mostly bugs in `runc`, `containerd` and BuildKit
+  (Leaky Vessels CVE-2024-21626; the runc `/proc`-masking and `/dev/console`
+  races of November 2025, CVE-2025-31133, CVE-2025-52565 and CVE-2025-52881).
+  Install Docker from a repository that unattended-upgrades covers, or
+  subscribe to the moby and runc security advisories. Check `docker version`
+  and `runc --version` against the advisory. With `live-restore`, running
+  containers survive the package update: recreate them when the advisory
+  says existing containers stay affected.
+- **Building is executing.** `docker build` on a Dockerfile or context you do
+  not trust runs its `RUN` steps with network access and, on a rootful
+  daemon, as root in a default container. Build untrusted sources only in an
+  isolated builder (rootless BuildKit, or a disposable VM), never on the
+  production host.
 - **Upgrading Docker itself:** read the release notes for firewall changes.
   28.x changed raw-table and FORWARD behavior; 29.x added the nftables
   backend and made the containerd image store the default. Then re-run the
@@ -290,3 +340,8 @@ Any container holding the socket **and** facing the internet is Critical.
 - `docker run --rm --network <app-net> curlimages/curl -m2 http://169.254.169.254/`
   fails.
 - `docker inspect` shows no secret values in `Config.Env`.
+- `~/.docker/config.json` on the host holds no push-capable token, or uses a
+  credential helper. `runc --version` is at or above the latest advisory fix.
+- Workloads that run untrusted code show `Runtime: runsc` (or kata) in
+  `docker inspect --format '{{.HostConfig.Runtime}}'`, and have no route to
+  the internet beyond the egress proxy.

@@ -4,7 +4,7 @@ description: >-
   SSH hardening: sshd_config, keys, FIDO2, certificates, bastions, fail2ban,
   brute force, lockout-safe rollout. Use when configuring or reviewing SSH
   access.
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # SSH Hardening
@@ -25,6 +25,8 @@ password against a `*` account was refused with `Permission denied (publickey)`)
 
 - `references/00-hardening.conf` → `/etc/ssh/sshd_config.d/00-hardening.conf`
 - `references/90-match-examples.conf` → per-user exceptions (tunnel-only, SFTP chroot)
+- `references/vpn-admin-plane.md` → WireGuard and Tailscale/Headscale as the
+  admin plane: peer scoping, key handling, revocation (not runtime-tested)
 
 ## 1. Discover first
 
@@ -67,6 +69,15 @@ Facts that bite:
 | **Bastion / jump host** (`ProxyJump`). App hosts accept SSH only from the bastion IP. | One hardened public host | Fleets; when a VPN client is not an option |
 | **Public SSH + key-only + allow-list + penalties** | Port reachable, auth surface minimal | When the above are impossible. Fine if done right. |
 | **SSH certificates** (`TrustedUserCAKeys`, short-lived certs) | Same as above; no authorized_keys sprawl | Teams and fleets; also gives clean revocation and expiry |
+
+**A VPN moves the front door; it does not remove it.** With SSH behind
+WireGuard or a tailnet, the peer key on each admin device is now the first
+credential, and the VPN's own configuration is the exposure. One peer per
+device, routes limited to the admin ports, no VPN private key shared between
+people, and a tested way to remove a peer: see
+`references/vpn-admin-plane.md`. Keep SSH itself key-only behind the VPN. The
+two layers fail independently only if neither is waived because the other
+exists.
 
 **Changing the port** (e.g. 22 → 52222) is *noise reduction*, not security. It
 cuts log spam and drive-by credential stuffing, and stops nothing targeted.
@@ -129,6 +140,35 @@ little gain over WireGuard. Do not recommend them.
   - **The general lesson:** embedded, musl and no-PAM builds take auth code
     paths mainstream glibc+PAM distros never exercise. Audit them as separate
     platforms.
+- **Revocation: plan it before the first key is lost.** Removing a line from
+  one `authorized_keys` file does not help when the same key is on twelve
+  hosts, and a certificate stays valid until it expires. Use a key revocation
+  list:
+  ```sh
+  ssh-keygen -k -f /etc/ssh/revoked_keys                      # create an EMPTY KRL first (mode 644, root)
+  # then set  RevokedKeys /etc/ssh/revoked_keys  in the drop-in and reload
+  ssh-keygen -k -u -f /etc/ssh/revoked_keys stolen_laptop.pub # -u appends; without it the KRL is replaced
+  ssh-keygen -Q -f /etc/ssh/revoked_keys stolen_laptop.pub    # → "REVOKED"
+  ```
+  - **Lockout trap:** if the `RevokedKeys` file is missing or unreadable,
+    sshd refuses public-key authentication for **every** user, and `sshd -t`
+    does not check for it (verified on OpenSSH 10.2: `sshd -t` exits 0 with a
+    nonexistent path). Create the file before adding the directive, and
+    include it in the §7 rollout test.
+  - A KRL can also revoke certificates by serial or key ID (`ssh-keygen -k
+    -s user_ca.pub -f ... spec.txt`). Distribute it with config management;
+    it needs no restart.
+  - Revoke on: lost or stolen device, departure of a person, a key that was
+    ever on a compromised host, and any private key found stored on a server
+    without a passphrase.
+  - The full leaver checklist (VPN peer, cloud console, Git, shared secrets)
+    is in `harden` `references/control-plane.md` §4.
+- **Private keys do not live on servers.** A server that holds an
+  unencrypted key for another host (git deploy, rsync backup, "jump" scripts)
+  turns one compromise into two. Inventory them (`harden-audit` Step 3).
+  Replace with ProxyJump from the admin device, a forced-command key scoped
+  to the one operation, a short-lived certificate, or a pull from the other
+  side.
 - **2FA beyond FIDO2**, if policy demands it:
   `AuthenticationMethods publickey,keyboard-interactive:pam` with a TOTP PAM
   module. Know that this re-enables PAM auth prompts, so configure PAM to ask
@@ -139,6 +179,18 @@ little gain over WireGuard. Do not recommend them.
   `AuthorizedPrincipalsFile`. Short validity is the revocation story. Also
   sign host keys, so clients trust a `@cert-authority` line and never see TOFU
   prompts.
+  - **The CA key is root on the fleet.** Whoever holds `user_ca` can mint a
+    certificate for any principal on every host that trusts it. Keep it off
+    servers and off CI: on a FIDO2 token (`ssh-keygen -t ed25519-sk` works as
+    a CA key), in an HSM or KMS, or behind a signing service (step-ca, Vault
+    SSH engine) that authenticates the requester and logs every issuance.
+  - Use separate CAs for users and hosts. Give certificates a serial (`-z`)
+    and a meaningful key ID (`-I`) so they can be revoked and traced in logs.
+  - Restrict principals: with `AuthorizedPrincipalsFile`, a certificate for
+    `alice` cannot log in as `root` or `deploy`. Without it, any certificate
+    whose principal matches the target username is accepted.
+  - `TrustedUserCAKeys` and `AuthorizedKeysCommand` are also where an intruder
+    adds a quiet backdoor. Check their effective values in every audit.
 
 ## 4. Reduce what an authenticated session can do
 
@@ -315,4 +367,12 @@ release (`dropbear -V`), not editing config.
   shows filtered.
 - `journalctl -t sshd -t sshd-session --since -1h` shows `LogLevel VERBOSE`
   fingerprints on login.
+- If `RevokedKeys` is set: the file exists and is readable by sshd,
+  `ssh-keygen -Q -f <krl> <a-revoked.pub>` prints `REVOKED`, and a login with
+  a revoked test key fails while the admin key still works.
+- `sshd -T` shows `authorizedkeyscommand none` and no `trustedusercakeys`
+  unless you configured them. No unencrypted private keys are stored on the
+  host.
+- With VPN-only SSH: each admin device has its own peer, and the checks in
+  `references/vpn-admin-plane.md` pass.
 - `harden-audit` SSH section: no flags.

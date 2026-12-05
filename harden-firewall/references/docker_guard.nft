@@ -39,12 +39,26 @@ table inet docker_guard {
 		# containers resolving via the host's upstream servers still need.
 		ip daddr 169.254.169.254 tcp dport 80 counter drop
 		ip6 daddr fd00:ec2::254 tcp dport 80 counter drop
+		# Azure WireServer (80, 32526; DNS on :53 of the same address stays reachable) and Alibaba:
+		ip daddr 168.63.129.16 tcp dport { 80, 32526 } counter drop
+		ip daddr 100.100.100.200 tcp dport 80 counter drop
+		# NOT blocked: 169.254.170.2 (ECS task credentials) and 169.254.170.23 (EKS Pod Identity) are
+		# how those platforms hand a container its own role. Scope the task/pod role instead.
 
 		ct state established,related accept
+		# Lateral movement (egress tier E1): containers may not open connections to private ranges
+		# outside Docker's own bridge subnets (provider private network, VPN peers, other VMs).
+		# 172.16.0.0/12 is left out because Docker's default bridge pools live there (and Docker
+		# falls back to 192.168.x.0/20 pools after about 30 networks): compare with
+		# `docker network inspect $(docker network ls -q) -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}'`
+		# before enabling, and list allowed peers first.
+		#iifname { "docker0", "br-*" } ip daddr { 10.0.0.5 } accept
+		#iifname { "docker0", "br-*" } ip daddr { 10.0.0.0/8, 192.168.0.0/16, 100.64.0.0/10 } counter drop
 		# Container egress and container-to-container traffic: Docker's own rules decide.
 		iifname "docker0" accept
 		iifname "br-*" accept
-		# Trusted ingress interfaces that may reach published ports (e.g. the admin VPN):
+		# VPN peers may reach published ports. This trusts EVERY peer with EVERY published port:
+		# prefer naming the ports, e.g.  iifname "wg0" meta l4proto tcp ct original proto-dst { 8080 } accept
 		#iifname "wg0" accept
 
 		# Public published ports, by the port the client connected to (pre-DNAT host port):

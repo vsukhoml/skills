@@ -92,16 +92,16 @@ flowchart LR
 
 | Skill | Role & Scope |
 | --- | --- |
-| [harden](harden/SKILL.md) | Core security hardening router, risk model, and lockout-safe timed-rollback change protocol for hosts, containers, services, and builds. |
-| [harden-audit](harden-audit/SKILL.md) | Read-only Linux/container/ELF attack-surface collector (`scripts/audit.sh`), IPv4/IPv6 outside-in port scan workflow, and compromise triage. |
+| [harden](harden/SKILL.md) | Core security hardening router, adversary and risk model, agent operator-safety rules, lockout-safe timed-rollback change protocol, and a control-plane reference (cloud account, DNS/CAA, repo rulesets, leavers). |
+| [harden-audit](harden-audit/SKILL.md) | Read-only Linux/container/ELF attack-surface collector (`scripts/audit.sh`), IPv4/IPv6 outside-in port scan workflow, attack-path tracing, drift checks, and compromise triage. |
 | [harden-host](harden-host/SKILL.md) | Linux OS baseline: package/service minimization, unattended updates, sudo, sysctl/cmdline, mounts, systemd sandboxing, and auditd. |
-| [harden-ssh](harden-ssh/SKILL.md) | OpenSSH & Dropbear hardening: key-only/FIDO2/certificate auth, `PerSourcePenalties`, subtractive post-quantum crypto, and dead-man rollout. |
-| [harden-firewall](harden-firewall/SKILL.md) | `inet` nftables at IPv4/IPv6 parity, Docker published-port bypass defense (`docker_guard.nft` & `DOCKER-USER`), ICMPv6, and kernel rate meters. |
+| [harden-ssh](harden-ssh/SKILL.md) | OpenSSH & Dropbear hardening: key-only/FIDO2/certificate auth, `PerSourcePenalties`, subtractive post-quantum crypto, KRL revocation, WireGuard/Tailscale admin-plane hardening, and dead-man rollout. |
+| [harden-firewall](harden-firewall/SKILL.md) | `inet` nftables at IPv4/IPv6 parity, Docker published-port bypass defense (`docker_guard.nft` & `DOCKER-USER`), ICMPv6, kernel rate meters, and egress tiers. |
 | [harden-docker](harden-docker/SKILL.md) | Daemon loopback publish defaults, rootless/userns trade-offs, `read_only` + `cap_drop: ALL`, internal Compose networks, and scratch images. |
 | [harden-services](harden-services/SKILL.md) | Hardening Redis/Valkey, PostgreSQL, MySQL/MariaDB, MongoDB, Elasticsearch, message brokers, admin UIs, and nginx/Caddy TLS proxies. |
 | [harden-supply-chain](harden-supply-chain/SKILL.md) | Per-repo `Signed-By` APT/RPM pinning, verified binary downloads, hash-locked/cooled language deps, cosign/SLSA, and GitHub Actions hardening. |
 | [harden-build](harden-build/SKILL.md) | Production ELF mitigations (`PIE`, Full `RELRO`, `FORTIFY=3`, `CET`/`PAC+BTI`, LTO `CFI`), `scripts/check-elf.sh`, fuzzing, MC/DC, mutation, and formal proofs. |
-| [web-hardening](web-hardening/SKILL.md) | Centralized HTTP security headers, session-bound CSRF with explicit exemption tables, hash-allowlisted CSP + Trusted Types, XSSI, and BREACH scoping. |
+| [web-hardening](web-hardening/SKILL.md) | Centralized HTTP security headers, session-bound CSRF with explicit exemption tables, hash-allowlisted CSP + Trusted Types, XSSI, BREACH scoping, object-level authorization sweeps, SSRF-safe clients, and session lifecycle. |
 
 ### 7. Technical Writing & Domain Reference Tools (5 Skills)
 

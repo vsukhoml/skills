@@ -4,7 +4,7 @@ description: >-
   Security of databases, caches, brokers, and proxies (Redis, Postgres, MySQL,
   MongoDB, Kafka, nginx, Caddy). Use when deploying or reviewing one, or when
   a database port is exposed.
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # Service & Data-Store Hardening
@@ -45,6 +45,13 @@ attack-specific reasons for them.
 4. **Least-privilege identities.** Use one identity per application, scoped
    to its database, keyspace or index. Separate the migration/owner role from
    the runtime role. Operators use separate admin identities, interactively.
+   Then ask what the *runtime* identity can do when the app is compromised,
+   because SQL injection and RCE inherit it: it should not read tables it
+   never queries (credentials, payment data, other tenants' rows). Split
+   sensitive tables behind a second role or service, use row-level security
+   for multi-tenant data, and keep admin identities unreachable from the
+   app's network position (admin over a unix socket or SSH tunnel only, not
+   merely a strong password on the same port the app uses).
 5. **Turn off the features that turn data access into code execution:**
    - Redis `CONFIG`, `MODULE`, `DEBUG` and (where possible) Lua
    - Postgres superuser, `COPY ... PROGRAM` and untrusted languages

@@ -4,7 +4,7 @@ description: >-
   Supply-chain security: verified downloads, lockfiles and hash pinning, image
   digests, SBOMs, signing, GitHub Actions, secrets. Use when installing
   third-party software, writing CI, or pinning deps.
-last_updated: 2026-11-15
+last_updated: 2026-12-05
 ---
 
 # Supply-Chain Hardening
@@ -76,6 +76,13 @@ Follow the matrix in `references/packages-and-binaries.md`. In short:
   Exempt your own scope.
 - **Dependency confusion:** scoped private packages with per-scope registries,
   and a single proxying index for Python.
+- **Names suggested by an AI assistant are unverified input.** Models invent
+  plausible package names, and attackers register the ones models commonly
+  invent ("slopsquatting"). Before adding any dependency, action or image
+  that came from a model's suggestion (including this one), confirm in the
+  registry that the exact name exists, is the project you mean (repository
+  link, publisher, download history), and is older than the cooldown. A
+  name that resolves is not proof it is the right package.
 - **Scan what is reachable or exploited,** not raw counts: osv-scanner,
   govulncheck, cargo-audit, pip-audit.
 
@@ -146,6 +153,15 @@ Use the template and rules in `references/github-actions.md`. The non-negotiable
 - **Never give CI root or the docker group on production.** The deploy script
   runs the few privileged steps via a narrowly scoped `sudo` rule.
 
+**Who can change what CI builds.** Everything above assumes the commit being
+built is legitimate. A stolen maintainer token that can push to the default
+branch or create a `v*` tag gets a release that is built, signed and
+attested by the genuine workflow, and `cosign verify` at deploy passes.
+Require 2FA in the organization, branch and tag rulesets (review required,
+no force-push, no admin bypass), and CODEOWNERS on `.github/`, Dockerfiles,
+lockfiles and deploy scripts. Checks and commands are in `harden`
+`references/control-plane.md` §3.
+
 ## 5. Secrets
 
 - Not in git, images, compose `environment:`, CI logs or command lines.
@@ -176,7 +192,7 @@ is reported compromised":
 For server-side packages, add a step: check whether the bad version was ever
 installed. Search `/var/log/apt/history.log`, `dnf history`, and lockfile git
 history. If it ran as root (maintainer scripts), treat the host as compromised
-(`harden-audit` §4).
+(`harden-audit` Step 5).
 
 ## Verification checklist
 
@@ -189,5 +205,10 @@ history. If it ran as root (maintainer scripts), treat the host as compromised
   long-lived cloud or publish tokens remain in repository secrets.
 - `cosign verify` (or `gh attestation verify`) runs in the deploy path and
   fails closed.
+- The default branch and release tags are protected by rulesets, the
+  organization requires 2FA, and workflow files have code owners
+  (`gh api repos/ORG/REPO/rulesets`).
+- Every unmanaged binary and scratch image has an owner for its advisories:
+  a release-feed subscription or a scheduled SBOM scan (`harden-host` §9).
 - Lockfiles are committed, CI uses frozen installs, install scripts are off,
   and cooldowns are configured.
