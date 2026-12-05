@@ -263,8 +263,12 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
    - **Freeze scope:** the gate freezes theorem statements, contracts
      (`requires`/`ensures`, ACSL), spec functions, and model definitions, not
      proof bodies or implementation code. In TLA+, Quint, and Alloy, name proof
-     scaffolding `IndInv*`, `Inductive*`, `Aux*`, `Lemma*`, or `*Helper*` so it
-     stays editable after `--freeze`.
+     scaffolding definitions `IndInv*`, `Inductive*`, `Aux*`, `Lemma*`, or
+     `*Helper*` so they stay editable after `--freeze`, as long as no frozen
+     item refers to them. New facts, signatures, assumptions, axioms, and
+     imports added after the freeze are blocked, and so is a frozen file
+     replaced by a symlink. In run scripts, even a comment that mentions an
+     unwinding-disabling flag is flagged; reword it.
 6. **Reproduce Counterexamples in Real Code Before Calling Them Bugs:**
    - Whenever a checker emits a counterexample trace, write down the minimal
      trace in domain terms and **reproduce it deterministically against unchanged

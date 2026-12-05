@@ -5,6 +5,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -161,7 +162,7 @@ class ProofGateAuditTests(unittest.TestCase):
             "cbmc $FLAGS main.c\n"
             "cbmc-viewer --result r.xml\n"
             "cargo kani --no-unwinding-checks --harness h\n"
-            "cbmc main.c --no-standard-checks\n"
+            "cbmc main.c --unwinding-assertions --no-standard-checks\n"
         )
         findings = proof_gate.audit_text(sh_src, suffix=".sh", display_path="verify.sh")
         self.assertEqual([(f.code, f.line) for f in findings], [("FV010", 5), ("FV014", 6)])
@@ -172,6 +173,30 @@ class ProofGateAuditTests(unittest.TestCase):
 
         self.assertEqual(proof_gate.file_kind(pathlib.Path("proofs/Makefile")), ".mk")
         self.assertIsNone(proof_gate.file_kind(pathlib.Path("proofs/Order.olean")))
+
+    def test_run_commands_resist_quote_tricks_and_check_each_cbmc_call(self) -> None:
+        def codes(src: str, suffix: str = ".sh") -> list[tuple[str, int]]:
+            return [(f.code, f.line) for f in proof_gate.audit_text(src, suffix=suffix, display_path="run" + suffix)]
+
+        # A quoted ` #` must not turn the disabling flag into a "comment".
+        self.assertEqual(codes('cbmc a.c --unwinding-assertions " #" --no-unwinding-assertions\n'), [("FV010", 1)])
+        commented = proof_gate.audit_text("# never pass --partial-loops\n", suffix=".sh", display_path="run.sh")
+        self.assertEqual([f.code for f in commented], ["FV010"])
+        self.assertIn("only in a comment", commented[0].message)
+        # A waiver inside a string is not a waiver.
+        self.assertEqual(codes('echo "# fv-gate: allow FV014 -- nope"\ncbmc a.c --unwind 3\n'), [("FV014", 2)])
+
+        # The flag must belong to this invocation, not to some other line of the file.
+        self.assertEqual(codes("echo --unwinding-assertions\ncbmc a.c --unwind 3\n"), [("FV014", 2)])
+        self.assertEqual(codes("cbmc a.c --unwind 3; echo --unwinding-assertions\n"), [("FV014", 1)])
+        self.assertEqual(codes("cbmc a.c --unwind 3 2>&1 --unwinding-assertions | tee log\n"), [])
+        make_src = "CBMC_FLAGS := --unwind 4 --unwinding-assertions\nproof:\n\tcbmc $(CBMC_FLAGS) a.c\n"
+        self.assertEqual(codes(make_src, ".mk"), [])
+        yml_src = (
+            "env:\n  BASE: --unwind 4 --unwinding-assertions\n  CBMC_FLAGS: $BASE --bounds-check\n"
+            "steps:\n  - run: cbmc ${{ env.CBMC_FLAGS }} a.c\n  - run: cbmc ${{ env.OTHER }} b.c\n"
+        )
+        self.assertEqual(codes(yml_src, ".yml"), [("FV014", 6)])
 
     def test_z3_python_vacuity_warning(self) -> None:
         vacuous_py = "import z3\ns = z3.Solver()\nassert s.check() == z3.unsat\n"
@@ -471,6 +496,73 @@ class FrozenSpecTests(unittest.TestCase):
         self.assertEqual(proof_gate.extract_spec_items(helper, ".tla"), base)
         weakened = before.replace("Safe == x >= 0", "Safe == TRUE")
         self.assertNotEqual(proof_gate.extract_spec_items(weakened, ".tla")["Safe"], base["Safe"])
+
+    def test_referenced_scaffolding_is_frozen_and_new_constraints_are_flagged(self) -> None:
+        tla = (
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n"
+            "GuardHelper == x < 5\nNext == GuardHelper /\\ x' = x + 1\nAuxUnused == TRUE\n====\n"
+        )
+        base = proof_gate.extract_spec_items(tla, ".tla")
+        self.assertIn("GuardHelper", base)  # Next depends on it, so it is part of the spec.
+        self.assertNotIn("AuxUnused", base)
+        weakened = proof_gate.extract_spec_items(tla.replace("x < 5", "TRUE"), ".tla")
+        self.assertNotEqual(weakened["GuardHelper"], base["GuardHelper"])
+        with_axiom = proof_gate.extract_spec_items(tla.replace("====", "AXIOM x = 0\n===="), ".tla")
+        new_items = proof_gate._compare_items("M.tla", base, with_axiom, ".tla")
+        self.assertEqual(len(new_items), 1)
+        self.assertIn("New `AXIOM`", new_items[0].message)
+
+        als = "sig S {}\npred auxOk[s: S] { some s }\nassert Safe { all s: S | auxOk[s] }\ncheck Safe\nrun {}\n"
+        als_base = proof_gate.extract_spec_items(als, ".als")
+        self.assertIn("pred auxOk", als_base)
+        new_fact = proof_gate.extract_spec_items(als + "fact { no S }\n", ".als")
+        self.assertEqual(
+            [f.message.split(" added")[0] for f in proof_gate._compare_items("m.als", als_base, new_fact, ".als")],
+            [f"New `{next(k for k in new_fact if k.startswith('fact@'))}`"],
+        )
+        # A constraint kind is never scaffolding, whatever its name.
+        qnt = "module m {\n  const N: int\n  assume lemmaPositive = N > 0\n}\n"
+        self.assertIn("assume lemmaPositive", proof_gate.extract_spec_items(qnt, ".qnt"))
+
+    def test_symlinked_frozen_files_fail_closed(self) -> None:
+        proofs = self.root / "proofs"
+        (proofs / "sub").mkdir(parents=True)
+        (proofs / "M.tla").write_text("---- MODULE M ----\nVARIABLE x\nSafe == x >= 0\n====\n", encoding="utf-8")
+        (proofs / "sub" / "N.tla").write_text("---- MODULE N ----\nVARIABLE y\nSafe == y >= 0\n====\n", encoding="utf-8")
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "M.tla").write_text("---- MODULE M ----\nVARIABLE x\nSafe == TRUE\n====\n", encoding="utf-8")
+        (outside / "N.tla").write_text("---- MODULE N ----\nVARIABLE y\nSafe == TRUE\n====\n", encoding="utf-8")
+        os.chdir(self.root)
+        self.assertEqual(self._run("--freeze", "proofs")[0], 0)
+
+        (proofs / "M.tla").unlink()
+        (proofs / "M.tla").symlink_to(outside / "M.tla")
+        shutil.rmtree(proofs / "sub")
+        (proofs / "sub").symlink_to(outside)
+        rc, messages = self._findings("--check-frozen", "proofs")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 2)
+        self.assertTrue(all("now a symlink" in m for m in messages))
+        rc_file, messages_file = self._findings("--check-frozen", "proofs/M.tla")
+        self.assertEqual((rc_file, len(messages_file)), (1, 1))
+
+    def test_git_baseline_flags_symlink_substitution(self) -> None:
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 1 := by omega\n", encoding="utf-8")
+        subprocess.run([*git, "add", "."], cwd=self.root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "baseline"], cwd=self.root, check=True)
+        weak = pathlib.Path(self._tmp.name + "-weak.lean")
+        self.addCleanup(weak.unlink)
+        weak.write_text("theorem a (n : Nat) : True := trivial\n", encoding="utf-8")
+        (self.root / "A.lean").unlink()
+        (self.root / "A.lean").symlink_to(weak)
+        os.chdir(self.root)
+        rc, messages = self._findings("--check-frozen", ".")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("now a symlink", messages[0])
 
     def test_c_freezes_acsl_contracts_not_loop_invariants(self) -> None:
         before = (

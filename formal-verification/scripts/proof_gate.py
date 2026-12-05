@@ -50,10 +50,10 @@ import sys
 import tempfile
 from typing import Final, Never, override
 
-VERSION: Final = "1.2.0"
+VERSION: Final = "1.3.0"
 MAX_FILE_BYTES: Final = 8 * 1024 * 1024  # 8 MiB safety cap per file
 DEFAULT_FROZEN_PATH: Final = ".fv-frozen.json"
-MANIFEST_VERSION: Final = 2
+MANIFEST_VERSION: Final = 3
 
 _SOURCE_KINDS: Final = frozenset({".lean", ".dfy", ".rs", ".tla", ".cfg", ".qnt", ".als", ".c", ".h", ".py"})
 _COMMAND_KINDS: Final = frozenset({".sh", ".mk", ".yml", ".yaml", ".toml"})
@@ -295,8 +295,23 @@ _ALS_ITEM_RE: Final = re.compile(
 )
 
 # Proof scaffolding that may change after freezing (convention documented in SKILL.md):
-# inductive-invariant strengthenings, helpers, auxiliary definitions, and lemmas.
+# inductive-invariant strengthenings, helpers, auxiliary definitions, and lemmas. Only
+# definitions qualify, and only while no frozen item refers to them (`_close_over_exempt`).
 _INTERNAL_NAME_RE: Final = re.compile(r"(?i)^(?:indinv|iinv|inductive|aux|lemma)|helper")
+_IDENT_RE: Final = re.compile(r"[A-Za-z_]\w*")
+_QNT_EXEMPTABLE: Final = frozenset({"val", "def", "action", "temporal"})
+_ALS_EXEMPTABLE: Final = frozenset({"pred", "fun"})
+
+# Item kinds that constrain or import, so adding a new one after the freeze can weaken a check.
+_ACSL_CONSTRAINT_KINDS: Final = frozenset({"acsl:axiom", "acsl:axiomatic"})
+_CONSTRAINT_KINDS: Final[dict[str, frozenset[str]]] = {
+    ".tla": frozenset({"AXIOM", "ASSUME", "EXTENDS", "INSTANCE"}),
+    ".qnt": frozenset({"assume", "import", "export"}),
+    ".als": frozenset({"fact", "sig", "open"}),
+    ".c": _ACSL_CONSTRAINT_KINDS,
+    ".h": _ACSL_CONSTRAINT_KINDS,
+}
+_ITEM_KIND_RE: Final = re.compile(r"[^\s@#]+")
 
 # Alloy patterns
 _ALLOY_CHECK_RE: Final = re.compile(r"(?m)^\s*(?:[\w]+\s*:\s*)?check\b")
@@ -325,6 +340,14 @@ _BMC_DISABLE_RE: Final = re.compile(
 _BMC_WEAK_RE: Final = re.compile(r"(?<![\w-])--(?:no-standard-checks|no-default-checks)\b")
 _CBMC_CMD_RE: Final = re.compile(r"(?:^|[\s;&|(/])cbmc(?=\s|$)")
 _CBMC_EXPLICIT_UNWIND_RE: Final = re.compile(r"(?<![\w-])--unwinding-assertions\b")
+_CMD_SEPARATOR_RE: Final = re.compile(r"&&|\|\||;|\||(?<![<>])&(?!>)")
+_CMD_ASSIGN_RE: Final = re.compile(
+    r"^\s*(?:-\s+)?(?:export\s+|override\s+|readonly\s+|local\s+)?(?P<name>[A-Za-z_]\w*)\s*"
+    r"(?:[:?+!]?=|:(?=\s|$))\s*(?P<value>.*)$"
+)
+_CMD_VAR_REF_RE: Final = re.compile(
+    r"\$\{\{\s*(?:[A-Za-z_]\w*\.)*(?P<gh>[A-Za-z_]\w*)\s*\}\}|\$[{(](?P<br>[A-Za-z_]\w*)|\$(?P<bare>[A-Za-z_]\w*)"
+)
 
 # Z3 Python patterns (regex fallback when the file does not parse)
 _Z3_IMPORT_RE: Final = re.compile(r"\b(?:import\s+z3|from\s+z3\s+import)\b")
@@ -339,16 +362,75 @@ _PY_SPEC_NAME_RE: Final = re.compile(
 
 
 def _strip_hash_comments(text: str) -> list[str]:
-    """Blank `#` comments that start a word (shell, Make, YAML, TOML); keep strings."""
+    """Blank `#` comments that start a word outside quotes (shell, Make, YAML, TOML); keep strings.
+
+    Quote state resets at every line, so a stray apostrophe can only keep more text (fail closed).
+    """
     out: list[str] = []
     for line in text.splitlines():
         cut = len(line)
-        for i, ch in enumerate(line):
-            if ch == "#" and (i == 0 or line[i - 1].isspace()):
+        quote = ""
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and quote != "'":
+                i += 2  # Escaped character, inside double quotes or unquoted.
+                continue
+            if quote:
+                if ch == quote:
+                    quote = ""
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
                 cut = i
                 break
+            i += 1
         out.append(line[:cut] + " " * (len(line) - cut))
     return out
+
+
+def _logical_commands(lines: Sequence[str]) -> list[tuple[int, str]]:
+    """Join backslash-continued lines; return `(first line number, command text)` pairs."""
+    commands: list[tuple[int, str]] = []
+    buf: list[str] = []
+    start = 1
+    for idx, line in enumerate(lines, start=1):
+        if not buf:
+            start = idx
+        body = line.rstrip()
+        if body.endswith("\\"):
+            buf.append(body[:-1])
+            continue
+        buf.append(line)
+        commands.append((start, " ".join(buf)))
+        buf = []
+    if buf:
+        commands.append((start, " ".join(buf)))
+    return commands
+
+
+def _command_assignments(commands: Sequence[tuple[int, str]]) -> dict[str, list[str]]:
+    """Map variable names to every value assigned to them (shell, Make, YAML `env:`, TOML)."""
+    assignments: dict[str, list[str]] = {}
+    for _, command in commands:
+        m = _CMD_ASSIGN_RE.match(command)
+        if m is not None:
+            assignments.setdefault(m.group("name"), []).append(m.group("value"))
+    return assignments
+
+
+def _passes_explicit_unwind(segment: str, assignments: dict[str, list[str]], seen: set[str]) -> bool:
+    """True if this one `cbmc` invocation passes `--unwinding-assertions`, directly or through a variable."""
+    if _CBMC_EXPLICIT_UNWIND_RE.search(segment):
+        return True
+    for m in _CMD_VAR_REF_RE.finditer(segment):
+        name = m.group("gh") or m.group("br") or m.group("bare")
+        if name in seen:
+            continue
+        seen.add(name)
+        if any(_passes_explicit_unwind(value, assignments, seen) for value in assignments.get(name, ())):
+            return True
+    return False
 
 
 def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = False) -> list[str]:
@@ -829,35 +911,39 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                 )
 
     elif suffix in _COMMAND_KINDS:
-        joined_clean = "\n".join(clean_lines)
-        explicit_unwind = _CBMC_EXPLICIT_UNWIND_RE.search(joined_clean) is not None
-        for idx, clean in enumerate(clean_lines, start=1):
-            disabled = _BMC_DISABLE_RE.search(clean) is not None
-            if disabled:
+        # Disabling flags are matched on the raw line: no quoting trick can hide one inside a "comment".
+        for idx, (raw, clean) in enumerate(zip(raw_lines, clean_lines), start=1):
+            if _BMC_DISABLE_RE.search(raw):
+                note = "" if _BMC_DISABLE_RE.search(clean) else " (here only in a comment: reword the comment)"
                 em.emit(
                     "FV010",
                     Severity.BLOCKING,
                     idx,
-                    "Run command disables unwinding checks; loop iterations past the bound go unchecked.",
+                    f"Run command disables unwinding checks; loop iterations past the bound go unchecked{note}.",
                 )
-            if _BMC_WEAK_RE.search(clean):
+            if _BMC_WEAK_RE.search(raw):
                 em.emit(
                     "FV014",
                     Severity.CHECK,
                     idx,
                     "Run command disables the default memory-safety and overflow checks.",
                 )
-            if (
-                _CBMC_CMD_RE.search(clean)
-                and not explicit_unwind
-                and not disabled
-                and "--version" not in clean
-                and "--help" not in clean
-            ):
+        commands = _logical_commands(clean_lines)
+        assignments = _command_assignments(commands)
+        for start, command in commands:
+            for m in _CBMC_CMD_RE.finditer(command):
+                segment = _CMD_SEPARATOR_RE.split(command[m.end() :], maxsplit=1)[0]
+                if (
+                    _BMC_DISABLE_RE.search(segment)
+                    or "--version" in segment
+                    or "--help" in segment
+                    or _passes_explicit_unwind(segment, assignments, set())
+                ):
+                    continue
                 em.emit(
                     "FV014",
                     Severity.CHECK,
-                    idx,
+                    start,
                     "`cbmc` run without explicit `--unwinding-assertions` (off by default before CBMC 6).",
                 )
 
@@ -1226,32 +1312,63 @@ def _tla_key(line: str) -> str | None:
         return {"VARIABLES": "VARIABLE", "CONSTANTS": "CONSTANT", "ASSUMPTION": "ASSUME"}.get(word, word)
     d = _TLA_DEF_RE.match(line)
     if d is not None:
-        name = d.group("name")
-        return None if _INTERNAL_NAME_RE.search(name) else name
+        return d.group("name")
     return f"item@{_short_hash(_norm(line))}"
 
 
+def _close_over_exempt(frozen: dict[str, str], exempt: dict[str, tuple[str, str]]) -> dict[str, str]:
+    """Also freeze scaffolding that a frozen item refers to, directly or through other scaffolding.
+
+    `exempt` maps a scaffolding name to its `(key, text)`. Scaffolding stays editable only
+    while no frozen definition, property, or theorem statement depends on it.
+    """
+    pending = list(frozen.values())
+    while pending and exempt:
+        for ident in set(_IDENT_RE.findall(pending.pop())):
+            hit = exempt.pop(ident, None)
+            if hit is not None:
+                _put(frozen, hit[0], hit[1])
+                pending.append(hit[1])
+    return frozen
+
+
 def _extract_tla(clean_lines: Sequence[str]) -> dict[str, str]:
-    """Freeze TLA+ definitions, declarations, and theorem statements; skip inductive/helper/aux/lemma scaffolding."""
-    return _extract_column0_items(clean_lines, _tla_key, truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln)))
+    """Freeze TLA+ definitions, declarations, and theorem statements; unreferenced scaffolding stays editable."""
+    items = _extract_column0_items(clean_lines, _tla_key, truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln)))
+    exempt = {
+        key: (key, items.pop(key))
+        for key in list(items)
+        if _IDENT_RE.fullmatch(key) and _INTERNAL_NAME_RE.search(key)
+    }
+    return _close_over_exempt(items, exempt)
 
 
-def _extract_by_item_regex(clean_lines: Sequence[str], item_re: re.Pattern[str]) -> dict[str, str]:
-    """Split a Quint/Alloy module at its outermost item starts and freeze each non-internal item."""
+def _extract_by_item_regex(
+    clean_lines: Sequence[str], item_re: re.Pattern[str], exemptable: frozenset[str]
+) -> dict[str, str]:
+    """Split a Quint/Alloy module at its outermost item starts; freeze all but unreferenced scaffolding.
+
+    Only definition kinds in `exemptable` can be scaffolding; facts, signatures, assumptions, and
+    imports are always frozen. Unnamed items are keyed by content, so reordering them is harmless.
+    """
     starts = [(idx, m) for idx, line in enumerate(clean_lines) if (m := item_re.match(line)) is not None]
     if not starts:
         return {}
     outer = min(len(m.group("indent")) for _, m in starts)
     starts = [(idx, m) for idx, m in starts if len(m.group("indent")) == outer]
     items: dict[str, str] = {}
+    exempt: dict[str, tuple[str, str]] = {}
     for pos, (idx, m) in enumerate(starts):
         end = starts[pos + 1][0] if pos + 1 < len(starts) else len(clean_lines)
         kind, name = m.group("kind"), m.group("name")
-        if name is not None and _INTERNAL_NAME_RE.search(name):
-            continue
-        key = f"{kind} {name}" if name else kind
-        _put(items, key, _norm("\n".join(clean_lines[idx:end])))
-    return items
+        text = _norm("\n".join(clean_lines[idx:end]))
+        if name is None:
+            _put(items, f"{kind}@{_short_hash(text)}", text)
+        elif kind in exemptable and _INTERNAL_NAME_RE.search(name) and name not in exempt:
+            exempt[name] = (f"{kind} {name}", text)
+        else:
+            _put(items, f"{kind} {name}", text)
+    return _close_over_exempt(items, exempt)
 
 
 def _whole_file_item(clean_lines: Sequence[str]) -> dict[str, str]:
@@ -1278,9 +1395,9 @@ def extract_spec_items(text: str, suffix: str) -> dict[str, str]:
     if suffix == ".tla":
         return _extract_tla(clean_lines)
     if suffix == ".qnt":
-        return _extract_by_item_regex(clean_lines, _QNT_ITEM_RE)
+        return _extract_by_item_regex(clean_lines, _QNT_ITEM_RE, _QNT_EXEMPTABLE)
     if suffix == ".als":
-        return _extract_by_item_regex(clean_lines, _ALS_ITEM_RE)
+        return _extract_by_item_regex(clean_lines, _ALS_ITEM_RE, _ALS_EXEMPTABLE)
     return _whole_file_item(clean_lines)  # .cfg: constants, invariants, and properties checked
 
 
@@ -1318,6 +1435,18 @@ def _display(fpath: pathlib.Path, cwd: pathlib.Path) -> str:
         return str(fpath)
 
 
+def _display_lexical(path: pathlib.Path, cwd: pathlib.Path) -> str:
+    """Display a path without following symlinks (for findings about the link itself)."""
+    rel = os.path.relpath(path, cwd.resolve())
+    return str(path) if rel.startswith("..") else rel
+
+
+def _lexical_abs(path: pathlib.Path) -> pathlib.Path:
+    """Absolute path with the parent resolved but the last component kept, even if it is a symlink."""
+    absolute = pathlib.Path(os.path.abspath(path))
+    return absolute.parent.resolve() / absolute.name if absolute.name else absolute.resolve()
+
+
 def _manifest_key(fpath: pathlib.Path, manifest_dir: pathlib.Path) -> str:
     """Key a file by its path relative to the snapshot's directory, so checks work from any cwd."""
     return pathlib.Path(os.path.relpath(fpath.resolve(), manifest_dir)).as_posix()
@@ -1327,7 +1456,22 @@ def _within(path: pathlib.Path, roots: Sequence[pathlib.Path]) -> bool:
     return any(path == root or root in path.parents for root in roots)
 
 
-def _compare_items(display: str, baseline: dict[str, str], current: dict[str, str]) -> list[Finding]:
+def _scope_roots(targets: Sequence[pathlib.Path]) -> list[pathlib.Path]:
+    """Both the resolved and the as-written form of each target, so a target that is a symlink stays in scope."""
+    roots: list[pathlib.Path] = []
+    for target in targets:
+        for root in (target.resolve(), _lexical_abs(target)):
+            if root not in roots:
+                roots.append(root)
+    return roots
+
+
+def _item_kind(key: str) -> str:
+    m = _ITEM_KIND_RE.match(key)
+    return m.group(0) if m is not None else key
+
+
+def _compare_items(display: str, baseline: dict[str, str], current: dict[str, str], kind: str) -> list[Finding]:
     findings: list[Finding] = []
     for name, expected_sig in baseline.items():
         actual_sig = current.get(name)
@@ -1353,6 +1497,19 @@ def _compare_items(display: str, baseline: dict[str, str], current: dict[str, st
                     snippet=f"was: {expected_sig[:80]} | now: {actual_sig[:80]}",
                 )
             )
+    constraint_kinds = _CONSTRAINT_KINDS.get(kind, frozenset())
+    for name in sorted(current.keys() - baseline.keys()):
+        if _item_kind(name) in constraint_kinds:
+            findings.append(
+                Finding(
+                    code="FV013",
+                    severity=Severity.BLOCKING,
+                    path=display,
+                    line=1,
+                    message=f"New `{name}` added after the freeze; new facts, assumptions, and imports need re-approval.",
+                    snippet=current[name][:120],
+                )
+            )
     return findings
 
 
@@ -1363,6 +1520,17 @@ def _deleted_file_finding(display: str) -> Finding:
         path=display,
         line=1,
         message="Frozen file was deleted or renamed.",
+        snippet="",
+    )
+
+
+def _symlinked_file_finding(display: str) -> Finding:
+    return Finding(
+        code="FV013",
+        severity=Severity.BLOCKING,
+        path=display,
+        line=1,
+        message="Frozen file is now a symlink or sits under a symlinked directory; restore the real file.",
         snippet="",
     )
 
@@ -1392,26 +1560,33 @@ def _check_against_manifest(
     findings: list[Finding] = []
     seen: set[str] = set()
     for fpath in files:
+        if fpath.is_symlink():
+            continue  # An explicit symlink target: judged below by the path it replaces.
         key = _manifest_key(fpath, manifest_dir)
         seen.add(key)
         baseline = manifest.get(key)
         if baseline is None:
             continue
-        current = extract_spec_items(_read_bounded_utf8(fpath), file_kind(fpath) or fpath.suffix)
-        findings.extend(_compare_items(_display(fpath, cwd), baseline, current))
+        kind = file_kind(fpath) or fpath.suffix
+        current = extract_spec_items(_read_bounded_utf8(fpath), kind)
+        findings.extend(_compare_items(_display(fpath, cwd), baseline, current, kind))
 
-    roots = [t.resolve() for t in targets]
+    roots = _scope_roots(targets)
     for key, baseline in sorted(manifest.items()):
         if key in seen:
             continue
-        abs_path = (manifest_dir / key).resolve()
-        if not _within(abs_path, roots):
+        path = pathlib.Path(os.path.normpath(manifest_dir / key))  # Lexical: never follow a substituted link.
+        if not _within(path, roots):
             continue
-        if abs_path.exists():
-            current = extract_spec_items(_read_bounded_utf8(abs_path), file_kind(abs_path) or abs_path.suffix)
-            findings.extend(_compare_items(_display(abs_path, cwd), baseline, current))
+        display = _display_lexical(path, cwd)
+        if path.resolve() != path:
+            findings.append(_symlinked_file_finding(display))
+        elif path.is_file():
+            kind = file_kind(path) or path.suffix
+            current = extract_spec_items(_read_bounded_utf8(path), kind)
+            findings.extend(_compare_items(display, baseline, current, kind))
         else:
-            findings.append(_deleted_file_finding(_display(abs_path, cwd)))
+            findings.append(_deleted_file_finding(display))
     return findings
 
 
@@ -1433,11 +1608,16 @@ def _check_against_git(
         raise ValueError(f"git revision '{rev}' does not exist; pass an existing '--base-git' revision")
 
     findings: list[Finding] = []
+    compared: set[str] = set()
     for fpath in files:
+        if fpath.is_symlink():
+            continue  # An explicit symlink target: judged below by the path it replaces.
         rel = os.path.relpath(fpath.resolve(), top)
         if rel.startswith(".."):
             continue
-        old = _git(["show", f"{rev}:{pathlib.Path(rel).as_posix()}"], top)
+        rel_posix = pathlib.Path(rel).as_posix()
+        compared.add(rel_posix)
+        old = _git(["show", f"{rev}:{rel_posix}"], top)
         if old is None:
             continue  # New since `rev`: nothing frozen yet.
         kind = file_kind(fpath) or fpath.suffix
@@ -1446,22 +1626,41 @@ def _check_against_git(
                 _display(fpath, cwd),
                 extract_spec_items(old, kind),
                 extract_spec_items(_read_bounded_utf8(fpath), kind),
+                kind,
             )
         )
 
-    for target in targets:
-        rel_t = os.path.relpath(target.resolve(), top)
+    for root in _scope_roots(targets):
+        rel_t = os.path.relpath(root, top)
         if rel_t.startswith(".."):
             continue
-        listing = _git(["ls-tree", "-r", "--name-only", rev, "--", pathlib.Path(rel_t).as_posix()], top)
-        for rel in (listing or "").splitlines():
+        listing = _git(["ls-tree", "-r", rev, "--", pathlib.Path(rel_t).as_posix()], top)
+        for entry in (listing or "").splitlines():
+            meta, _, rel = entry.partition("\t")
+            if rel in compared or meta.split(" ")[0] not in {"100644", "100755"}:
+                continue  # Already compared, or not a regular file at `rev` (e.g. a symlink then too).
+            compared.add(rel)
             path = top / rel
             old_kind = file_kind(path)
-            if old_kind is None or path.exists() or any(part in _SKIP_DIRS for part in pathlib.PurePosixPath(rel).parts):
+            if old_kind is None or any(part in _SKIP_DIRS for part in pathlib.PurePosixPath(rel).parts):
                 continue
+            display = _display_lexical(path, cwd)
             old = _git(["show", f"{rev}:{rel}"], top)
-            if old is not None and extract_spec_items(old, old_kind):
-                findings.append(_deleted_file_finding(_display(path, cwd)))
+            if old is None or not extract_spec_items(old, old_kind):
+                continue
+            if path.resolve() != path:
+                findings.append(_symlinked_file_finding(display))
+            elif path.is_file():
+                findings.extend(
+                    _compare_items(
+                        display,
+                        extract_spec_items(old, old_kind),
+                        extract_spec_items(_read_bounded_utf8(path), old_kind),
+                        old_kind,
+                    )
+                )
+            else:
+                findings.append(_deleted_file_finding(display))
     return findings
 
 
@@ -1502,8 +1701,8 @@ def iter_target_files(targets: Sequence[pathlib.Path]) -> Iterator[pathlib.Path]
             root_path = pathlib.Path(root)
             for fname in sorted(files):
                 fpath = root_path / fname
-                if file_kind(fpath) is not None and not fpath.is_symlink():
-                    yield fpath
+                if file_kind(fpath) is not None:
+                    yield fpath  # Symlinked files too: their content is audited; --check-frozen flags them.
 
 
 class _FriendlyArgumentParser(argparse.ArgumentParser):
@@ -1692,11 +1891,12 @@ def run(argv: Sequence[str] | None = None) -> int:
         resolved_targets.append(p)
 
     files = list(iter_target_files(resolved_targets))
-    if not files:
-        sys.stderr.write(
-            "error: no supported files found under the given paths.\n"
-            "Point the gate at the spec, proof, or run-command files (see --help for supported types).\n"
-        )
+    no_files_error = (
+        "error: no supported files found under the given paths.\n"
+        "Point the gate at the spec, proof, or run-command files (see --help for supported types).\n"
+    )
+    if not files and not args.check_frozen:
+        sys.stderr.write(no_files_error)
         return 2
     cwd = pathlib.Path.cwd()
     frozen_path = pathlib.Path(args.frozen_file)
@@ -1705,6 +1905,9 @@ def run(argv: Sequence[str] | None = None) -> int:
         manifest_dir = frozen_path.resolve().parent
         files_map: dict[str, dict[str, str]] = {}
         for fpath in files:
+            if fpath.is_symlink():
+                sys.stderr.write(f"warning: not freezing symlink '{fpath}'; freeze the real file instead.\n")
+                continue
             try:
                 content = _read_bounded_utf8(fpath)
             except (OSError, UnicodeDecodeError, ValueError) as err:
@@ -1746,6 +1949,9 @@ def run(argv: Sequence[str] | None = None) -> int:
             )
         except (OSError, UnicodeDecodeError, ValueError) as err:
             sys.stderr.write(f"error: cannot check frozen specs: {err}.\n")
+            return 2
+        if not files and not all_findings:
+            sys.stderr.write(no_files_error)  # Nothing walked and nothing frozen in scope: never a silent pass.
             return 2
 
     blocking_count = sum(1 for f in all_findings if f.severity is Severity.BLOCKING)
