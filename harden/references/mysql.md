@@ -75,4 +75,4 @@ SHOW VARIABLES WHERE Variable_name IN ('bind_address','mysqlx_bind_address','loc
   equivalents) with published ports.
 - Use `MYSQL_ROOT_PASSWORD_FILE` / `MARIADB_ROOT_PASSWORD_FILE` with secrets.
 - Put no `ports:` on the DB service and use an internal network
-  (`harden-docker` §4).
+  (`references/docker.md` §4).

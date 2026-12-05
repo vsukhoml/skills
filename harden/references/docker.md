@@ -1,13 +1,7 @@
----
-name: harden-docker
-description: >-
-  Docker and Podman security: daemon.json, docker.sock, rootless mode,
-  capabilities, read-only rootfs, compose networks, secrets. Use when
-  reviewing a Dockerfile, compose file, or docker run.
-last_updated: 2026-12-05
----
-
 # Docker / Container Hardening
+
+Part of the `harden` skill. Read `SKILL.md` first: Operator Safety, the Change
+Safety Protocol and the findings format there apply to everything below.
 
 Three facts frame everything here:
 
@@ -18,22 +12,22 @@ Three facts frame everything here:
    (`--privileged`, `--pid=host`, `cap_add: SYS_ADMIN`) removes real
    isolation.
 3. **Docker networking routes around host firewalls.** Published ports are
-   DNAT'ed into FORWARD. The full treatment is in `harden-firewall` §4.
+   DNAT'ed into FORWARD. The full treatment is in `references/firewall.md` §4.
 
 **Reference files:**
 
-- `references/daemon.json` → `/etc/docker/daemon.json`. Validated with
+- `assets/docker/daemon.json` → `/etc/docker/daemon.json`. Validated with
   `dockerd --validate --config-file`.
-- `references/compose-hardened.yml`: proxy + app + PostgreSQL + Redis.
+- `assets/docker/compose-hardened.yml`: proxy + app + PostgreSQL + Redis.
   Validated with `docker compose config`.
-- `references/Dockerfile.hardened`: (A) static binary on `scratch`, (B) a
+- `assets/docker/Dockerfile.hardened`: (A) static binary on `scratch`, (B) a
   dynamically linked binary on `scratch` with exactly its libraries, (C)
   Python on a slim base, plus `.dockerignore`. (A) and (B) were built and run
   with hardened runtime flags.
 
 ## 1. Audit what runs now
 
-`harden-audit`'s DOCKER section does this. Manual equivalents:
+`references/audit.md`'s DOCKER section does this. Manual equivalents:
 
 ```sh
 docker info | grep -iE 'security options|rootless|userns|logging driver|live restore|firewall'
@@ -53,7 +47,7 @@ JSON has no comments, so each key is explained here:
 
 | Key | Why | Cost / caveat |
 | --- | --- | --- |
-| `"ip": "127.0.0.1"` | Default host IPv4 address for `-p`/`ports:` entries that give none. `-p 5432:5432` now binds **IPv4 loopback**, not the world. The best single safety net against accidental exposure. | Sets only the default **IPv4** bind address: publish `"[::1]:port:port"` explicitly if IPv6 loopback is needed, and keep `docker_guard.nft` (`harden-firewall`) for IPv6 forward parity. Public services must be explicit: `0.0.0.0:443:443` and `[::]:443:443`. Existing compose files that relied on the default stop being public, so check before rolling out. |
+| `"ip": "127.0.0.1"` | Default host IPv4 address for `-p`/`ports:` entries that give none. `-p 5432:5432` now binds **IPv4 loopback**, not the world. The best single safety net against accidental exposure. | Sets only the default **IPv4** bind address: publish `"[::1]:port:port"` explicitly if IPv6 loopback is needed, and keep `docker_guard.nft` (`references/firewall.md`) for IPv6 forward parity. Public services must be explicit: `0.0.0.0:443:443` and `[::]:443:443`. Existing compose files that relied on the default stop being public, so check before rolling out. |
 | `"no-new-privileges": true` | Blocks setuid/file-capability escalation inside every container | Images that need `sudo`/setuid inside break. Entrypoints that start as root and drop via gosu/su-exec still work. |
 | `"icc": false` | No traffic between containers on the **default** `docker0` bridge | Has no effect on user-defined networks. Isolate those by network design (§4). |
 | `"userland-proxy": false` | No `docker-proxy` process per published port; NAT only. Saves RAM, removes a userspace hop. | Published ports no longer appear in `ss -tlnp`; audit via the nat table. Test loopback access to published ports after enabling. |
@@ -68,7 +62,7 @@ Never:
   unauthenticated root for the internet. For remote management use
   `DOCKER_HOST=ssh://admin@host` (rides on hardened SSH), or a Docker context
   over SSH.
-- `"iptables": false` (see `harden-firewall`).
+- `"iptables": false` (see `references/firewall.md`).
 - `"seccomp-profile": "unconfined"`, or
   `--security-opt seccomp=unconfined` / `apparmor=unconfined` on containers.
 
@@ -76,7 +70,7 @@ Optional:
 
 - `"userns-remap": "default"` maps container root to an unprivileged host
   UID range.
-- `"firewall-backend": "nftables"` (29.x, experimental; see `harden-firewall`).
+- `"firewall-backend": "nftables"` (29.x, experimental; see `references/firewall.md`).
 
 Apply with `dockerd --validate --config-file /etc/docker/daemon.json` and
 then `systemctl restart docker`. With live-restore on, containers keep
@@ -104,14 +98,14 @@ running.
   | Kata Containers / Firecracker microVMs | Hardware virtualization per container | Needs KVM (nested virtualization on a VPS); more RAM per sandbox |
   | A separate, disposable VM per trust zone | Hypervisor | Simple and strong; coarse |
 
-  Add egress tier E1 or E2 (`harden-firewall` §2), no secrets in the sandbox,
+  Add egress tier E1 or E2 (`references/firewall.md` §2), no secrets in the sandbox,
   and tear it down after each job. Flags in §5 reduce what an escape gets.
   They do not make sharing a kernel with hostile code safe.
 - Rootful + `userns-remap` when tooling assumes rootful Docker.
 - Plain rootful only with the full flag discipline below.
 - **Podman + Quadlet** (`.container` units) runs containers as systemd
   services. It is daemonless and rootless-friendly, and integrates with
-  `harden-host` §6 sandboxing and journald.
+  `references/host.md` §6 sandboxing and journald.
 
 ## 4. Network design (compose)
 
@@ -135,7 +129,7 @@ running.
 - **Egress.** A container on a normal bridge can reach the whole internet and
   the host's private network. For anything that parses untrusted input, give
   it only an `internal: true` network plus an allow-listing egress proxy
-  container (`harden-firewall` §2.8, tier E1), and enable the private-range
+  container (`references/firewall.md` §2.8, tier E1), and enable the private-range
   drop in `docker_guard.nft` against lateral movement.
 - **IPv6.** If containers get IPv6, apply the same rules to the IPv6 forward
   path. The reference nft table is `inet` for this reason.
@@ -215,7 +209,7 @@ Any container holding the socket **and** facing the internet is Critical.
     - an RCE has nothing to live off
     - scanners report no CVEs for packages the app never uses
     - images are a few MB: faster pulls, faster starts, less registry and disk
-  - **Measured with `references/Dockerfile.hardened`:**
+  - **Measured with `assets/docker/Dockerfile.hardened`:**
     - A Go service on scratch is **7 MB**. It ran healthy with `--read-only
       --cap-drop ALL` as uid 65532, and HTTPS worked.
     - curl with only its 34 linked libraries is **23 MB**, versus **118 MB**
@@ -325,7 +319,7 @@ Any container holding the socket **and** facing the internet is Critical.
 - **Upgrading Docker itself:** read the release notes for firewall changes.
   28.x changed raw-table and FORWARD behavior; 29.x added the nftables
   backend and made the containerd image store the default. Then re-run the
-  firewall canary (`harden-firewall` §4).
+  firewall canary (`references/firewall.md` §4).
 
 ## Verification checklist
 

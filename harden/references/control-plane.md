@@ -80,7 +80,7 @@ hcloud firewall list; hcloud server list -o columns=name,ipv4,ipv6     # is ever
   for h in $(cat names.txt); do printf '%s -> %s\n' "$h" "$(dig +short "$h" | tr '\n' ' ')"; done
   ```
 - **DNSSEC** where the registrar and DNS host both support it. It is required
-  for SSHFP to mean anything (`harden-ssh` §8).
+  for SSHFP to mean anything (`references/ssh.md` §8).
 - **Mail on the domain** (SPF, DKIM, DMARC `p=reject`) matters here because
   password resets for the registrar and cloud account arrive by mail.
 
@@ -129,12 +129,12 @@ lost device, and on a suspected credential theft:
 2. Git hosting organization, CI, package registries (npm, PyPI, container
    registry).
 3. SSH: `authorized_keys` on every host or the principal list; add the key or
-   certificate to the KRL (`harden-ssh` §3).
+   certificate to the KRL (`references/ssh.md` §3).
 4. VPN: remove the WireGuard peer or expire the Tailscale node key
-   (`harden-ssh` `references/vpn-admin-plane.md`).
+   (`references/vpn-admin-plane.md`).
 5. sudo and root-equivalent groups, DB admin roles, admin UI accounts.
 6. Shared secrets the person could read: rotate them. A shared secret cannot
    be revoked for one person.
 
 A shared account or a shared key makes steps 3 to 6 impossible to do for one
-person, which is why `harden-host` §3 requires one named account per human.
+person, which is why `references/host.md` §3 requires one named account per human.

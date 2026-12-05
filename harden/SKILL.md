@@ -1,13 +1,13 @@
 ---
 name: harden
 description: >-
-  Router for security hardening of Linux servers, containers, services,
-  binaries, and the supply chain. Use when asked to secure, lock down, or
-  audit a server or config, even without the word harden.
+  Hardening and audit of Linux servers: SSH, firewall, Docker and compose,
+  databases, proxies, host baseline. Use to secure or audit a server,
+  Dockerfile, compose file, or open port, or if a server looks hacked.
 last_updated: 2026-12-05
 ---
 
-# Server & Supply-Chain Hardening (core)
+# Server Hardening
 
 ## Role & Mandate
 
@@ -95,7 +95,7 @@ content was written by the adversary.
    commands must too. If a secret does appear in output, tell the user it is
    now in the transcript and must be rotated.
 4. **Leave nothing behind.** No helper scripts or reports in `/tmp` or other
-   world-writable paths (`harden-audit` Step 1), no temporary firewall
+   world-writable paths (`references/audit.md` Step 1), no temporary firewall
    openings or canary containers left running, no credentials or agent
    sockets forwarded to the target (`ForwardAgent no`). Evidence under
    `/root/harden` is mode 700.
@@ -127,7 +127,7 @@ destroys the before-state you need for verification and rollback.
 
 ## Scoping (ask only what you cannot discover)
 
-Discover distro, versions, services and listeners yourself (`harden-audit`).
+Discover distro, versions, services and listeners yourself (`references/audit.md`).
 Ask the user about:
 
 - **Target and access.** Local machine, remote via `ssh <alias>`, or files
@@ -158,46 +158,15 @@ Ask the user about:
 | Container host | Container escape via kernel or misconfig. docker.sock = root. Published-port bypass. | Daemon config, no privileged/sock mounts, rootless or userns, firewall integration |
 | Container image | Runs in someone else's runtime. Ships your secrets and CVEs. | Non-root, minimal base, no secrets in layers, digest-pinned, signed, SBOM |
 | CI/build host | Highest-value target: signing keys, cloud creds, registry tokens | Supply chain, ephemeral runners, OIDC, pinned actions |
-| Suspected compromise | Attacker persistence; local tools may lie | `harden-audit` triage, then **rebuild** rather than clean |
+| Suspected compromise | Attacker persistence; local tools may lie | `references/audit.md` triage, then **rebuild** rather than clean |
 
-### Adversaries (who you are defending against)
-
-The table above picks priorities by *target*. Check coverage by *attacker*
-too. A host can be closed to scanners and wide open to the next row.
-
-| Adversary | Starts with | Typical next move | Where the suite answers |
-| --- | --- | --- | --- |
-| Opportunistic scanner or bot | An IP address | Default creds, exposed DB or Docker API, known CVE | `harden-audit` outside view, `harden-firewall`, `harden-services`, `harden-ssh` |
-| Attacker with code execution in the app | The app's UID, its network position, every secret it can read | Read credentials, reach metadata and internal services, fetch tools, pivot | `harden-host` §6, `harden-firewall` egress tiers, `harden-docker` §4 and §5, `harden-audit` attack paths |
-| Malicious or compromised neighbor (same L2, VPC or bridge) | A private address | Unauthenticated internal services, plaintext sniffing | `harden-services` rules 3 and 6, `harden-firewall` |
-| Thief of an admin credential or laptop | An SSH key, VPN peer key, or session | Log in as the admin, wait for sudo | `harden-ssh` §3 and `references/vpn-admin-plane.md`, `harden-host` §3 |
-| Control-plane attacker | A cloud, DNS, registrar or Git account | Console, snapshot, certificate issuance, signed malicious release | `references/control-plane.md` |
-| Supply-chain attacker | A dependency, action, image or installer you pull | Runs with your privileges at build or install time | `harden-supply-chain`, `harden-build` |
-| Web attacker with an account | A login and the app's HTTP API | Other users' objects, SSRF, session and cache tricks | `web-hardening` |
-| Former insider | Access nobody removed | Uses it | `references/control-plane.md` §4 |
-| Hostile content on the target | Text the agent reads | Steers the agent | Operator Safety above |
-
-State in the report which adversaries were considered and which were out of
-scope. "Hardened" without that list means only the first row.
-
-### Out of scope (say so; do not imply coverage)
-
-These skills do not assess the following. If one is present, list it under
-**Not assessed** with a pointer, not silence:
-
-- **Kubernetes** (k3s, kubeadm, managed): API server, kubelet (10250), etcd,
-  RBAC, admission policy, NetworkPolicy, NodePorts (which bypass the host
-  input chain the same way Docker-published ports do), and CNI overlay ports
-  (flannel VXLAN UDP 8472 must not be public). Use the CIS Kubernetes
-  Benchmark (`kube-bench`) and the NSA/CISA Kubernetes Hardening Guide.
-  `harden-audit` still shows the node's listeners and firewall.
-- **Bare-metal boot chain and physical access:** firmware passwords, Secure
-  Boot, measured boot, BMC/IPMI exposure, evil-maid. `harden-host` covers only
-  kernel lockdown and disk encryption.
-- **Windows, macOS and BSD hosts,** network appliances, and hypervisor
-  hardening (libvirt/Proxmox/ESXi) beyond what the audit script reports.
-- **Application logic** beyond what `web-hardening` and `harden-build` cover.
-  A penetration test or code review is a different engagement.
+**Check coverage by attacker too.** A host can be closed to scanners and wide
+open to someone holding the app's UID, an admin's laptop, or the cloud
+account. `references/threat-model.md` has the adversary table (which
+reference answers which attacker) and the **out-of-scope list** (Kubernetes,
+bare-metal boot chain, non-Linux hosts, application logic). State in every
+report which adversaries were considered, and list anything out of scope
+that is present under **Not assessed**.
 
 ## Change Safety Protocol (live systems)
 
@@ -264,7 +233,7 @@ a local user.
 **Rate the path, not only the node.** Three Mediums that chain (app runs as
 root in a container, the container can reach the metadata endpoint, the
 instance role can read every bucket) are one High or Critical finding. Trace
-the chains in `harden-audit` Step 4 and raise the severity of the cheapest
+the chains in `references/audit.md` Step 4 and raise the severity of the cheapest
 link to cut.
 
 ## Findings Format
@@ -296,39 +265,58 @@ hardening/<host>/
 Audit output contains users, key fingerprints, network layout and versions.
 Treat it as sensitive. Do not paste it into public issues or chats.
 
-## The Suite (Router)
+## Reference Map (read only what the task needs)
+
+This file is the core: it always applies. Each topic below is one reference
+file with its own discovery, decisions, rollout and verification checklist.
+Open the one(s) the task touches; do not load them all. Config templates are
+under `assets/<topic>/`, and each topic file says where they install.
+
+| Situation | Read |
+| --- | --- |
+| First look at a live system; inventory; external exposure; attack paths; drift; compromise triage | `references/audit.md` (read-only; bundled `scripts/audit.sh`) |
+| OS baseline: packages, services, updates, users and sudo, sysctl, kernel cmdline, modules, mounts, systemd sandboxing, AppArmor/SELinux, logging, alerts and canaries, cloud metadata | `references/host.md` (`assets/host/`) |
+| SSH server and client: auth, keys and revocation, certificates, crypto, brute force, safe rollout, Dropbear | `references/ssh.md` (`assets/ssh/`) |
+| WireGuard, Tailscale or Headscale as the admin plane | `references/vpn-admin-plane.md` |
+| nftables/iptables/ufw/firewalld design, IPv6, Docker interplay, egress tiers, rate limits | `references/firewall.md` (`assets/firewall/`) |
+| Docker/Podman daemon, rootless and userns, runtime flags, compose, networks, secrets, Dockerfiles and images, untrusted workloads | `references/docker.md` (`assets/docker/`) |
+| Any database, cache, broker or admin UI: universal rules and official-image traps | `references/services.md`, then the one for the service: `references/redis.md`, `postgresql.md`, `mongodb.md`, `mysql.md`, `other-services.md` |
+| nginx/Caddy, TLS, proxy limits, request smuggling, CDN origins | `references/web-proxy.md` |
+| Cloud account, DNS/registrar/CAA, source-repo rulesets, joiner/leaver access removal | `references/control-plane.md` |
+| Which attackers are covered, and what is out of scope | `references/threat-model.md` |
+
+Sibling skills, used when present (this skill works without them):
 
 | Situation | Skill |
 | --- | --- |
-| First look at a live system; inventory; external exposure; compromise triage | `harden-audit` (read-only; bundled `scripts/audit.sh`) |
-| OS baseline: packages, services, updates, users and sudo, sysctl, kernel cmdline, modules, mounts, systemd sandboxing, AppArmor/SELinux, logging and integrity, cloud metadata | `harden-host` |
-| SSH server and client: auth, crypto, brute force, forwarding, certificates, safe rollout | `harden-ssh` |
-| nftables/iptables/ufw/firewalld design, IPv6, Docker interplay, egress, rate limits | `harden-firewall` |
-| Docker/Podman daemon, rootless and userns, container runtime flags, compose, networks, secrets, Dockerfiles | `harden-docker` |
-| Redis/Valkey, MongoDB, PostgreSQL, MySQL/MariaDB, Elasticsearch/OpenSearch, other data stores and brokers, admin UIs, nginx/Caddy and TLS | `harden-services` |
 | Packages, repos, install scripts, binary verification, language deps, base images, signing/SBOM, CI/CD (GitHub Actions), secrets, dependency-compromise response | `harden-supply-chain` |
-| Application HTTP surface and app-layer controls: headers, CSP, CSRF, cookies and sessions, authorization sweeps, SSRF-safe clients, WebSocket origin, uploads | `web-hardening` |
-| Production compiler/linker flags (PIE, Full RELRO, FORTIFY, CET/PAC+BTI, CFI), ELF verification (`check-elf.sh`), sanitizers, fuzzing, branch/MC-DC/mutation coverage, formal verification (Lean 4, Kani, CBMC, Frama-C, TLA+), high-EV tool selection | `harden-build` |
-| Cloud account, DNS/registrar/CAA, source-repo rulesets, joiner/leaver access removal | `references/control-plane.md` (this skill) |
+| Production compiler/linker flags, ELF verification (`check-elf.sh`), sanitizers, fuzzing, coverage gates, formal verification | `harden-build` |
+| Application HTTP surface and app-layer controls: headers, CSP, CSRF, sessions, authorization sweeps, SSRF-safe clients, uploads | `web-hardening` |
+
+**Adding a topic** (Kubernetes, mail, a new data store): write
+`references/<topic>.md` with the same shape (discover, decide, apply safely,
+verify), put any config templates in `assets/<topic>/`, and add one row
+above. Nothing else changes: the principles, safety protocols, severity
+rubric and findings format in this file already apply to it.
 
 A typical new-VPS and production-release engagement runs in this order:
 
-1. `harden-audit`, including the attack-path step
-2. `harden-ssh`, using the dead-man switch
-3. `harden-firewall`, using the dead-man switch, verified from outside
-4. `harden-host`
+1. `references/audit.md`, including the attack-path step
+2. `references/ssh.md`, using the dead-man switch
+3. `references/firewall.md`, using the dead-man switch, verified from outside
+4. `references/host.md`
 5. `harden-build` for custom binaries/images before deploy (compiler hardening, fuzz/coverage/proof gates)
-6. `harden-docker` and `harden-services` for the workload
+6. `references/docker.md` and `references/services.md` for the workload
 7. `harden-supply-chain` for how software gets onto the box
 8. `references/control-plane.md` for the accounts that sit above the box
-9. `harden-audit` again, to record the after-state, then its drift check on
+9. `references/audit.md` again, to record the after-state, then its drift check on
    a schedule so the result stays true
 
 ## Cross-Cutting Gotchas (these cause most real incidents)
 
 - **Docker published ports bypass ufw and firewalld input rules.** Published
   traffic is DNAT'ed in PREROUTING and goes through FORWARD, never INPUT. Fix
-  it in the Docker layer (see `harden-firewall`).
+  it in the Docker layer (see `references/firewall.md`).
 - **IPv6 is forgotten.** Services listen on `[::]`, there are no ip6 rules, ufw
   has `IPV6=no`, and docker-proxy listens on `[::]` too.
 - **Socket activation.** Ubuntu ≥22.10 runs `ssh.socket`. Any `*.socket` unit
@@ -346,7 +334,7 @@ A typical new-VPS and production-release engagement runs in this order:
   `/etc/nftables.conf` begins with `flush ruleset`, *and* the unit's
   `ExecStop` runs `nft flush ruleset`. Restarting `nftables.service` on a
   Docker host wipes Docker's rules. Manage your own table and override
-  `ExecStop` (see `harden-firewall`).
+  `ExecStop` (see `references/firewall.md`).
 - **The cloud metadata endpoint (169.254.169.254) is reachable from
   containers** and from any local user. SSRF can reach cloud credentials and
   user-data, which often holds secrets.
@@ -368,7 +356,7 @@ A typical new-VPS and production-release engagement runs in this order:
   directly into `harden-build` fuzz targets and `Lean 4`/`Kani`/`CBMC`/`TLA+`
   models.
 - **Application HTTP surface:** Reverse-proxy TLS/HSTS hardening
-  (`harden-services`) does not replace application-layer defenses. Use
+  (`references/services.md`) does not replace application-layer defenses. Use
   `web-hardening` for the application middleware: centralized security
   headers, default-on CSRF with explicit exemption tables, hash-allowlisted
   CSP, BREACH-scoped compression, pre-parse body/KDF rate limits, and the

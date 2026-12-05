@@ -61,7 +61,7 @@ on the VPN too.
   WireGuard has no expiry, no user identity and no MFA. A stolen device key
   works until someone removes it. So: full-disk encryption and screen lock on
   admin devices, and removing the peer is step one of the lost-device
-  procedure (`harden` `references/control-plane.md` §4).
+  procedure (`references/control-plane.md` §4).
 - **Inspect without printing secrets.** `wg show` hides private keys.
   `wg showconf`, `wg show <if> dump` and `cat wg0.conf` print them. Use:
   ```sh
@@ -71,7 +71,7 @@ on the VPN too.
   A peer whose `allowed-ips` is wider than a host route, a peer nobody can
   name, and a handshake from an unexpected endpoint are findings.
 - **Lockout.** Moving SSH behind the VPN is a lockout-prone change: do it with
-  the dead-man switch (`harden-ssh` §7, `harden-firewall` §6), confirm the
+  the dead-man switch (`references/ssh.md` §7, `references/firewall.md` §6), confirm the
   provider console works, and keep one break-glass peer whose key is stored
   offline. `wg-quick` units must start before the firewall rule that depends
   on `wg0` matters. `iifname` matches by name, so the rule loads even when the
@@ -96,10 +96,10 @@ on the VPN too.
   default, which is acceptable because a policy change removes them.
 - **Auth keys for enrolling servers:** single-use, pre-tagged, short expiry.
   Never a reusable key in cloud-init user-data, which stays readable from the
-  metadata service (`harden-host` §7).
+  metadata service (`references/host.md` §7).
 - **The identity provider is now the admin credential.** The tailnet trusts
   whoever the IdP says is `alice`. MFA on the IdP account, and few tailnet
-  admins. This is control plane (`harden` `references/control-plane.md`).
+  admins. This is control plane (`references/control-plane.md`).
 - **Tailnet Lock** makes new nodes require a signature from a node you
   designate, so a compromised coordination server or admin account cannot
   silently add a device. Enable it for high-value tailnets, and store the

@@ -24,7 +24,7 @@ flowchart LR
 
 ---
 
-## Skill Catalog (56 Skills)
+## Skill Catalog (50 Skills)
 
 ### 1. Pre-Code Engineering Synthesis (`specs` Suite — 11 Skills)
 
@@ -88,20 +88,15 @@ flowchart LR
 | [perf-engineering](perf-engineering/SKILL.md) | Speed-of-light & Amdahl/Roofline/USL bounds, CPU/off-CPU/PMU profiling, anti-gaming `ABBA` benchmarks, and open-loop load testing; references for assembly reading, `llvm-mca` simulation and SIMD, and Rust tuning with PGO. |
 | [refactoring](refactoring/SKILL.md) | Brownfield Behavioral Contract Ledger (Hyrum's Law), boundary characterization + sabotage gate, module deepening, Mikado Method, and Strangler Fig. |
 
-### 6. Security & Infrastructure Hardening (`harden` Suite + Web — 10 Skills)
+### 6. Security & Infrastructure Hardening (`harden` Suite + Web — 4 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
-| [harden](harden/SKILL.md) | Core security hardening router, adversary and risk model, agent operator-safety rules, lockout-safe timed-rollback change protocol, and a control-plane reference (cloud account, DNS/CAA, repo rulesets, leavers). |
-| [harden-audit](harden-audit/SKILL.md) | Read-only Linux/container/ELF attack-surface collector (`scripts/audit.sh`), IPv4/IPv6 outside-in port scan workflow, attack-path tracing, drift checks, and compromise triage. |
-| [harden-host](harden-host/SKILL.md) | Linux OS baseline: package/service minimization, unattended updates, sudo, sysctl/cmdline, mounts, systemd sandboxing, and auditd. |
-| [harden-ssh](harden-ssh/SKILL.md) | OpenSSH & Dropbear hardening: key-only/FIDO2/certificate auth, `PerSourcePenalties`, subtractive post-quantum crypto, KRL revocation, WireGuard/Tailscale admin-plane hardening, and dead-man rollout. |
-| [harden-firewall](harden-firewall/SKILL.md) | `inet` nftables at IPv4/IPv6 parity, Docker published-port bypass defense (`docker_guard.nft` & `DOCKER-USER`), ICMPv6, kernel rate meters, and egress tiers. |
-| [harden-docker](harden-docker/SKILL.md) | Daemon loopback publish defaults, rootless/userns trade-offs, `read_only` + `cap_drop: ALL`, internal Compose networks, and scratch images. |
-| [harden-services](harden-services/SKILL.md) | Hardening Redis/Valkey, PostgreSQL, MySQL/MariaDB, MongoDB, Elasticsearch, message brokers, admin UIs, and nginx/Caddy TLS proxies. |
+| [harden](harden/SKILL.md) | Linux server hardening in one skill: core principles, adversary model, agent operator-safety rules, and the lockout-safe timed-rollback change protocol, with one reference per topic loaded on demand — read-only audit (`scripts/audit.sh`, attack paths, drift), host baseline, SSH and VPN admin plane, nftables firewall and egress tiers, Docker, data stores and proxies, control plane — plus drop-in config templates under `assets/`. |
 | [harden-supply-chain](harden-supply-chain/SKILL.md) | Per-repo `Signed-By` APT/RPM pinning, verified binary downloads, hash-locked/cooled language deps, cosign/SLSA, and GitHub Actions hardening. |
 | [harden-build](harden-build/SKILL.md) | Production ELF mitigations (`PIE`, Full `RELRO`, `FORTIFY=3`, `CET`/`PAC+BTI`, LTO `CFI`), `scripts/check-elf.sh`, fuzzing, MC/DC, mutation, and formal proofs. |
 | [web-hardening](web-hardening/SKILL.md) | Centralized HTTP security headers, session-bound CSRF with explicit exemption tables, hash-allowlisted CSP + Trusted Types, XSSI, BREACH scoping, object-level authorization sweeps, SSRF-safe clients, and session lifecycle. |
+
 
 ### 7. Technical Writing & Domain Reference Tools (5 Skills)
 
@@ -148,7 +143,7 @@ Several skills include CLI tools for deterministic verification. They use only t
 | [tech-docs-comments/scripts/comment_lint.py](tech-docs-comments/scripts/comment_lint.py) | Lints staged JSON or Markdown Google Docs comments and Triage replies against `C1`–`C14` payload, folding, prefix, anchor, emoji, and mention rules. |
 | [tech-docs-review-round/scripts/review_round_collect.py](tech-docs-review-round/scripts/review_round_collect.py) | Read-only Google Drive/Docs/Calendar collector computing cumulative `ack` diffs, reply sentiment, business-day/OOO staleness warnings, and bundled lint runs. |
 | [ui-colors/scripts/oklch_palette.py](ui-colors/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
-| [harden-audit/scripts/audit.sh](harden-audit/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
+| [harden/scripts/audit.sh](harden/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
 | [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, and leaked sanitizer runtimes. |
 | [formal-verification/scripts/proof_gate.py](formal-verification/scripts/proof_gate.py) | Audits formal specs, proofs, solver scripts, and prover run commands (`.lean`, `.dfy`, `.rs`, `.tla`/`.cfg`, `.qnt`, `.als`, `.c`/`.h`, `.py`, `.sh`, Makefiles, CI YAML) for `FV000`–`FV014`: `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`OMITTED` loopholes, bodyless Dafny axioms, disabled CBMC/Kani unwinding checks, vacuous checks, and `--freeze` / `--check-frozen` spec tampering (fails closed; lists every waiver). |
 | [discovering-inventions/scripts/mine_signals.py](discovering-inventions/scripts/mine_signals.py) | Scans repositories, design docs, and git history for constraint collisions, workarounds, and architectural deltas to produce Mode A reading lead sheets. |

@@ -1,13 +1,7 @@
----
-name: harden-ssh
-description: >-
-  SSH hardening: sshd_config, keys, FIDO2, certificates, bastions, fail2ban,
-  brute force, lockout-safe rollout. Use when configuring or reviewing SSH
-  access.
-last_updated: 2026-12-05
----
-
 # SSH Hardening
+
+Part of the `harden` skill. Read `SKILL.md` first: Operator Safety, the Change
+Safety Protocol and the findings format there apply to everything below.
 
 SSH is the front door of almost every VPS, and the change most likely to lock
 the operator out. Make decisions in this order:
@@ -23,8 +17,8 @@ Then roll out with the safety procedure below.
 (Ubuntu, glibc+PAM) and 10.3 (Alpine, musl, no PAM). On Alpine, a 300-char
 password against a `*` account was refused with `Permission denied (publickey)`):
 
-- `references/00-hardening.conf` → `/etc/ssh/sshd_config.d/00-hardening.conf`
-- `references/90-match-examples.conf` → per-user exceptions (tunnel-only, SFTP chroot)
+- `assets/ssh/00-hardening.conf` → `/etc/ssh/sshd_config.d/00-hardening.conf`
+- `assets/ssh/90-match-examples.conf` → per-user exceptions (tunnel-only, SFTP chroot)
 - `references/vpn-admin-plane.md` → WireGuard and Tailscale/Headscale as the
   admin plane: peer scoping, key handling, revocation (not runtime-tested)
 
@@ -109,7 +103,7 @@ little gain over WireGuard. Do not recommend them.
   that carries a `from=` restriction.
 - **authorized_keys hygiene:**
   - One key per device, with a comment naming device and owner. Review keys
-    quarterly. `harden-audit` lists fingerprints.
+    quarterly. `references/audit.md` lists fingerprints.
   - Automation keys get options:
     `restrict,from="198.51.100.7",command="/usr/local/bin/deploy" ssh-ed25519 AAAA... ci-deploy`.
     `restrict` disables pty, forwarding, X11, agent and rc in one word.
@@ -162,10 +156,10 @@ little gain over WireGuard. Do not recommend them.
     ever on a compromised host, and any private key found stored on a server
     without a passphrase.
   - The full leaver checklist (VPN peer, cloud console, Git, shared secrets)
-    is in `harden` `references/control-plane.md` §4.
+    is in `references/control-plane.md` §4.
 - **Private keys do not live on servers.** A server that holds an
   unencrypted key for another host (git deploy, rsync backup, "jump" scripts)
-  turns one compromise into two. Inventory them (`harden-audit` Step 3).
+  turns one compromise into two. Inventory them (`references/audit.md` Step 3).
   Replace with ProxyJump from the admin device, a forced-command key scoped
   to the one operation, a short-lived certificate, or a pull from the other
   side.
@@ -240,7 +234,7 @@ Per-attempt cost order, cheapest first:
 
 1. **WireGuard-only SSH.** Zero attempts.
 2. **nftables per-source rate limit** on new connections to the SSH port. A
-   kernel-side dynamic set; no daemon. See `harden-firewall`'s `host_fw.nft`.
+   kernel-side dynamic set; no daemon. See `references/firewall.md`'s `host_fw.nft`.
 3. **`PerSourcePenalties`** in sshd (≥ 9.8, default on). Tighten for public
    SSH with `authfail:30 noauth:5 max:3600`. Exempt your monitoring and
    bastion addresses with `PerSourcePenaltyExemptList`.
@@ -375,4 +369,4 @@ release (`dropbear -V`), not editing config.
   host.
 - With VPN-only SSH: each admin device has its own peer, and the checks in
   `references/vpn-admin-plane.md` pass.
-- `harden-audit` SSH section: no flags.
+- `references/audit.md` SSH section: no flags.

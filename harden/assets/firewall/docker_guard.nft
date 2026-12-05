@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# /etc/nftables.d/20-docker_guard.nft — restrict Docker-PUBLISHED ports (harden-firewall)
+# /etc/nftables.d/20-docker_guard.nft — restrict Docker-PUBLISHED ports (harden references/firewall.md)
 #
 # Works with BOTH Docker firewall backends because it lives in its own table:
 #   - iptables backend (default; Docker's rules run in iptables-nft tables at the same hook)

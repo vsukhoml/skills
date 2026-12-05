@@ -1,6 +1,6 @@
 #!/bin/sh
 # /usr/local/sbin/docker-user-fw.sh — restrict Docker-published ports via DOCKER-USER
-# (iptables firewall backend; harden-firewall). Prefer docker_guard.nft, which works with both
+# (iptables firewall backend; harden references/firewall.md). Prefer docker_guard.nft, which works with both
 # backends. Use this when the host's tooling is iptables-centric.
 #
 # Docker DNATs published ports in PREROUTING, so the packets traverse FORWARD (never INPUT,

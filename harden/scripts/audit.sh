@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# harden-audit/scripts/audit.sh — READ-ONLY security inventory of a Linux host.
+# harden/scripts/audit.sh — READ-ONLY security inventory of a Linux host.
 #
-# Collects evidence for the harden-* skills: listeners, firewall kernel state
+# Collects evidence for the harden skill: listeners, firewall kernel state
 # (nft/iptables/ufw/firewalld), sysctl baseline diff, services/sockets/timers,
 # effective sshd config, users/sudo/keys, persistence points, SUID and
 # world-writable files, packages/repos, Docker daemon + containers, logging,
@@ -128,7 +128,7 @@ fs_find() {
   done | sort -u
 }
 
-printf 'harden-audit report — %s — host %s — root=%s deep=%s\n' \
+printf 'harden audit report — %s — host %s — root=%s deep=%s\n' \
   "$(date -u +%FT%TZ)" "$(hostname)" "$IS_ROOT" "$DEEP"
 [ "$IS_ROOT" -eq 1 ] || printf 'WARNING: not running as root; several sections will be incomplete.\n'
 
@@ -305,7 +305,7 @@ if [ "$IS_ROOT" -eq 1 ] && have iptables; then
 fi
 
 ###############################################################################
-sec "SYSCTL vs harden-host baseline"
+sec "SYSCTL vs harden baseline (references/host.md)"
 # key op want severity  (op: eq = exact, ge = at least)
 while read -r key op want sev; do
   [ -n "$key" ] || continue
@@ -350,7 +350,7 @@ net.ipv4.icmp_echo_ignore_broadcasts eq 1 LOW
 net.ipv4.tcp_rfc1337 eq 1 LOW
 EOF
 [ -n "${WEAK_LOW:-}" ] && flag LOW "sysctl values weaker than baseline: $WEAK_LOW"
-sub "Informational (decide per workload; see harden-host)"
+sub "Informational (decide per workload; see references/host.md)"
 for k in kernel.kexec_load_disabled kernel.io_uring_disabled user.max_user_namespaces \
   kernel.apparmor_restrict_unprivileged_userns kernel.modules_disabled kernel.sysrq \
   dev.tty.legacy_tiocsti net.ipv4.ip_forward net.ipv6.conf.all.forwarding \

@@ -46,17 +46,17 @@ Lessons from recent incidents (details in `references/github-actions.md`):
   personal PPAs and `curl | sh`.
 - **Per-repo trust.** deb822 `.sources` with `Signed-By:` and an origin pin,
   so the Docker repo can't replace `openssh-server`. Never `trusted=yes`,
-  never a global `trusted.gpg`. `harden-audit` flags all of these.
+  never a global `trusted.gpg`. `harden` `references/audit.md` flags all of these.
 - **Verified binaries.** Download, verify (`gh attestation verify`, `cosign
   verify-blob` with **identity pinning**, minisign/GPG with an out-of-band
   fingerprint), read install scripts, install root-owned, and record the
   version and hash in the infra repo.
 - **Auto-update policy:** automatic *security* updates from the distro (yes,
-  `harden-host` §2). Automatic updates from third-party channels
+  `harden` `references/host.md` §2). Automatic updates from third-party channels
   (snap/flatpak, vendor repos, `:latest` image auto-pullers) are a decision
   with a reviewer, not a default.
 - **Inventory.** Packages (`dpkg -l`, `rpm -qa`), unmanaged binaries
-  (`harden-audit`), and images (`docker image ls --digests`). Optionally run
+  (`harden` `references/audit.md`), and images (`docker image ls --digests`). Optionally run
   `syft dir:/ -o cyclonedx-json` for a host SBOM, scanned with
   `grype sbom:...` or `osv-scanner`.
 
@@ -192,11 +192,11 @@ is reported compromised":
 For server-side packages, add a step: check whether the bad version was ever
 installed. Search `/var/log/apt/history.log`, `dnf history`, and lockfile git
 history. If it ran as root (maintainer scripts), treat the host as compromised
-(`harden-audit` Step 5).
+(`harden` `references/audit.md` Step 5).
 
 ## Verification checklist
 
-- `harden-audit` PACKAGES section: no `trusted=yes`, no legacy keyring, every
+- `harden` `references/audit.md` PACKAGES section: no `trusted=yes`, no legacy keyring, every
   third-party source has `Signed-By` and a pin. Every unmanaged binary has a
   record of source, version and hash.
 - Every Dockerfile `FROM` and every compose `image:` uses `@sha256:`, and
@@ -209,6 +209,6 @@ history. If it ran as root (maintainer scripts), treat the host as compromised
   organization requires 2FA, and workflow files have code owners
   (`gh api repos/ORG/REPO/rulesets`).
 - Every unmanaged binary and scratch image has an owner for its advisories:
-  a release-feed subscription or a scheduled SBOM scan (`harden-host` §9).
+  a release-feed subscription or a scheduled SBOM scan (`harden` `references/host.md` §9).
 - Lockfiles are committed, CI uses frozen installs, install scripts are off,
   and cooldowns are configured.

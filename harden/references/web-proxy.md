@@ -124,13 +124,13 @@ server {
 - **DNS-01 tokens and CAA.** A DNS API token mounted into the proxy for ACME
   is write access to the zone for anyone who compromises the proxy. Prefer
   HTTP-01/TLS-ALPN-01, or delegate `_acme-challenge` to a separate zone, and
-  set CAA records (`harden` `references/control-plane.md` §2).
+  set CAA records (`references/control-plane.md` §2).
 - **Logs hold secrets.** Access logs record full URLs. Tokens in query
   strings (password-reset links, signed URLs, API keys) end up readable by
   anyone with log access and in every log shipper. Keep secrets out of URLs
   in the app, or log `$uri` instead of `$request_uri` for the affected
   locations.
-- Run under the systemd sandbox (`harden-host` §6). nginx needs
+- Run under the systemd sandbox (`references/host.md` §6). nginx needs
   `CAP_NET_BIND_SERVICE` and write access to its cache, log and pid paths.
 
 ## Caddy

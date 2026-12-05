@@ -49,7 +49,7 @@ Three rules govern everything below:
 | `-fstack-clash-protection` | Large stack frames or `alloca` jumping over the kernel stack guard page into the heap ( paired with `-Werror=vla`) | <0.5%. Probes each stack page on allocation. |
 | `-fPIE -pie` (exec) / `-fPIC -shared` (lib) | Fixed-address ROP/JOP gadgets; enables full ASLR for code and data | <1% on x86-64 / AArch64. |
 | `-Wl,-z,relro,-z,now` | GOT overwrite attacks (resolves all PLT symbols at startup and mmaps `.got` read-only) | Small startup cost on binaries linking >100 shared libraries; 0 steady-state cost. |
-| `-Wl,-z,noexecstack` | Shellcode execution on the stack (needed because one `.S` file missing `.note.GNU-stack` flips the whole binary to `RWE`) | 0. Pair with systemd `MemoryDenyWriteExecute=yes` (`harden-host` §6). |
+| `-Wl,-z,noexecstack` | Shellcode execution on the stack (needed because one `.S` file missing `.note.GNU-stack` flips the whole binary to `RWE`) | 0. Pair with systemd `MemoryDenyWriteExecute=yes` (`harden` `references/host.md` §6). |
 | `-ftrivial-auto-var-init=zero` | Uninitialized stack variable info leaks and deterministic UAF/wild-pointer values | ~1%. (Not a substitute for `MSan` in CI.) |
 | `-D_GLIBCXX_ASSERTIONS` (libstdc++) or `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST` (libc++) | Spatial out-of-bounds in `std::vector::operator[]`, `std::span`, `std::string_view`, `std::optional` — the largest real bug class in modern C++ | ~0.5–1.5%. Aborts cleanly on OOB instead of corrupting heap. |
 | `-fno-delete-null-pointer-checks -fno-strict-overflow` | Compiler deleting null checks after an earlier deref, or optimizing away signed-overflow checks as UB | ~0.5%. Add `-fno-strict-aliasing` on legacy C/C++ that type-puns via pointers instead of `memcpy`. |
@@ -67,7 +67,7 @@ is feasible:
    - Safe on older x86-64 CPUs (`ENDBR64` decodes as a `NOP`). Enforced in
      userspace on Linux ≥ 6.6 + glibc ≥ 2.39 when **every** linked `.so` carries
      the `SHSTK` note — one unannotated `.so` loaded at startup or via `dlopen`
-     downgrades the process unless glibc CET tunables lock it (`harden-host` §4).
+     downgrades the process unless glibc CET tunables lock it (`harden` `references/host.md` §4).
 2. **AArch64 PAC + BTI (`-mbranch-protection=standard`):**
    - Cryptographically signs return addresses on entry and verifies before `ret`
      (**PAC-RET**, backward-edge) and enforces `BTI` landing pads on indirect

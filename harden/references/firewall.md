@@ -1,13 +1,7 @@
----
-name: harden-firewall
-description: >-
-  Host firewall rules: nftables, iptables, ufw, firewalld, IPv6 parity, Docker
-  port bypass, lockout-safe apply. Use when ports are open or unexpectedly
-  reachable, or when writing firewall rules.
-last_updated: 2026-12-05
----
-
 # Firewall Hardening
+
+Part of the `harden` skill. Read `SKILL.md` first: Operator Safety, the Change
+Safety Protocol and the findings format there apply to everything below.
 
 The firewall is the layer that silently disappears. Docker routes around it,
 IPv6 bypasses it, a second backend shadows it, and a service restart flushes
@@ -22,10 +16,10 @@ through `nft -c`: validate before first use):
 
 | File | Install as | Purpose |
 | --- | --- | --- |
-| `references/host_fw.nft` | `/etc/nftables.d/10-host_fw.nft` | Input/forward/output for the host, inet family |
-| `references/docker_guard.nft` | `/etc/nftables.d/20-docker_guard.nft` | Restrict Docker-published ports. Works with both Docker backends. |
-| `references/docker-user-fw.sh` + `references/docker-user-fw.service` | `/usr/local/sbin/`, `/etc/systemd/system/` | Same goal via DOCKER-USER, for iptables-centric hosts |
-| `references/nftables-service-override.conf` | `/etc/systemd/system/nftables.service.d/override.conf` | Stop/restart of `nftables.service` no longer flushes Docker's tables |
+| `assets/firewall/host_fw.nft` | `/etc/nftables.d/10-host_fw.nft` | Input/forward/output for the host, inet family |
+| `assets/firewall/docker_guard.nft` | `/etc/nftables.d/20-docker_guard.nft` | Restrict Docker-published ports. Works with both Docker backends. |
+| `assets/firewall/docker-user-fw.sh` + `assets/firewall/docker-user-fw.service` | `/usr/local/sbin/`, `/etc/systemd/system/` | Same goal via DOCKER-USER, for iptables-centric hosts |
+| `assets/firewall/nftables-service-override.conf` | `/etc/systemd/system/nftables.service.d/override.conf` | Stop/restart of `nftables.service` no longer flushes Docker's tables |
 
 ## 1. Find out what is really loaded
 
@@ -69,9 +63,8 @@ Rules of the road:
    closed). The VPN interface is an authenticated network, not a trusted
    one: allow from it the specific admin ports (22), not everything, so one
    stolen peer key is an SSH login attempt and not a route to every published
-   container port and loopback-adjacent service (`harden-ssh`
-   `references/vpn-admin-plane.md`). Next is an allow-list of admin sets. Last resort is public SSH
-   with a per-source rate limit. See `harden-ssh` §2.
+   container port and loopback-adjacent service (`references/vpn-admin-plane.md`). Next is an allow-list of admin sets. Last resort is public SSH
+   with a per-source rate limit. See `references/ssh.md` §2.
 5. **Allow-lists as named sets** (`flags interval`). Update them atomically
    with `nft add element`. No rule rewrites needed.
 6. **Rate limiting in the kernel:** dynamic sets with per-element `limit`
@@ -91,12 +84,12 @@ Rules of the road:
    | **E2** | Output default-drop for the whole host; explicit allows for DNS, NTP, package mirrors, and named upstreams | High-value hosts, data stores, anything holding signing keys |
 
    - **E1 for systemd services:** `IPAddressDeny=any` plus `IPAddressAllow=`
-     per unit (`harden-host` §6), or `meta skuid` rules in the output chain
+     per unit (`references/host.md` §6), or `meta skuid` rules in the output chain
      (example in `host_fw.nft`). Both filter by address, so a service that
      must call named third-party APIs goes through an allow-listing forward
      proxy instead (see below).
    - **E1 for containers:** data stores and workers sit on `internal: true`
-     networks with no route out (`harden-docker` §4). A container that needs
+     networks with no route out (`references/docker.md` §4). A container that needs
      the internet reaches it only through an egress proxy container that
      allow-lists destination hostnames (Squid with `dstdomain` ACLs, Envoy,
      or Smokescreen, which also refuses private and link-local targets and so
@@ -132,7 +125,7 @@ Rules of the road:
      `ec2-instance-connect`. Allow that user first (the commented rule in
      `host_fw.nft`), or the metadata block becomes an SSH lockout.
    - **Service users:** use `meta skuid` rules, or simpler and cheaper,
-     systemd `IPAddressDeny=`/`IPAddressAllow=` per unit (`harden-host` §6).
+     systemd `IPAddressDeny=`/`IPAddressAllow=` per unit (`references/host.md` §6).
      Egress allow-lists stop the post-RCE "download a miner / reverse shell"
      step.
    - **Mail:** block outbound 25 for everything except the MTA on hosts that
@@ -162,7 +155,7 @@ Rules of the road:
 - **The unit flushes on stop.** Debian/Ubuntu's `nftables.service` also has
   `ExecStop=/usr/sbin/nft flush ruleset`, so `systemctl restart nftables`
   wipes Docker's tables no matter what the config says. Install
-  `references/nftables-service-override.conf` as a drop-in. It deletes only
+  `assets/firewall/nftables-service-override.conf` as a drop-in. It deletes only
   this suite's tables. On RHEL, check `systemctl cat nftables` for `flush` in
   `ExecReload`/`ExecStop` and override those the same way.
 - **RHEL family:** firewalld is the default. Either manage it with
@@ -183,10 +176,10 @@ on `[::]`.
 Fixes, best first:
 
 1. **Don't publish.** Put DBs and caches on an `internal: true` compose network
-   with no `ports:` (`harden-docker` §4). Only the reverse proxy publishes 80/443.
+   with no `ports:` (`references/docker.md` §4). Only the reverse proxy publishes 80/443.
 2. **Publish to loopback** when the host or an SSH tunnel needs access:
    `"127.0.0.1:5432:5432"`. Make it the default for every port without an
-   explicit host IP with daemon `"ip": "127.0.0.1"` (`harden-docker`).
+   explicit host IP with daemon `"ip": "127.0.0.1"` (`references/docker.md`).
    - Note that `"ip": "127.0.0.1"` sets only the default **IPv4** bind address:
      publish `"[::1]:5432:5432"` explicitly when IPv6 loopback is needed, and
      keep `docker_guard.nft` loaded for IPv6 forward-chain parity.

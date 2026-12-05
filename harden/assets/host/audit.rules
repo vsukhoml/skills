@@ -1,4 +1,4 @@
-## /etc/audit/rules.d/50-harden.rules — focused, low-overhead auditd rules (harden-host)
+## /etc/audit/rules.d/50-harden.rules — focused, low-overhead auditd rules (harden references/host.md)
 ##
 ## Philosophy: watch the handful of things attackers MUST touch to persist or escalate,
 ## instead of logging every execve (which costs real CPU/disk on a small VPS and buries
@@ -29,7 +29,7 @@
 -w /etc/ssh/sshd_config -p wa -k sshd
 -w /etc/ssh/sshd_config.d/ -p wa -k sshd
 -w /root/.ssh/ -p wa -k ssh-keys
-## (watch admin users' ~/.ssh too, one line per user, or use root-managed AuthorizedKeysFile — see harden-ssh)
+## (watch admin users' ~/.ssh too, one line per user, or use root-managed AuthorizedKeysFile — see harden references/ssh.md)
 -w /etc/ssh/authorized_keys/ -p wa -k ssh-keys
 
 ## --- Persistence points
@@ -82,7 +82,7 @@
 -w /usr/bin/docker -p x -k docker-cli
 -w /etc/docker/ -p wa -k docker
 ## CIS Docker benchmark rule; records opens/attribute changes of the socket. For per-API-call
-## auditing, log at a filtering socket proxy instead (see harden-docker).
+## auditing, log at a filtering socket proxy instead (see harden references/docker.md).
 -w /var/run/docker.sock -k docker-sock
 
 ## --- Kernel modules & time (rootkits, log tampering)

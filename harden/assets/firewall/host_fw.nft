@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# /etc/nftables.d/10-host_fw.nft — host firewall, IPv4 + IPv6 in one inet table (harden-firewall)
+# /etc/nftables.d/10-host_fw.nft — host firewall, IPv4 + IPv6 in one inet table (harden references/firewall.md)
 #
 # OWNS ONLY `table inet host_fw`. It never runs `flush ruleset`, which would also wipe the
 # tables Docker, libvirt, Tailscale, fail2ban or k3s maintain (they break until restarted).

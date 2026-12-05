@@ -218,7 +218,7 @@ cloud metadata service, loopback admin ports, and the private network.
 - **Don't echo what you fetched.** Return a status, not the upstream body or error text, where
   the feature allows it; a blind SSRF is far less useful than a reading one.
 - **Backstop in the network**, because the app check will someday have a bug: egress tier E1
-  and the metadata block (`harden-firewall` §2.8), or route these fetches through an
+  and the metadata block (`harden` `references/firewall.md` §2.8), or route these fetches through an
   allow-listing proxy such as Smokescreen.
 - **Conformance test:** a table of hostile URLs — loopback, metadata, `[::1]`, decimal and
   octal IPs, a hostname that resolves to a private address, a public URL that redirects to a
@@ -271,7 +271,7 @@ Login success/failure, authorization denials (the 404s from the sweep above, tag
 and Origin rejections, rate-limit hits, SSRF-client refusals, recovery and MFA changes, admin
 actions — with actor, object ID and request ID, never secrets, tokens or bodies. A burst of
 authorization denials for sequential IDs is the signature of enumeration; alert on it
-(`harden-host` §9).
+(`harden` `references/host.md` §9).
 
 ## Compression — a security decision first
 
