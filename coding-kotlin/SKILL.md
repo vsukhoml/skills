@@ -1,11 +1,9 @@
 ---
 name: coding-kotlin
 description: >-
-  Kotlin and Android coding rules. Use whenever creating, editing,
-  refactoring, or reviewing Kotlin or Android code (.kt, .kts,
-  build.gradle.kts, libs.versions.toml, AndroidManifest.xml, Jetpack Compose,
-  Wear OS, Kotlin Multiplatform, server-side Kotlin, or JNI bridges), even for
-  small edits or single functions.
+  Kotlin and Android coding rules. Use whenever writing, editing, or reviewing
+  Kotlin, Gradle KTS, Jetpack Compose, Wear OS, or KMP code, even for small
+  edits.
 last_updated: 2026-11-28
 ---
 

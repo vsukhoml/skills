@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Dockerfile.hardened — minimal, non-root, reproducible images (harden-docker)
+# Dockerfile.hardened — minimal, non-root, reproducible images (harden references/docker.md)
 # Pin the frontend too in CI: # syntax=docker/dockerfile:1@sha256:<digest>
 #
 # Preference order for the runtime stage:

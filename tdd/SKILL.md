@@ -1,11 +1,9 @@
 ---
 name: tdd
 description: >-
-  Test-driven development with a vertical-slice red-green loop, behavioral
-  tests at public seams, and anti-tautological assertions. Use when building a
-  feature or fixing a bug test-first, running a red-green-refactor cycle,
-  writing integration or golden-oracle tests, or implementing plan tasks slice
-  by slice.
+  Test-driven development: red-green-refactor in vertical slices with
+  behavioral tests at public seams. Use when building a feature or fixing a
+  bug test-first.
 last_updated: 2026-11-15
 ---
 

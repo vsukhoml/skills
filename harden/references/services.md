@@ -1,18 +1,7 @@
----
-name: harden-services
-description: >-
-  Hardening of network services and data stores: Redis/Valkey, MongoDB,
-  PostgreSQL, MySQL/MariaDB, Elasticsearch/OpenSearch, memcached, RabbitMQ,
-  Kafka, etcd, ClickHouse, vector databases, Ollama, MinIO,
-  Prometheus/Grafana, admin UIs, and nginx/Caddy TLS proxies, including
-  default traps of official Docker images. Use when the user configures,
-  deploys, or reviews one of these services, or asks about database or cache
-  security, exposed DB ports, a ransom note in a database, or TLS and proxy
-  headers.
-last_updated: 2026-11-15
----
-
 # Service & Data-Store Hardening
+
+Part of the `harden` skill. Read `SKILL.md` first: Operator Safety, the Change
+Safety Protocol and the findings format there apply to everything below.
 
 Exposed data stores are the most common cause of real VPS breaches, ahead of
 SSH. Bots scan 6379, 27017, 5432, 9200 and 6333 around the clock, and they
@@ -28,7 +17,7 @@ attack-specific reasons for them.
 | `references/postgresql.md` | PostgreSQL (+ PgBouncer) | Runtime-tested with `postgres:18-alpine` |
 | `references/mongodb.md` | MongoDB | — |
 | `references/mysql.md` | MySQL / MariaDB | — |
-| `references/others.md` | Elasticsearch, OpenSearch, memcached, etcd, RabbitMQ, Kafka, ClickHouse, Qdrant & vector DBs, Ollama, MinIO, Prometheus/exporters, Grafana, Docker registry, admin UIs, Postfix, DNS, NTP | — |
+| `references/other-services.md` | Elasticsearch, OpenSearch, memcached, etcd, RabbitMQ, Kafka, ClickHouse, Qdrant & vector DBs, Ollama, MinIO, Prometheus/exporters, Grafana, Docker registry, admin UIs, Postfix, DNS, NTP | — |
 | `references/web-proxy.md` | nginx, Caddy, TLS, headers, limits, CDN origins | `nginx -t` and `caddy validate` pass |
 
 ## Universal rules (apply to every service, in this order)
@@ -37,7 +26,7 @@ attack-specific reasons for them.
    VM often beats co-locating with the public web tier.
 2. **Bind minimal.** A unix socket beats `127.0.0.1` beats a private
    interface. *Never* a public interface. In Docker: no `ports:`, an internal
-   network, or `127.0.0.1:` publishing (`harden-docker` §4). Check what is
+   network, or `127.0.0.1:` publishing (`references/docker.md` §4). Check what is
    actually bound with `ss -tulpn`, not what the config claims.
 3. **Authenticate even on loopback and private networks.** SSRF, a
    compromised neighbor container, or a local user all reach "internal"
@@ -50,6 +39,13 @@ attack-specific reasons for them.
 4. **Least-privilege identities.** Use one identity per application, scoped
    to its database, keyspace or index. Separate the migration/owner role from
    the runtime role. Operators use separate admin identities, interactively.
+   Then ask what the *runtime* identity can do when the app is compromised,
+   because SQL injection and RCE inherit it: it should not read tables it
+   never queries (credentials, payment data, other tenants' rows). Split
+   sensitive tables behind a second role or service, use row-level security
+   for multi-tenant data, and keep admin identities unreachable from the
+   app's network position (admin over a unix socket or SSH tunnel only, not
+   merely a strong password on the same port the app uses).
 5. **Turn off the features that turn data access into code execution:**
    - Redis `CONFIG`, `MODULE`, `DEBUG` and (where possible) Lua
    - Postgres superuser, `COPY ... PROGRAM` and untrusted languages
@@ -66,7 +62,7 @@ attack-specific reasons for them.
    CVE-2025-49844, Oct 2025) both happened recently. Rule 2 is what saves you
    from pre-auth bugs. Subscribe to each project's security advisories.
 9. **Run as a dedicated user under a sandbox.** Use systemd sandboxing for
-   host installs (`harden-host` §6), or the container flags (`harden-docker` §5).
+   host installs (`references/host.md` §6), or the container flags (`references/docker.md` §5).
 10. **Log authentication and ship it off-host.** Failed-auth spikes against a
     DB are an early warning.
 11. **Backups are encrypted, off-host, immutable or append-only, and
@@ -84,15 +80,15 @@ attack-specific reasons for them.
 | `mongo` | Adds `--bind_ip_all`. `--auth` **only if both** `MONGO_INITDB_ROOT_USERNAME`/`_PASSWORD` are set. | Unauthenticated MongoDB on every interface | Set both via `_FILE` secrets. No published port. |
 | `postgres` | initdb writes **`trust` for the local socket and loopback**. Only the final `host all all all` line is scram-sha-256. `POSTGRES_HOST_AUTH_METHOD=trust` is a copy-paste favorite. | Any process in the container or its netns is superuser without a password. With `trust` + published port: anyone. | `POSTGRES_INITDB_ARGS="--auth-local=scram-sha-256 --auth-host=scram-sha-256"`, `POSTGRES_PASSWORD_FILE` |
 | `mysql` / `mariadb` | `*_ALLOW_EMPTY_PASSWORD` / random-root options exist | Empty root password | `*_ROOT_PASSWORD_FILE`. No published port. |
-| `qdrant`, `chroma`, `ollama`, `registry`, `memcached` | No auth | Free access, or poisoned images (registry) | See `others.md` |
+| `qdrant`, `chroma`, `ollama`, `registry`, `memcached` | No auth | Free access, or poisoned images (registry) | See `references/other-services.md` |
 
 ## Workflow
 
-1. **Inventory.** From `harden-audit`: listeners on service ports, Docker port
+1. **Inventory.** From `references/audit.md`: listeners on service ports, Docker port
    bindings, the outside scan.
 2. **Per service,** open the reference file. Compare the effective runtime
    config (not just the file) using the audit queries and commands given there.
-3. **Write findings** in the `harden` format. Exposure plus no auth is
+3. **Write findings** in the `SKILL.md` format. Exposure plus no auth is
    Critical. Exposure with auth is High. Over-privileged app identity is
    Medium to High depending on reachability.
 4. **Propose config as drop-ins or mounted files.** Include migration steps

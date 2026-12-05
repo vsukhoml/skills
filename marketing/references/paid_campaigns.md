@@ -28,7 +28,7 @@ costs are never taken from memory. Every cutoff is a **starting rule**.
    ```text
    target_cost_per_lead = contribution_margin_per_retained_customer
                           x share_of_margin_allowed_for_acquisition
-                          x lead_to_customer_rate
+                          x lead_to_retained_customer_rate
    ```
 
    Label it an estimate. With any input blank, write `[target cost needed]`

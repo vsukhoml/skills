@@ -1,29 +1,20 @@
----
-name: harden-host
-description: >-
-  Linux OS hardening baseline for Debian, Ubuntu, and RHEL-family servers,
-  VPSes, and VMs: package and service minimization, automatic security
-  updates, users and sudo, sysctl and kernel parameters, systemd sandboxing,
-  AppArmor/SELinux, and logging. Use when setting up or locking down a host,
-  when asked about sysctl, unattended-upgrades, sudo, systemd hardening, or
-  CIS/STIG baselines, or when an audit flags OS-level issues.
-last_updated: 2026-11-15
----
-
 # Host Baseline Hardening
+
+Part of the `harden` skill. Read `SKILL.md` first: Operator Safety, the Change
+Safety Protocol and the findings format there apply to everything below.
 
 **Scope:** the operating system underneath everything else. SSH, firewall,
 containers and data services each have their own skill. This one makes them
 sit on a minimal, patched, sandboxed and observable OS. Follow the Change
-Safety Protocol from `harden` for anything lockout-prone: PAM, sudoers, fstab,
+Safety Protocol from `SKILL.md` for anything lockout-prone: PAM, sudoers, fstab,
 kernel cmdline, MAC mode switches.
 
 **Reference files** (copy, then edit the lines marked `[WORKLOAD]`):
 
-- `references/sysctl-hardening.conf` → `/etc/sysctl.d/90-hardening.conf`
-- `references/modprobe-hardening.conf` → `/etc/modprobe.d/90-hardening.conf`
-- `references/systemd-sandbox.conf` → per-unit drop-in via `systemctl edit`
-- `references/audit.rules` → `/etc/audit/rules.d/50-harden.rules`
+- `assets/host/sysctl-hardening.conf` → `/etc/sysctl.d/90-hardening.conf`
+- `assets/host/modprobe-hardening.conf` → `/etc/modprobe.d/90-hardening.conf`
+- `assets/host/systemd-sandbox.conf` → per-unit drop-in via `systemctl edit`
+- `assets/host/audit.rules` → `/etc/audit/rules.d/50-harden.rules`
 
 **Baselines as cross-checks, not scripts.** CIS Benchmarks (L1/L2), DISA STIG,
 OpenSCAP (`oscap xccdf eval --profile ...`), Ubuntu Pro `usg` and Lynis
@@ -95,7 +86,7 @@ reboot policy explicitly.
 - **Livepatch** (Ubuntu Pro, kpatch, kernelcare) shrinks the reboot window. It
   does not remove reboots.
 - **Containers are separate.** Host updates never patch images. See
-  `harden-docker` for rebuild cadence.
+  `references/docker.md` for rebuild cadence.
 - **Rate the risk of auto-updates honestly.** Security-only origins from the
   distro are low-risk and high-value. Auto-updating third-party repos is a
   supply-chain decision (see `harden-supply-chain`).
@@ -104,7 +95,7 @@ reboot policy explicitly.
 
 - **One named admin account per human, with key-only SSH.** No shared accounts.
   Service accounts get `--system --shell /usr/sbin/nologin --no-create-home`.
-- **Root:** disable SSH login (`harden-ssh`). Locking the root *password*
+- **Root:** disable SSH login (`references/ssh.md`). Locking the root *password*
   (`passwd -l root`) is a trade-off. It blocks console recovery unless the
   provider's rescue mode works. Confirm the recovery path before locking it.
 - **sudo** (validate every edit with `visudo -cf FILE`; never edit without it):
@@ -117,9 +108,25 @@ reboot policy explicitly.
   %sudo ALL=(ALL:ALL) ALL
   ```
   - Remove cloud-init's `90-cloud-init-users` `NOPASSWD:ALL` for humans. With
-    NOPASSWD, a stolen SSH key equals root. With a sudo password (the user
-    must have a password; it is only usable for sudo, since SSH is key-only),
-    a stolen key gets a user shell.
+    NOPASSWD, a stolen SSH key equals root at once. A sudo password (the user
+    must have one; it is only usable for sudo, since SSH is key-only) turns
+    that into a user shell, which **buys time, not a boundary**: whoever holds
+    an admin's shell can alias `sudo` in `~/.bashrc` and capture the password
+    at the admin's next login, or guess it locally. Treat every sudo-capable
+    account as root-equivalent over time, and put the real control where it
+    cannot be replayed from the host:
+    - FIDO2 SSH keys with `verify-required` (`references/ssh.md` §3), so the key
+      itself cannot be stolen from the laptop.
+    - For high-value hosts, sudo gated by a hardware touch: `pam_u2f` in
+      `/etc/pam.d/sudo` (`auth required pam_u2f.so cue`), tested from a second
+      session first. PAM edits are lockout-prone.
+    - Lock out local guessing of the sudo password with `pam_faillock`
+      (`deny=5 unlock_time=900` in `/etc/security/faillock.conf`). Enable it
+      with `authselect enable-feature with-faillock` (RHEL) or the distro's
+      `pam-auth-update` faillock profile (Ubuntu ≥ 24.04; on Debian add the
+      profile from the CIS benchmark), then confirm a lockout with
+      `faillock --user <admin>`. `passwd_tries=3` limits one invocation, not
+      an attacker's loop.
   - Automation accounts that need NOPASSWD get **specific commands**, not `ALL`.
   - **Ubuntu ≥ 25.10 ships `sudo-rs` as `sudo`.** It implements a subset of
     sudoers and **rejects unknown settings, which invalidates the whole
@@ -128,6 +135,12 @@ reboot policy explicitly.
       instead. Add `logfile` only with classic sudo (`sudo.ws`).
     - Always run `visudo -cf` with the *installed* implementation, then test
       with `sudo -l -U <user>` from a second session before closing the first.
+- **Leavers and lost devices.** Removing an account here is one step of
+  several (cloud console, VPN peer, Git, shared secrets). Run the checklist
+  in `references/control-plane.md` §4. On this host: `usermod -L
+  -e 1 <user>`, remove their `authorized_keys` and add the key to the KRL
+  (`references/ssh.md` §3), check for cron jobs, user systemd units and running
+  processes they own, then delete the account once nothing depends on it.
 - **Root-equivalent groups.** Membership in `docker`, `lxd`/`incus-admin`,
   `libvirt` or `disk` is root. Keep these groups empty or limited to admins.
 - **Hygiene:**
@@ -135,13 +148,14 @@ reboot policy explicitly.
   - `/etc/security/limits.d/` (`* hard core 0`)
   - delete unused default users (`ubuntu`, `debian`, `admin`) once your own
     account works
-  - `pam_faillock` only matters if password auth exists anywhere
+  - `pam_faillock` matters wherever a password is accepted, and that
+    includes sudo and `su` on a key-only SSH host (see sudo above)
   - restrict `su` with `auth required pam_wheel.so use_uid group=sudo` in
     `/etc/pam.d/su`
 
 ## 4. Kernel: sysctl, cmdline, modules
 
-- **sysctl:** start from `references/sysctl-hardening.conf`. Every line states
+- **sysctl:** start from `assets/host/sysctl-hardening.conf`. Every line states
   its cost. The `[WORKLOAD]` items need a decision:
   - io_uring
   - unprivileged user namespaces (rootless containers need them)
@@ -149,7 +163,7 @@ reboot policy explicitly.
   - `accept_ra` (SLAAC VPSes need RA)
   - `kexec` (kdump)
 
-  Apply with `sysctl --system` and check with `harden-audit`'s sysctl section.
+  Apply with `sysctl --system` and check with `references/audit.md`'s sysctl section.
 - **Kernel cmdline** (`/etc/default/grub` `GRUB_CMDLINE_LINUX`, then
   `update-grub`; or `grubby --update-kernel=ALL --args=...`). Test on a
   snapshot first.
@@ -186,7 +200,7 @@ reboot policy explicitly.
     transparently on v8.3+/v8.5+ silicon; on MTE-capable ARMv8.5+ hosts, enable
     heap tag checks on exposed C/C++ daemons via systemd
     `Environment="GLIBC_TUNABLES=glibc.mem.tagging=3"`.
-- **Modules:** use `references/modprobe-hardening.conf` to block auto-loading
+- **Modules:** use `assets/host/modprobe-hardening.conf` to block auto-loading
   of rare protocol and filesystem modules. Unprivileged users can trigger
   auto-loading just by opening a socket, which is how many LPEs start.
   - For immutable app hosts: load everything needed at boot (`overlay`,
@@ -213,7 +227,7 @@ reboot policy explicitly.
   alternative.
 - **Validate fstab** with `findmnt --verify` before rebooting. A bad fstab
   means an emergency-shell boot.
-- **SUID inventory.** `harden-audit` lists the SUID files. Remove SUID from
+- **SUID inventory.** `references/audit.md` lists the SUID files. Remove SUID from
   tools no one uses, persistently and package-aware with
   `dpkg-statoverride --update --add root root 0755 /usr/bin/<tool>`.
 - **Core dumps:** `fs.suid_dumpable=0`, plus `Storage=none` in
@@ -225,7 +239,7 @@ reboot policy explicitly.
 ## 6. systemd service sandboxing: the best value per effort
 
 For any service you run directly (not in a container), a drop-in from
-`references/systemd-sandbox.conf` gives namespace, seccomp, capability and
+`assets/host/systemd-sandbox.conf` gives namespace, seccomp, capability and
 cgroup isolation at essentially zero runtime cost.
 
 1. Measure with `systemd-analyze security <unit>`. Exposure 9+ is "UNSAFE".
@@ -258,12 +272,22 @@ is lighter, and as isolated for that threat model.
   user-data. SSRF bugs target it first.
   - AWS: enforce IMDSv2 with hop limit 1. That blocks bridged containers.
   - Everywhere: block non-root and container access with nftables
-    (`harden-firewall` has the rules).
+    (`references/firewall.md` has the rules, including Azure WireServer
+    `168.63.129.16` and Alibaba `100.100.100.200`).
+  - **The firewall block limits who can read the credentials. The instance
+    role decides what they are worth.** Review the role, service account or
+    managed identity attached to the VM: no wildcard actions, no account-wide
+    storage or IAM permissions, scoped to the buckets, queues and secrets this
+    host uses. See `references/control-plane.md`.
 - **cloud-init user-data often contains secrets** (passwords, tokens, keys)
   and stays readable via the metadata service for the instance's lifetime.
   Deliver secrets another way, and rotate any that were ever in user-data.
   Check `/var/lib/cloud/instance/user-data.txt`.
-- **Provider firewall** as the outer layer (`harden-firewall`), plus
+- **The provider account sits above everything in this skill.** Console
+  access, rescue mode, snapshots and user-data edits bypass sshd, sudo and
+  the firewall. MFA, scoped API tokens, audit-log export and
+  delete-protected backups are in `references/control-plane.md`.
+- **Provider firewall** as the outer layer (`references/firewall.md`), plus
   provider-side **snapshots/backups**. See below for why backups are a
   security control.
 - **Backups are part of hardening.** Against ransomware and wipers they are the
@@ -296,13 +320,13 @@ is lighter, and as isolated for that threat model.
   disk), `RateLimitBurst=` defaults. Forward off-host with
   `systemd-journal-upload`, rsyslog over TLS, or a light shipper (vector,
   fluent-bit). Local logs are the first thing a root attacker deletes.
-- **auditd** with `references/audit.rules`: focused watches on identity,
+- **auditd** with `assets/host/audit.rules`: focused watches on identity,
   sudo, sshd, keys, cron, systemd units, `ld.so.preload`, module loads, and
   exec from temp dirs. Log *these*, not every `execve`. Full exec logging
   costs real CPU and disk on a 1 vCPU VPS and buries the signal.
 - **Integrity:**
   - `dpkg --verify` / `rpm -Va` cover packaged files for free
-    (`harden-audit --deep`).
+    (`audit.sh --deep`).
   - AIDE with a *narrow* config (`/etc`, `/usr/local`, `/boot`, `/root/.ssh`)
     on a weekly timer with `Nice=19` and `IOSchedulingClass=idle`.
   - rkhunter and chkrootkit are noisy and low-signal. Skip them.
@@ -311,6 +335,42 @@ is lighter, and as isolated for that threat model.
   external uptime and port monitoring is the proportionate choice.
 - **Someone must read alerts.** A daily digest (logwatch-style, or a query in
   your log backend) beats a SIEM nobody opens.
+- **A minimum alert set, tied to what attackers must do.** Each is one query
+  on logs you already ship. Send these to a channel a person sees, and keep
+  everything else in the digest:
+
+  | Alert | Source | Attacker step it catches |
+  | --- | --- | --- |
+  | SSH login from a new source address or with a new key fingerprint | `sshd-session` `Accepted publickey` lines (`LogLevel VERBOSE`) | Stolen key in use |
+  | Change under `identity`, `privilege`, `ssh-keys`, `pam`, `pam-modules` | auditd keys | New account, sudo rule, key or PAM backdoor |
+  | Change under `cron`, `systemd`, `preload`, `motd`, `apt-hooks`, `profile` | auditd keys | Persistence |
+  | `modules`, `bpf-load`, `exec-tmp`, `exec-fd` events outside deploys | auditd keys | Rootkit load, staged or fileless payload |
+  | `audit-config` or `log-config` change, or the log stream going silent | auditd keys; a heartbeat (`logger` from a timer) missing off-host | Covering tracks |
+  | New listening socket or new published container port | `references/audit.md` Step 6 drift timer | Backdoor listener, accidental exposure |
+  | `host_fw` egress reject counters rising for a service user | nft counters or `host_fw out:` log lines | Blocked download or callback after an RCE: the exploit already worked |
+  | Privileged container started, or `docker.sock` opened by an unexpected process | Docker events, auditd `docker-sock` | Escalation to host root |
+
+- **Canary tokens: the cheapest high-signal detector.** Plant credentials
+  that have no legitimate use and alert when anyone uses them. A hit means a
+  person or tool is reading secrets on this host, with almost no false
+  positives and no agent to run:
+  - A cloud API key with **no permissions** in `~/.aws/credentials` of the app
+    user or in an `.env.backup` file, with an alert on any use of that key
+    (CloudTrail, or a hosted canary service).
+  - A DB role or Redis ACL user that can log in and do nothing, with its
+    password in a plausible config file, and an alert on its login.
+  - A DNS name that only a decoy config file mentions.
+
+  Tell the user where each one is and record it in the audit report, so the
+  next audit does not report the decoy as a leaked secret. Never give a
+  canary real permissions.
+- **Software the package manager does not track still gets CVEs.** Binaries
+  in `/usr/local` and `/opt`, static Go and Rust binaries, and `FROM scratch`
+  images receive no unattended upgrade and no distro advisory. For each one
+  recorded in the infra repo (`harden-supply-chain` §1), subscribe to the
+  project's release or security feed, or scan a host SBOM on a weekly timer
+  (`syft dir:/usr/local -o cyclonedx-json | grype`). An inventory nobody
+  rechecks is a list of future findings.
 
 ## 10. Efficiency knobs that cost no security
 
@@ -327,7 +387,7 @@ is lighter, and as isolated for that threat model.
 
 ## Verification checklist (record before/after in the audit report)
 
-- `harden-audit` re-run: SYSCTL shows no `!!` lines except deliberate ones,
+- `references/audit.md` re-run: SYSCTL shows no `!!` lines except deliberate ones,
   the SERVICES section shows only intended units, and the flags are cleared.
 - `systemd-analyze security` for each internet-facing unit is under 4.
 - `sudo -l -U <each human>` shows exactly the intended rules.
@@ -338,3 +398,10 @@ is lighter, and as isolated for that threat model.
   security updates being selected.
 - Remote log shipping: generate a test entry with `logger harden-test`, then
   confirm it arrives off-host.
+- Alerts fire: touch a watched file (`touch /etc/cron.d/harden-test`, then
+  remove it) and confirm a person receives the alert, not only that a log
+  line exists. If canary tokens are planted, use one once and confirm the
+  alert.
+- `faillock --user <admin>` shows failures after wrong sudo passwords, and
+  the account locks at the configured count (test with a second admin logged
+  in).

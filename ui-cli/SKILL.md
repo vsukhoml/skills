@@ -1,11 +1,9 @@
 ---
 name: ui-cli
 description: >-
-  CLI UX design in any language: human TTY versus pipe, script, and agent
-  output (stdout/stderr, --json, exit codes), command and flag grammar,
-  --help, shell completions, --dry-run and undo safety, and terminal color and
-  Unicode width. Use when designing, building, or reviewing a command-line
-  tool, its flags, output, help text, or error messages.
+  Command-line UX: human vs pipe and agent output, flags, --help, exit codes,
+  --json, --dry-run, color. Use when designing or reviewing a CLI, its output,
+  or its error messages.
 last_updated: 2026-11-15
 ---
 

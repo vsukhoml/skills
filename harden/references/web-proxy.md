@@ -100,7 +100,37 @@ server {
   CDN's IP ranges in the firewall, or use authenticated origin pulls or a
   tunnel. Otherwise attackers find the origin IP (CT logs, historical DNS) and
   bypass the WAF.
-- Run under the systemd sandbox (`harden-host` §6). nginx needs
+- **Request smuggling (HTTP desync).** When the proxy and the app disagree
+  about where a request ends, an attacker prefixes someone else's request
+  with their own bytes: session theft, cache poisoning, bypass of proxy
+  access rules. Keep proxy and app servers patched, speak HTTP/1.1 or h2 to
+  the upstream with `proxy_http_version 1.1` (older nginx defaults to 1.0), never
+  disable the proxy's header validation (`ignore_invalid_headers`,
+  `underscores_in_headers` stay at defaults), and make the app server reject
+  requests with both `Content-Length` and `Transfer-Encoding`. Access
+  control enforced only by a proxy `location` rule is one parser difference
+  away from a bypass: enforce it in the app too.
+- **HTTP/2 and HTTP/3 floods.** Rapid Reset (CVE-2023-44487), CONTINUATION
+  floods (2024) and MadeYouReset (2025) all exhaust servers through stream
+  bookkeeping. Patching is the fix. Keep `http2_max_concurrent_streams` at
+  its default or lower and `keepalive_requests` finite.
+- **Cache deception and poisoning,** when a CDN or `proxy_cache` sits in
+  front. If the cache decides by file extension or path while the app routes
+  loosely, `/account/settings/x.css` returns the victim's page and the cache
+  stores it for everyone. Cache only responses the app marks cacheable
+  (`Cache-Control: public` from the origin; `no-store` on anything
+  credentialed, `web-hardening`), never by extension, and include in the
+  cache key every header the app varies on.
+- **DNS-01 tokens and CAA.** A DNS API token mounted into the proxy for ACME
+  is write access to the zone for anyone who compromises the proxy. Prefer
+  HTTP-01/TLS-ALPN-01, or delegate `_acme-challenge` to a separate zone, and
+  set CAA records (`references/control-plane.md` §2).
+- **Logs hold secrets.** Access logs record full URLs. Tokens in query
+  strings (password-reset links, signed URLs, API keys) end up readable by
+  anyone with log access and in every log shipper. Keep secrets out of URLs
+  in the app, or log `$uri` instead of `$request_uri` for the affected
+  locations.
+- Run under the systemd sandbox (`references/host.md` §6). nginx needs
   `CAP_NET_BIND_SERVICE` and write access to its cache, log and pid paths.
 
 ## Caddy

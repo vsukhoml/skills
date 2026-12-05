@@ -1,12 +1,9 @@
 ---
 name: tech-docs-comments
 description: >-
-  Writes, stages, and triages Google Docs comments and suggested edits on
-  technical documents in outbound Review mode and incoming-comment Triage mode.
-  Use when reviewing a Google Doc and leaving comments or suggestions, or when
-  reviewing, replying to, editing for, and resolving comments left by others on
-  your own or shared technical document. Don't use for pull-request or patch
-  code reviews (use code-review).
+  Writes and triages Google Docs comments and suggested edits on technical
+  documents. Use when reviewing a Google Doc or answering and resolving its
+  comments. Not for code review.
 last_updated: 2026-11-24
 ---
 

@@ -1,10 +1,9 @@
 ---
 name: specs-implement
 description: >-
-  Executes an approved SPECS plan (PLAN-NNNN) or spec (SPEC-NNNN) as a
-  dependency-ordered task graph, with implementer subagents in isolated
-  worktrees, red-green seam tests, structural guardrails, and cold-diff
-  review. Use when ready to implement an approved spec or plan.
+  Executes an approved spec or plan as a task graph with subagents in
+  worktrees, red-green tests, and review gates. Use when ready to implement an
+  approved SPEC or PLAN.
 last_updated: 2026-11-15
 ---
 

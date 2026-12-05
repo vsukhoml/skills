@@ -1,11 +1,9 @@
 ---
 name: coding-ts
 description: >-
-  TypeScript and JavaScript coding rules. Use whenever creating, editing,
-  refactoring, or reviewing TypeScript or JavaScript code (.ts, .tsx, .mts,
-  .cts, .js, .jsx, .mjs, .cjs, package.json, tsconfig.json; Node.js, Deno,
-  Bun, browser, or edge-worker targets), even for small edits or single
-  functions.
+  TypeScript and JavaScript coding rules. Use whenever writing, editing, or
+  reviewing .ts, .tsx, .js, package.json, or tsconfig for Node, Deno, Bun,
+  browsers, or edge workers, even for small edits.
 last_updated: 2026-11-28
 ---
 

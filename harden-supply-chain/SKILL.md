@@ -1,15 +1,10 @@
 ---
 name: harden-supply-chain
 description: >-
-  Software supply-chain security for servers, container images, and CI/CD:
-  APT/RPM repo trust, verified downloads instead of curl|sh, dependency
-  locking and hash verification (npm, pnpm, uv, pip, Go, Cargo), digest
-  pinning, SBOMs and signing, GitHub Actions hardening, secrets, and response
-  to compromised dependencies. Use when the user installs third-party
-  software, writes a Dockerfile or CI workflow, asks about pinning, lockfiles,
-  SBOMs, signing, Renovate/Dependabot, or npm/PyPI security, or reacts to a
-  supply-chain incident.
-last_updated: 2026-11-15
+  Supply-chain security: verified downloads, lockfiles and hash pinning, image
+  digests, SBOMs, signing, GitHub Actions, secrets. Use when installing
+  third-party software, writing CI, or pinning deps.
+last_updated: 2026-12-05
 ---
 
 # Supply-Chain Hardening
@@ -51,17 +46,17 @@ Lessons from recent incidents (details in `references/github-actions.md`):
   personal PPAs and `curl | sh`.
 - **Per-repo trust.** deb822 `.sources` with `Signed-By:` and an origin pin,
   so the Docker repo can't replace `openssh-server`. Never `trusted=yes`,
-  never a global `trusted.gpg`. `harden-audit` flags all of these.
+  never a global `trusted.gpg`. `harden` `references/audit.md` flags all of these.
 - **Verified binaries.** Download, verify (`gh attestation verify`, `cosign
   verify-blob` with **identity pinning**, minisign/GPG with an out-of-band
   fingerprint), read install scripts, install root-owned, and record the
   version and hash in the infra repo.
 - **Auto-update policy:** automatic *security* updates from the distro (yes,
-  `harden-host` §2). Automatic updates from third-party channels
+  `harden` `references/host.md` §2). Automatic updates from third-party channels
   (snap/flatpak, vendor repos, `:latest` image auto-pullers) are a decision
   with a reviewer, not a default.
 - **Inventory.** Packages (`dpkg -l`, `rpm -qa`), unmanaged binaries
-  (`harden-audit`), and images (`docker image ls --digests`). Optionally run
+  (`harden` `references/audit.md`), and images (`docker image ls --digests`). Optionally run
   `syft dir:/ -o cyclonedx-json` for a host SBOM, scanned with
   `grype sbom:...` or `osv-scanner`.
 
@@ -81,6 +76,13 @@ Follow the matrix in `references/packages-and-binaries.md`. In short:
   Exempt your own scope.
 - **Dependency confusion:** scoped private packages with per-scope registries,
   and a single proxying index for Python.
+- **Names suggested by an AI assistant are unverified input.** Models invent
+  plausible package names, and attackers register the ones models commonly
+  invent ("slopsquatting"). Before adding any dependency, action or image
+  that came from a model's suggestion (including this one), confirm in the
+  registry that the exact name exists, is the project you mean (repository
+  link, publisher, download history), and is older than the cooldown. A
+  name that resolves is not proof it is the right package.
 - **Scan what is reachable or exploited,** not raw counts: osv-scanner,
   govulncheck, cargo-audit, pip-audit.
 
@@ -151,6 +153,15 @@ Use the template and rules in `references/github-actions.md`. The non-negotiable
 - **Never give CI root or the docker group on production.** The deploy script
   runs the few privileged steps via a narrowly scoped `sudo` rule.
 
+**Who can change what CI builds.** Everything above assumes the commit being
+built is legitimate. A stolen maintainer token that can push to the default
+branch or create a `v*` tag gets a release that is built, signed and
+attested by the genuine workflow, and `cosign verify` at deploy passes.
+Require 2FA in the organization, branch and tag rulesets (review required,
+no force-push, no admin bypass), and CODEOWNERS on `.github/`, Dockerfiles,
+lockfiles and deploy scripts. Checks and commands are in `harden`
+`references/control-plane.md` §3.
+
 ## 5. Secrets
 
 - Not in git, images, compose `environment:`, CI logs or command lines.
@@ -181,11 +192,11 @@ is reported compromised":
 For server-side packages, add a step: check whether the bad version was ever
 installed. Search `/var/log/apt/history.log`, `dnf history`, and lockfile git
 history. If it ran as root (maintainer scripts), treat the host as compromised
-(`harden-audit` §4).
+(`harden` `references/audit.md` Step 5).
 
 ## Verification checklist
 
-- `harden-audit` PACKAGES section: no `trusted=yes`, no legacy keyring, every
+- `harden` `references/audit.md` PACKAGES section: no `trusted=yes`, no legacy keyring, every
   third-party source has `Signed-By` and a pin. Every unmanaged binary has a
   record of source, version and hash.
 - Every Dockerfile `FROM` and every compose `image:` uses `@sha256:`, and
@@ -194,5 +205,10 @@ history. If it ran as root (maintainer scripts), treat the host as compromised
   long-lived cloud or publish tokens remain in repository secrets.
 - `cosign verify` (or `gh attestation verify`) runs in the deploy path and
   fails closed.
+- The default branch and release tags are protected by rulesets, the
+  organization requires 2FA, and workflow files have code owners
+  (`gh api repos/ORG/REPO/rulesets`).
+- Every unmanaged binary and scratch image has an owner for its advisories:
+  a release-feed subscription or a scheduled SBOM scan (`harden` `references/host.md` §9).
 - Lockfiles are committed, CI uses frozen installs, install scripts are off,
   and cooldowns are configured.

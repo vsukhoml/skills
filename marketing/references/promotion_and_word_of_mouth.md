@@ -33,7 +33,7 @@ product.
 | "Great content spreads itself" | High-arousal emotion (awe, anger, anxiety), surprise, and practical value raise sharing; low-arousal emotion (sadness) lowers it (Berger & Milkman) | Content design raises the odds; it does not replace a seed |
 | "Ask users to invite friends" | Automatic, visible product activity produced more total adoption than personal invites; personal invites converted better per message and went with longer use (Aral & Walker, randomized trial) | Build sharing into use of the product; keep personal invites for depth |
 | "Referrals are low quality" | Referred customers had higher margin and retention and referred more themselves (Schmitt, Skiera & Van den Bulte; Gershon & Jiang) | A referral program is worth testing when the product retains |
-| "Discounts grow the brand" | Price-promotion lifts fade within weeks; the long-run effect on sales is about zero and price sensitivity rises (Nijs et al.; Pauwels, Hanssens & Siddarth) | Count the post-promotion dip; do not expect lasting share from a price cut |
+| "Discounts grow the brand" | Price-promotion lifts fade within weeks and the long-run effect on sales is about zero (Nijs et al.; Pauwels, Hanssens & Siddarth); frequent promotions make buyers more price sensitive (Mela, Gupta & Lehmann) | Count the post-promotion dip; do not expect lasting share from a price cut |
 | "Samples are a giveaway" | Free samples showed sales effects up to a year later, varying widely by brand (Bawa & Shoemaker) | Sampling is the promotion most likely to build something |
 | "Word of mouth is online" | Most word of mouth is offline and favours brands that are visible and easy to recall (Keller Fay, cited in Kotler & Keller) | Give users something to say and a reason to remember; do not only chase shares |
 
@@ -59,14 +59,14 @@ State these numbers, or mark them `[OPEN]`, before promising growth.
 - **Effective acquisition cost of an incentivized loop:**
 
   ```text
-  effective_cost = (referrer_reward + invitee_reward + fraud_and_abuse_loss)
+  effective_cost = ( P(reward paid) x (referrer_reward + invitee_reward)
+                     + abuse_loss_per_invite )
                    / P(invitee activated AND retained past the value cycle)
   ```
 
-  With rewards paid only on activation, the numerator is the expected
-  payout per invite, not the face value. Compare it with the contribution margin of a retained customer and with the
-  cost of the next-best channel. When the denominator is low, scaling the
-  loop only scales the loss.
+  Everything is per invite. Compare the result with the contribution margin
+  of a retained customer and with the cost of the next-best channel. When the
+  denominator is low, scaling the loop only scales the loss.
 - **A loop cannot fix retention.** If few users are still active after the
   value cycle, stop and report that instead of designing the loop.
 
@@ -169,8 +169,8 @@ incremental_profit = incremental_units x discounted_margin
   long again as the promotion ran, and at least one purchase cycle).
 - Deep discounts can train buyers to wait. Field evidence on whether
   discount-acquired customers stay is mixed, so check the retention of the
-  discount-acquired cohort before repeating one. Prefer a reason (launch, first purchase, a named
-  occasion) and an end that is real. Prefer raising the value of the offer
+  discount-acquired cohort before repeating one. Prefer a reason (launch,
+  first purchase, a named occasion) and an end that is real. Prefer raising the value of the offer
   (a guarantee you can honour, setup done for them, a related extra) to
   cutting its price.
 - A guarantee is priced like any promotion: expected claims times cost,

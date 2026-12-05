@@ -1,10 +1,9 @@
 ---
 name: specs-adr
 description: >-
-  Creates and manages Architecture Decision Records (ADRs) in MADR format for
-  the SPECS suite, with pre-draft research and a critic/advocate review. Use
-  when an architectural or technology decision must be recorded: storage,
-  protocol, framework, auth model, or any choice that is expensive to reverse.
+  Writes Architecture Decision Records (MADR) with research and critic review.
+  Use when recording a decision that is expensive to reverse: storage,
+  protocol, framework, or auth.
 last_updated: 2026-11-15
 ---
 

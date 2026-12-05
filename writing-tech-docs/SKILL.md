@@ -1,14 +1,9 @@
 ---
 name: writing-tech-docs
 description: >-
-  Writes, revises, reviews, and triages technical documents for human readers:
-  decision documents (design documents, proposals, specifications, ADRs, RFCs,
-  execution plans, technical reports) and developer documentation (READMEs,
-  how-to guides, references, runbooks, release notes). Use when drafting,
-  restructuring, shortening, or reviewing a technical document, triaging
-  incoming review comments, or simplifying English for international readers.
-  Don't use for source code, code comments, commit messages, chat replies,
-  marketing copy, or slides.
+  Writes and reviews technical documents: design docs, proposals, specs, ADRs,
+  RFCs, READMEs, runbooks, release notes. Use when drafting, shortening, or
+  reviewing one. Not for code or marketing copy.
 last_updated: 2026-11-24
 ---
 

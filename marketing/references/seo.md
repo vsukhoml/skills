@@ -75,7 +75,12 @@ the page must contain.
    A row count at a round limit may be truncated; say so. With no export, ask
    and stop. A check whose columns are missing goes under *Not checked*.
    Distinguish four Search Console report shapes upfront so metrics are never
-   mixed:
+   mixed. The generative-AI reports, query groups, and property groups below
+   are as described by Google on 2026-12-01
+   (<https://developers.google.com/search/blog/2026/12/search-generative-ai-insights>);
+   re-check that page before relying on bucket edges or thresholds. Rollout is
+   staged, so a report missing from a property is *Not checked*, never a
+   finding.
    - **Standard Search / Discover / News performance:** queries, pages,
      clicks, impressions, CTR, and (on web Search results) impression-weighted
      average position.
@@ -207,7 +212,9 @@ what also serves human readers.
      (`https://www.google.com/preferences/favorites?q=<domain>`, never legacy
      *"Preferred Sources"* wording; eligible only for domains and subdomains
      such as `blog.example.com`, not subdirectories such as
-     `example.com/blog`).
+     `example.com/blog`). Favorites replaced Preferred Sources and Discover
+     follows on 2026-12-01; check Google's current publisher guidance before
+     quoting the link format or eligibility.
    - **Refuse unsupported "AEO / GEO" busywork:** do not pitch `llms.txt` or
      special AI text files for Google Search visibility (Google Search ignores
      `llms.txt`; check each target assistant's current docs before maintaining

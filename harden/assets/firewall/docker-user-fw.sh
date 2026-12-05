@@ -1,6 +1,6 @@
 #!/bin/sh
 # /usr/local/sbin/docker-user-fw.sh — restrict Docker-published ports via DOCKER-USER
-# (iptables firewall backend; harden-firewall). Prefer docker_guard.nft, which works with both
+# (iptables firewall backend; harden references/firewall.md). Prefer docker_guard.nft, which works with both
 # backends. Use this when the host's tooling is iptables-centric.
 #
 # Docker DNATs published ports in PREROUTING, so the packets traverse FORWARD (never INPUT,
@@ -47,6 +47,11 @@ apply() {
 	# Containers must never reach the cloud metadata HTTP service (SSRF -> instance credentials).
 	# Port 80 only: on GCE/OCI the same address also serves DNS/NTP.
 	"$ipt" -A DOCKER-USER-NEW -d "$meta" -p tcp --dport 80 -j DROP
+	if [ "$ipt" = iptables ]; then
+		# Azure WireServer (80 and 32526; DNS on :53 of the same address stays open) and Alibaba.
+		"$ipt" -A DOCKER-USER-NEW -d 168.63.129.16 -p tcp -m multiport --dports 80,32526 -j DROP
+		"$ipt" -A DOCKER-USER-NEW -d 100.100.100.200 -p tcp --dport 80 -j DROP
+	fi
 	"$ipt" -A DOCKER-USER-NEW -m conntrack --ctstate RELATED,ESTABLISHED -j RETURN
 	# Container egress / inter-container traffic: Docker's own rules decide.
 	"$ipt" -A DOCKER-USER-NEW -i docker0 -j RETURN

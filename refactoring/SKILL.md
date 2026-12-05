@@ -1,12 +1,9 @@
 ---
 name: refactoring
 description: >-
-  Safe refactoring and legacy modernization: extracts implicit behaviors and
-  invariants, requires characterization and differential tests at each
-  boundary before structural edits, then applies small behavior-preserving
-  steps (Mikado, Branch by Abstraction, Strangler Fig, codemods) and removes
-  dead code. Use when restructuring, modernizing, migrating, or cleaning up
-  existing code without changing its behavior.
+  Safe refactoring and legacy modernization: characterization tests first,
+  then small behavior-preserving steps. Use when restructuring, migrating, or
+  cleaning up code without changing behavior.
 last_updated: 2026-11-15
 ---
 

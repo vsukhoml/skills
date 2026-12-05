@@ -1,22 +1,10 @@
 ---
 name: marketing
 description: >-
-  Evidence-led marketing execution for a product that already has a target
-  customer and a positioning: web-page and ad copy, shareable content (memes,
-  useful, funny, or educational pieces, social posts), SEO page briefs, audits
-  from search-console or crawl exports, and visibility in AI answers, paid
-  campaign plans with stop rules and incrementality tests, referral programs
-  and viral loops, promotions, sampling, events, stunts, community, and
-  partner or gatekeeper channels. Use when writing a landing page, ad set, or
-  social content, checking why a page does not convert, finding which stage
-  of the acquisition funnel leaks, planning or auditing SEO or paid spend,
-  testing whether a channel really brings customers, designing a referral
-  program, waitlist, or promotion, judging whether a "viral" or below-the-line
-  idea will pay, or reviewing marketing work for unsupported claims. For flat
-  usage or retention of an existing product use product-management. Don't use
-  for deciding who to sell to or what to claim (use product-management), store
-  listings and compliance (use specs-gtm), or technical documents (use
-  writing-tech-docs).
+  Marketing execution: page and ad copy, social content, SEO, AI-answer
+  visibility, paid campaigns, referrals, promotions. Use to write, plan, or
+  review marketing. Not for positioning (use product-management).
+last_updated: 2026-12-05
 ---
 
 # Marketing (Evidence-Led Execution)

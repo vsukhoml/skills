@@ -52,7 +52,7 @@ Other APT rules:
   install. Prefer HTTPS.
 - Personal PPAs are a single maintainer's laptop with root on your server.
   Prefer official vendor repos or distro packages.
-- Check packaged files with `dpkg --verify` (`harden-audit --deep`) and
+- Check packaged files with `dpkg --verify` (`audit.sh --deep`) and
   `debsums -c`.
 
 RPM: keep `gpgcheck=1` and `repo_gpgcheck=1` where supported. Import vendor keys
@@ -85,7 +85,7 @@ moment. A server can even tell a pipe apart from a browser view. Instead:
    ```
 3. Install root-owned into `/usr/local/bin` (`install -o root -g root -m 0755`).
    Record name, version, source URL and SHA-256 in the infra repo.
-   `harden-audit` lists unmanaged binaries; every one should have a record.
+   `harden` `references/audit.md` lists unmanaged binaries; every one should have a record.
 
 What verification proves, and what it doesn't:
 

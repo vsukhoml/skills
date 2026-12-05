@@ -1,16 +1,10 @@
 ---
 name: product-management
 description: >-
-  Principal-PM partner across the product lifecycle: opportunity discovery and
-  idea falsification, positioning and build-vs-buy, PRDs and strategy docs,
-  go-to-market and market entry, launch readiness, adoption and roadmap, and
-  deprecation. Use when finding or validating product ideas, drafting or
-  red-teaming a PCB, 1-pager, BRD, PRD, or strategy doc, turning an engineering
-  design doc into a product brief, prioritizing a roadmap or OKRs, defining an
-  ICP, ranking segments, writing a go-to-market plan, analyzing won and lost
-  deals, planning a launch, diagnosing flat adoption or project drift, or
-  sunsetting a product. Don't use for engineering specs
-  or ADRs (use specs) or prose editing alone (use writing-tech-docs).
+  Product management: idea validation, positioning, PRDs, roadmaps, ICP and
+  go-to-market, launches, adoption, sunsetting. Use for product strategy or
+  product docs. Not for engineering specs.
+
 ---
 
 # Product Management (Principal PM Lifecycle Partner)

@@ -1,11 +1,9 @@
 ---
 name: ui-performance
 description: >-
-  UI responsiveness and large-data rendering (10^4 to 10^8 records) at 60/120
-  Hz for web, desktop, mobile, GPU, and TUI: virtualization, off-thread sort,
-  filter, and search, stream conflation, chart level of detail, and
-  rendering-tier selection. Use when a UI janks, freezes, or scrolls slowly,
-  or when building a large table, list, chart, or live-updating view.
+  UI responsiveness and large-data rendering: virtualization, off-thread work,
+  live updates, chart decimation. Use when a UI janks, freezes, or scrolls
+  slowly, or for big tables, lists, or charts.
 last_updated: 2026-11-27
 ---
 

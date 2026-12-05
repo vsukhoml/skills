@@ -1,9 +1,9 @@
 ---
 name: coding-c
 description: >-
-  C coding rules. Use whenever creating, editing, refactoring, or reviewing C
-  or C-style embedded/HPC C++ code (.c, .h, .cc, .cpp, .hpp, Makefile,
-  CMakeLists.txt, meson.build), even for small edits or single functions.
+  C and C-style C++ coding rules (embedded, HPC). Use whenever writing,
+  editing, or reviewing .c, .h, or .cpp files or Make/CMake/meson builds, even
+  for small edits.
 last_updated: 2026-11-28
 ---
 

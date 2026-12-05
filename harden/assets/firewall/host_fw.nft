@@ -1,5 +1,5 @@
 #!/usr/sbin/nft -f
-# /etc/nftables.d/10-host_fw.nft — host firewall, IPv4 + IPv6 in one inet table (harden-firewall)
+# /etc/nftables.d/10-host_fw.nft — host firewall, IPv4 + IPv6 in one inet table (harden references/firewall.md)
 #
 # OWNS ONLY `table inet host_fw`. It never runs `flush ruleset`, which would also wipe the
 # tables Docker, libvirt, Tailscale, fail2ban or k3s maintain (they break until restarted).
@@ -114,8 +114,32 @@ table inet host_fw {
 		#ip daddr 169.254.169.254 tcp dport 80 meta skuid "ec2-instance-connect" accept
 		ip daddr 169.254.169.254 tcp dport 80 meta skuid != 0 counter reject
 		ip6 daddr fd00:ec2::254 tcp dport 80 meta skuid != 0 counter reject
+		# Azure WireServer (extension settings, certificates): HTTP on 80 and 32526. The same address
+		# is Azure's DNS/DHCP/health-probe source, so only these TCP ports are blocked. waagent adds
+		# an equivalent root-only rule itself; this keeps it when the agent's rule is flushed.
+		ip daddr 168.63.129.16 tcp dport { 80, 32526 } meta skuid != 0 counter reject
+		# Alibaba Cloud metadata:
+		ip daddr 100.100.100.200 tcp dport 80 meta skuid != 0 counter reject
 		# Example per-user egress allow-list (blocks "curl miner | sh" after an RCE in the app user).
 		# A user NAME is resolved when the ruleset loads: the account must exist (or use the numeric UID).
 		#meta skuid "svc-myapp" ip daddr != { 127.0.0.0/8, 10.0.0.0/24 } tcp dport != 443 counter reject
+
+		# ---------- Egress tier E2 (SKILL.md §2.8): default-deny output for the whole host.
+		# Uncomment the block, fill the sets, and run it in LOG-ONLY mode first: keep the final
+		# `reject` commented and read the "host_fw out" log lines for a full day/week cycle
+		# (unattended-upgrades, ACME renewal, backups, log shipping) before enforcing.
+		# DNS goes only to the configured resolvers: open port 53 to anywhere is a tunnel.
+		#oif "lo" accept
+		#ct state established,related accept
+		#icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-solicit, echo-request, packet-too-big, destination-unreachable, mld-listener-report, mld2-listener-report } accept
+		#icmp type { echo-request, destination-unreachable } accept
+		#meta l4proto { tcp, udp } th dport 53 ip daddr { 192.0.2.53 } accept
+		#udp dport 123 accept
+		#udp sport 68 udp dport 67 accept
+		#meta skuid 0 tcp dport { 80, 443 } accept
+		#meta skuid "_apt" tcp dport { 80, 443 } accept
+		#udp dport 51820 accept
+		#limit rate 10/minute burst 20 packets log prefix "host_fw out: " level info
+		#counter reject with icmpx type admin-prohibited
 	}
 }

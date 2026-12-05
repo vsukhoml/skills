@@ -1,4 +1,4 @@
-## /etc/audit/rules.d/50-harden.rules — focused, low-overhead auditd rules (harden-host)
+## /etc/audit/rules.d/50-harden.rules — focused, low-overhead auditd rules (harden references/host.md)
 ##
 ## Philosophy: watch the handful of things attackers MUST touch to persist or escalate,
 ## instead of logging every execve (which costs real CPU/disk on a small VPS and buries
@@ -29,13 +29,20 @@
 -w /etc/ssh/sshd_config -p wa -k sshd
 -w /etc/ssh/sshd_config.d/ -p wa -k sshd
 -w /root/.ssh/ -p wa -k ssh-keys
-## (watch admin users' ~/.ssh too, one line per user, or use root-managed AuthorizedKeysFile — see harden-ssh)
+## (watch admin users' ~/.ssh too, one line per user, or use root-managed AuthorizedKeysFile — see harden references/ssh.md)
 -w /etc/ssh/authorized_keys/ -p wa -k ssh-keys
 
 ## --- Persistence points
 -w /etc/crontab -p wa -k cron
 -w /etc/cron.d/ -p wa -k cron
 -w /var/spool/cron/ -p wa -k cron
+-w /etc/cron.hourly/ -p wa -k cron
+-w /etc/cron.daily/ -p wa -k cron
+-w /etc/cron.weekly/ -p wa -k cron
+-w /etc/cron.monthly/ -p wa -k cron
+-w /etc/anacrontab -p wa -k cron
+## RHEL at(1) spool (Debian keeps it under /var/spool/cron/atjobs, covered above)
+-w /var/spool/at/ -p wa -k cron
 -w /etc/systemd/system/ -p wa -k systemd
 -w /usr/local/lib/systemd/ -p wa -k systemd
 -w /etc/ld.so.preload -p wa -k preload
@@ -43,12 +50,39 @@
 -w /etc/ld.so.conf.d/ -p wa -k preload
 -w /etc/rc.local -p wa -k rc
 -w /etc/profile.d/ -p wa -k profile
+-w /etc/profile -p wa -k profile
+-w /etc/bash.bashrc -p wa -k profile
+-w /etc/environment -p wa -k profile
+## Scripts root runs on every login (Debian/Ubuntu MOTD) and after every package operation
+## (APT/dpkg hooks such as DPkg::Post-Invoke): both are quiet root persistence points.
+-w /etc/update-motd.d/ -p wa -k motd
+-w /etc/apt/apt.conf.d/ -p wa -k apt-hooks
+-w /etc/udev/rules.d/ -p wa -k udev
+-w /etc/modules-load.d/ -p wa -k modules-conf
+-w /etc/modprobe.d/ -p wa -k modules-conf
+## PAM module directories: a replaced or added pam_*.so is an authentication backdoor.
+## Only the path for this distro/arch exists; -c above skips the others.
+-w /usr/lib/x86_64-linux-gnu/security/ -p wa -k pam-modules
+-w /usr/lib/aarch64-linux-gnu/security/ -p wa -k pam-modules
+-w /usr/lib64/security/ -p wa -k pam-modules
+## Name resolution and trust anchors (traffic redirection, rogue CA)
+-w /etc/hosts -p wa -k name-resolution
+-w /etc/nsswitch.conf -p wa -k name-resolution
+-w /usr/local/share/ca-certificates/ -p wa -k trust-anchors
+-w /etc/pki/ca-trust/source/anchors/ -p wa -k trust-anchors
+## --- The audit trail itself (first thing a root attacker edits)
+-w /etc/audit/ -p wa -k audit-config
+-w /etc/libaudit.conf -p wa -k audit-config
+-w /etc/systemd/journald.conf -p wa -k log-config
+-w /etc/systemd/journald.conf.d/ -p wa -k log-config
+-w /etc/rsyslog.conf -p wa -k log-config
+-w /etc/rsyslog.d/ -p wa -k log-config
 
 ## --- Container control plane (who talks to Docker = who is root)
 -w /usr/bin/docker -p x -k docker-cli
 -w /etc/docker/ -p wa -k docker
 ## CIS Docker benchmark rule; records opens/attribute changes of the socket. For per-API-call
-## auditing, log at a filtering socket proxy instead (see harden-docker).
+## auditing, log at a filtering socket proxy instead (see harden references/docker.md).
 -w /var/run/docker.sock -k docker-sock
 
 ## --- Kernel modules & time (rootkits, log tampering)
@@ -59,6 +93,16 @@
 -a always,exit -F arch=b64 -S kexec_load,kexec_file_load -k kexec
 ## [WORKLOAD: x86_64] Comment out on 64-bit-only aarch64 kernels
 -a always,exit -F arch=b32 -S kexec_load -k kexec
+## eBPF program loads (bpf() command 5 = BPF_PROG_LOAD): modern rootkits and credential sniffers
+## hook the kernel this way instead of loading a module. systemd and container runtimes load a
+## few programs per unit/container start (cgroup device and IP filters), so expect low volume.
+-a always,exit -F arch=b64 -S bpf -F a0=5 -k bpf-load
+## Fileless execution: execveat() of an anonymous memfd never touches a watched directory.
+## runc and a few loaders use it legitimately; on most servers it is rare.
+-a always,exit -F arch=b64 -S execveat -k exec-fd
+## [WORKLOAD] memfd_create itself is noisier (systemd, runc, JITs). Enable on hosts where a
+## short test window (ausearch -k memfd) shows it quiet:
+#-a always,exit -F arch=b64 -S memfd_create -k memfd
 ## glibc >= 2.31 implements adjtimex() via clock_adjtime: watch both
 -a always,exit -F arch=b64 -S clock_settime,settimeofday,adjtimex,clock_adjtime -k time
 ## [WORKLOAD: x86_64] Comment out on 64-bit-only aarch64 kernels

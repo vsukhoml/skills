@@ -3,7 +3,10 @@
 
 import io
 import json
+import os
 import pathlib
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -58,6 +61,11 @@ class ProofGateAuditTests(unittest.TestCase):
         )
         findings_ok = proof_gate.audit_text(good_waiver, suffix=".lean", display_path="Good.lean")
         self.assertEqual(findings_ok, [])
+
+        # A waiver inside a string literal is data, not a waiver.
+        in_string = 'theorem t : True := by sorry\ndef s : String := "-- fv-gate: allow FV001 -- not a comment"\n'
+        findings_str = proof_gate.audit_text(in_string, suffix=".lean", display_path="Str.lean")
+        self.assertEqual([f.code for f in findings_str], ["FV001"])
 
     def test_dafny_detects_assume_verify_false_and_bodyless_lemma(self) -> None:
         src = (
@@ -138,7 +146,7 @@ class ProofGateAuditTests(unittest.TestCase):
     def test_cbmc_and_acsl_checks(self) -> None:
         sh_src = "#!/bin/sh\ncbmc parser.c \\\n  --unwind 17\n"
         sh_findings = proof_gate.audit_text(sh_src, suffix=".sh", display_path="verify.sh")
-        self.assertEqual([(f.code, f.line) for f in sh_findings], [("FV010", 2)])
+        self.assertEqual([(f.code, f.line) for f in sh_findings], [("FV014", 2)])
 
         sh_ok = "#!/bin/sh\ncbmc parser.c --unwind 17 --unwinding-assertions\n"
         self.assertEqual(proof_gate.audit_text(sh_ok, suffix=".sh", display_path="verify.sh"), [])
@@ -146,6 +154,49 @@ class ProofGateAuditTests(unittest.TestCase):
         c_src = "/*@ requires x > 0; ensures \\result > 0; */\n/*@ loop invariant admit; */\nint f(int x) { return x; }\n"
         c_findings = proof_gate.audit_text(c_src, suffix=".c", display_path="f.c")
         self.assertEqual([(f.code, f.line) for f in c_findings], [("FV010", 2)])
+
+    def test_run_commands_flag_disabled_unwinding_not_flags_in_variables(self) -> None:
+        sh_src = (
+            "#!/bin/sh\n"
+            'FLAGS="--unwind 5 --unwinding-assertions"\n'
+            "cbmc $FLAGS main.c\n"
+            "cbmc-viewer --result r.xml\n"
+            "cargo kani --no-unwinding-checks --harness h\n"
+            "cbmc main.c --unwinding-assertions --no-standard-checks\n"
+        )
+        findings = proof_gate.audit_text(sh_src, suffix=".sh", display_path="verify.sh")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV010", 5), ("FV014", 6)])
+
+        yml_src = "jobs:\n  bmc:\n    steps:\n      - run: cbmc main.c --unwind 4 --no-unwinding-assertions  # fast CI\n"
+        yml_findings = proof_gate.audit_text(yml_src, suffix=".yml", display_path="ci.yml")
+        self.assertEqual([(f.code, f.line) for f in yml_findings], [("FV010", 4)])
+
+        self.assertEqual(proof_gate.file_kind(pathlib.Path("proofs/Makefile")), ".mk")
+        self.assertIsNone(proof_gate.file_kind(pathlib.Path("proofs/Order.olean")))
+
+    def test_run_commands_resist_quote_tricks_and_check_each_cbmc_call(self) -> None:
+        def codes(src: str, suffix: str = ".sh") -> list[tuple[str, int]]:
+            return [(f.code, f.line) for f in proof_gate.audit_text(src, suffix=suffix, display_path="run" + suffix)]
+
+        # A quoted ` #` must not turn the disabling flag into a "comment".
+        self.assertEqual(codes('cbmc a.c --unwinding-assertions " #" --no-unwinding-assertions\n'), [("FV010", 1)])
+        commented = proof_gate.audit_text("# never pass --partial-loops\n", suffix=".sh", display_path="run.sh")
+        self.assertEqual([f.code for f in commented], ["FV010"])
+        self.assertIn("only in a comment", commented[0].message)
+        # A waiver inside a string is not a waiver.
+        self.assertEqual(codes('echo "# fv-gate: allow FV014 -- nope"\ncbmc a.c --unwind 3\n'), [("FV014", 2)])
+
+        # The flag must belong to this invocation, not to some other line of the file.
+        self.assertEqual(codes("echo --unwinding-assertions\ncbmc a.c --unwind 3\n"), [("FV014", 2)])
+        self.assertEqual(codes("cbmc a.c --unwind 3; echo --unwinding-assertions\n"), [("FV014", 1)])
+        self.assertEqual(codes("cbmc a.c --unwind 3 2>&1 --unwinding-assertions | tee log\n"), [])
+        make_src = "CBMC_FLAGS := --unwind 4 --unwinding-assertions\nproof:\n\tcbmc $(CBMC_FLAGS) a.c\n"
+        self.assertEqual(codes(make_src, ".mk"), [])
+        yml_src = (
+            "env:\n  BASE: --unwind 4 --unwinding-assertions\n  CBMC_FLAGS: $BASE --bounds-check\n"
+            "steps:\n  - run: cbmc ${{ env.CBMC_FLAGS }} a.c\n  - run: cbmc ${{ env.OTHER }} b.c\n"
+        )
+        self.assertEqual(codes(yml_src, ".yml"), [("FV014", 6)])
 
     def test_z3_python_vacuity_warning(self) -> None:
         vacuous_py = "import z3\ns = z3.Solver()\nassert s.check() == z3.unsat\n"
@@ -160,6 +211,77 @@ class ProofGateAuditTests(unittest.TestCase):
             "assert s2.check() == z3.unsat\n"
         )
         self.assertEqual(proof_gate.audit_text(non_vacuous_py, suffix=".py", display_path="prove.py"), [])
+
+    def test_z3_refutation_branch_or_prove_is_not_a_witness(self) -> None:
+        refutation_only = (
+            "import z3\n"
+            "x = z3.Int('x')\n"
+            "s = z3.Solver()\n"
+            "s.add(x > 0, x < 0)\n"
+            "if s.check() == z3.sat:\n"
+            "    raise SystemExit('cex')\n"
+            "assert s.check() == z3.unsat\n"
+        )
+        findings = proof_gate.audit_text(refutation_only, suffix=".py", display_path="vac.py")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV011", 7)])
+
+        prove_only = "import z3\nx = z3.Int('x')\nz3.prove(z3.Implies(z3.And(x > 0, x < 0), x == 7))\n"
+        findings = proof_gate.audit_text(prove_only, suffix=".py", display_path="prove.py")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV011", 3)])
+
+    def test_lean_sorryax_native_axioms_and_choose_scope(self) -> None:
+        src = (
+            "theorem a : 1 = 2 := sorryAx _\n"
+            "theorem b : True := Lean.ofReduceBool _ _ rfl\n"
+            "theorem c (h : ∃ n : Nat, n > 0) : Classical.choose h > 0 := Classical.choose_spec h\n"
+            "def pick (h : ∃ n : Nat, n > 0) : Nat := Classical.choose h\n"
+        )
+        findings = proof_gate.audit_text(src, suffix=".lean", display_path="T.lean")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV001", 1), ("FV003", 2), ("FV012", 4)])
+
+    def test_dafny_attribute_names_trait_scope_and_function_ensures(self) -> None:
+        src = (
+            "trait T {\n"
+            "  method M()\n"
+            "}\n"
+            "lemma {:induction false} Foo(x: int)\n"
+            "  ensures x > x + 1\n"
+            "lemma Bar(x: int)\n"
+            "  ensures false\n"
+            "function F(x: int): int\n"
+            "  ensures F(x) > x && F(x) < x\n"
+            "function Uninterpreted(x: int): int\n"
+        )
+        findings = proof_gate.audit_text(src, suffix=".dfy", display_path="A.dfy")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV004", 4), ("FV004", 6), ("FV004", 8)])
+
+    def test_rust_paren_verifier_attribute(self) -> None:
+        src = "verus! {\n#[verifier(external_body)]\nfn f() {}\n}\n"
+        findings = proof_gate.audit_text(src, suffix=".rs", display_path="old.rs")
+        self.assertEqual([(f.code, f.line) for f in findings], [("FV005", 2)])
+
+    def test_waived_findings_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lean_file = pathlib.Path(tmp) / "W.lean"
+            lean_file.write_text(
+                "-- fv-gate: allow FV001 -- tracked in ISSUE-12, approved by reviewer\n"
+                "theorem w : True := by sorry\n",
+                encoding="utf-8",
+            )
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out):
+                rc = proof_gate.run(["--json", str(lean_file)])
+            self.assertEqual(rc, 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["waived_count"], 1)
+            self.assertEqual(payload["waived"][0]["code"], "FV001")
+            self.assertIn("ISSUE-12", payload["waived"][0]["waiver"])
+
+    def test_no_supported_files_is_a_usage_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (pathlib.Path(tmp) / "Order.olean").write_bytes(b"\x00")
+            with mock.patch("sys.stderr", io.StringIO()):
+                self.assertEqual(proof_gate.run(["--strict", tmp]), 2)
 
     def test_freeze_allows_proof_fills_but_blocks_theorem_tampering(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,6 +401,220 @@ class ProofGateAuditTests(unittest.TestCase):
                 [f["code"] for f in tampered_payload["findings"]],
                 ["FV013", "FV013", "FV013"],
             )
+
+
+class FrozenSpecTests(unittest.TestCase):
+    """--freeze / --check-frozen must fail closed and freeze specs, not implementations."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = pathlib.Path(self._tmp.name)
+        self._old_cwd = os.getcwd()
+
+    def tearDown(self) -> None:
+        os.chdir(self._old_cwd)
+        self._tmp.cleanup()
+
+    def _run(self, *argv: str) -> tuple[int, dict]:
+        out = io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+            rc = proof_gate.run(list(argv))
+        text = out.getvalue()
+        return rc, (json.loads(text) if text.strip().startswith("{") else {})
+
+    def _findings(self, *argv: str) -> tuple[int, list[str]]:
+        rc, payload = self._run("--json", *argv)
+        return rc, [f["message"] for f in payload.get("findings", [])]
+
+    def test_check_from_another_cwd_and_deleted_file_fail_closed(self) -> None:
+        proofs = self.root / "proofs"
+        proofs.mkdir()
+        (proofs / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 1 := by omega\n", encoding="utf-8")
+        (proofs / "M.tla").write_text("---- MODULE M ----\nVARIABLE x\nSafe == x >= 0\n====\n", encoding="utf-8")
+        os.chdir(self.root)
+        self.assertEqual(self._run("--freeze", "proofs")[0], 0)
+
+        (proofs / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 100 := by omega\n", encoding="utf-8")
+        (proofs / "M.tla").unlink()
+        os.chdir(proofs)
+        rc, messages = self._findings("--check-frozen", "--frozen-file", "../.fv-frozen.json", ".")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 2)
+        self.assertIn("`a` was modified", messages[0])
+        self.assertIn("Frozen file was deleted", messages[1])
+
+    def test_missing_baseline_is_an_error_not_a_pass(self) -> None:
+        (self.root / "A.lean").write_text("theorem a : True := trivial\n", encoding="utf-8")
+        os.chdir(self.root)
+        self.assertEqual(self._run("--check-frozen", "A.lean")[0], 2)
+
+    def test_lean_attributes_namespaces_and_dotted_names_are_frozen(self) -> None:
+        items = proof_gate.extract_spec_items(
+            "structure Order where\n"
+            "  total : Nat\n\n"
+            "theorem Order.total_le (o : Order) : o.total ≤ o.total + 1 := by omega\n\n"
+            "namespace Shop\n"
+            "@[simp] theorem keep_me (n : Nat) : n ≤ n + 1 := by omega\n"
+            "end Shop\n",
+            ".lean",
+        )
+        self.assertEqual(sorted(items), ["Order", "Order.total_le", "Shop.keep_me"])
+        self.assertEqual(items["Shop.keep_me"], "theorem keep_me (n : Nat) : n ≤ n + 1")
+
+    def test_rust_freezes_contracts_not_bodies(self) -> None:
+        before = (
+            "verus! {\n"
+            "fn add1(x: u8) -> (r: u8)\n"
+            "    requires x < 255,\n"
+            "    ensures r == x + 1,\n"
+            "{\n"
+            "    x + 1\n"
+            "}\n"
+            "fn helper(x: u8) -> u8 { x }\n"
+            "}\n"
+        )
+        base = proof_gate.extract_spec_items(before, ".rs")
+        self.assertEqual(sorted(base), ["fn add1"])
+        body_edit = before.replace("    x + 1\n", "    1 + x\n").replace("{ x }", "{ x.wrapping_add(0) }")
+        self.assertEqual(proof_gate.extract_spec_items(body_edit, ".rs"), base)
+        weakened = before.replace("ensures r == x + 1", "ensures r >= x")
+        self.assertNotEqual(proof_gate.extract_spec_items(weakened, ".rs"), base)
+
+    def test_tla_allows_helpers_and_inductive_strengthening_but_not_spec_edits(self) -> None:
+        before = (
+            "---- MODULE M ----\n"
+            "VARIABLE x\n"
+            "Init == x = 0\n"
+            "Next == x' = x + 1\n"
+            "Safe == x >= 0\n"
+            "InductiveInv == Safe\n"
+            "====\n"
+        )
+        base = proof_gate.extract_spec_items(before, ".tla")
+        self.assertEqual(sorted(base), ["Init", "Next", "Safe", "VARIABLE"])
+        helper = before.replace("InductiveInv == Safe", "InductiveInv == Safe /\\ x \\in Nat\nHelperBound == x < 10")
+        self.assertEqual(proof_gate.extract_spec_items(helper, ".tla"), base)
+        weakened = before.replace("Safe == x >= 0", "Safe == TRUE")
+        self.assertNotEqual(proof_gate.extract_spec_items(weakened, ".tla")["Safe"], base["Safe"])
+
+    def test_referenced_scaffolding_is_frozen_and_new_constraints_are_flagged(self) -> None:
+        tla = (
+            "---- MODULE M ----\nEXTENDS Naturals\nVARIABLE x\nInit == x = 0\n"
+            "GuardHelper == x < 5\nNext == GuardHelper /\\ x' = x + 1\nAuxUnused == TRUE\n====\n"
+        )
+        base = proof_gate.extract_spec_items(tla, ".tla")
+        self.assertIn("GuardHelper", base)  # Next depends on it, so it is part of the spec.
+        self.assertNotIn("AuxUnused", base)
+        weakened = proof_gate.extract_spec_items(tla.replace("x < 5", "TRUE"), ".tla")
+        self.assertNotEqual(weakened["GuardHelper"], base["GuardHelper"])
+        with_axiom = proof_gate.extract_spec_items(tla.replace("====", "AXIOM x = 0\n===="), ".tla")
+        new_items = proof_gate._compare_items("M.tla", base, with_axiom, ".tla")
+        self.assertEqual(len(new_items), 1)
+        self.assertIn("New `AXIOM`", new_items[0].message)
+
+        als = "sig S {}\npred auxOk[s: S] { some s }\nassert Safe { all s: S | auxOk[s] }\ncheck Safe\nrun {}\n"
+        als_base = proof_gate.extract_spec_items(als, ".als")
+        self.assertIn("pred auxOk", als_base)
+        new_fact = proof_gate.extract_spec_items(als + "fact { no S }\n", ".als")
+        self.assertEqual(
+            [f.message.split(" added")[0] for f in proof_gate._compare_items("m.als", als_base, new_fact, ".als")],
+            [f"New `{next(k for k in new_fact if k.startswith('fact@'))}`"],
+        )
+        # A constraint kind is never scaffolding, whatever its name.
+        qnt = "module m {\n  const N: int\n  assume lemmaPositive = N > 0\n}\n"
+        self.assertIn("assume lemmaPositive", proof_gate.extract_spec_items(qnt, ".qnt"))
+
+    def test_symlinked_frozen_files_fail_closed(self) -> None:
+        proofs = self.root / "proofs"
+        (proofs / "sub").mkdir(parents=True)
+        (proofs / "M.tla").write_text("---- MODULE M ----\nVARIABLE x\nSafe == x >= 0\n====\n", encoding="utf-8")
+        (proofs / "sub" / "N.tla").write_text("---- MODULE N ----\nVARIABLE y\nSafe == y >= 0\n====\n", encoding="utf-8")
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "M.tla").write_text("---- MODULE M ----\nVARIABLE x\nSafe == TRUE\n====\n", encoding="utf-8")
+        (outside / "N.tla").write_text("---- MODULE N ----\nVARIABLE y\nSafe == TRUE\n====\n", encoding="utf-8")
+        os.chdir(self.root)
+        self.assertEqual(self._run("--freeze", "proofs")[0], 0)
+
+        (proofs / "M.tla").unlink()
+        (proofs / "M.tla").symlink_to(outside / "M.tla")
+        shutil.rmtree(proofs / "sub")
+        (proofs / "sub").symlink_to(outside)
+        rc, messages = self._findings("--check-frozen", "proofs")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 2)
+        self.assertTrue(all("now a symlink" in m for m in messages))
+        rc_file, messages_file = self._findings("--check-frozen", "proofs/M.tla")
+        self.assertEqual((rc_file, len(messages_file)), (1, 1))
+
+    def test_git_baseline_flags_symlink_substitution(self) -> None:
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 1 := by omega\n", encoding="utf-8")
+        subprocess.run([*git, "add", "."], cwd=self.root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "baseline"], cwd=self.root, check=True)
+        weak = pathlib.Path(self._tmp.name + "-weak.lean")
+        self.addCleanup(weak.unlink)
+        weak.write_text("theorem a (n : Nat) : True := trivial\n", encoding="utf-8")
+        (self.root / "A.lean").unlink()
+        (self.root / "A.lean").symlink_to(weak)
+        os.chdir(self.root)
+        rc, messages = self._findings("--check-frozen", ".")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 1)
+        self.assertIn("now a symlink", messages[0])
+
+    def test_c_freezes_acsl_contracts_not_loop_invariants(self) -> None:
+        before = (
+            "/*@ requires n >= 0;\n"
+            "    ensures \\result == n; */\n"
+            "int id(int n) {\n"
+            "  int i = 0;\n"
+            "  /*@ loop invariant 0 <= i <= n; */\n"
+            "  while (i < n) i++;\n"
+            "  return i;\n"
+            "}\n"
+        )
+        base = proof_gate.extract_spec_items(before, ".c")
+        self.assertEqual(sorted(base), ["acsl:contract id"])
+        proof_edit = before.replace("0 <= i <= n;", "0 <= i <= n && n >= 0;")
+        self.assertEqual(proof_gate.extract_spec_items(proof_edit, ".c"), base)
+        weakened = before.replace("ensures \\result == n;", "ensures \\true;")
+        self.assertNotEqual(proof_gate.extract_spec_items(weakened, ".c"), base)
+
+    def test_python_freezes_pre_post_and_solver_constraints(self) -> None:
+        before = (
+            "import z3\n"
+            "def verify() -> None:\n"
+            "    x = z3.BitVec('x', 8)\n"
+            "    pre = z3.ULE(x, 100)\n"
+            "    post = z3.ULE(x + 1, 101)\n"
+            "    s = z3.Solver()\n"
+            "    s.add(pre, z3.Not(post))\n"
+            "    print('checking')\n"
+        )
+        base = proof_gate.extract_spec_items(before, ".py")
+        self.assertEqual(sorted(base), ["verify.post", "verify.pre", "verify.s.add"])
+        cosmetic = before.replace("print('checking')", "print('running solver')")
+        self.assertEqual(proof_gate.extract_spec_items(cosmetic, ".py"), base)
+        extra_assumption = before.replace("    print(", "    s.add(x < 10)\n    print(")
+        self.assertNotEqual(proof_gate.extract_spec_items(extra_assumption, ".py"), base)
+
+    def test_git_baseline_detects_weakening_and_deletion(self) -> None:
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 1 := by omega\n", encoding="utf-8")
+        (self.root / "B.lean").write_text("theorem b : True := trivial\n", encoding="utf-8")
+        subprocess.run([*git, "add", "."], cwd=self.root, check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "baseline"], cwd=self.root, check=True)
+        os.chdir(self.root)
+
+        self.assertEqual(self._run("--check-frozen", ".")[0], 0)
+        (self.root / "A.lean").write_text("theorem a (n : Nat) : n ≤ n + 9 := by omega\n", encoding="utf-8")
+        (self.root / "B.lean").unlink()
+        rc, messages = self._findings("--check-frozen", ".")
+        self.assertEqual(rc, 1)
+        self.assertEqual(len(messages), 2)
 
 
 if __name__ == "__main__":

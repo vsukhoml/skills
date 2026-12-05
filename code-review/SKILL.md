@@ -1,10 +1,9 @@
 ---
 name: code-review
 description: >-
-  Multi-axis code review with parallel cold-diff subagents: correctness and
-  security, spec/ADR conformance, standards and module depth, and repo-local
-  domain gates. Use when reviewing uncommitted diffs, commits, branches, or
-  pull requests, or as a quality gate before merging.
+  Multi-axis code review with parallel subagents: correctness, security, spec
+  conformance, and design. Use when reviewing a diff, commit, branch, or pull
+  request, or as a pre-merge gate.
 last_updated: 2026-11-15
 ---
 

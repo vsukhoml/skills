@@ -1,4 +1,4 @@
-# compose-hardened.yml — reference stack: reverse proxy + app + PostgreSQL + Redis (harden-docker)
+# compose-hardened.yml — reference stack: reverse proxy + app + PostgreSQL + Redis (harden references/docker.md)
 #
 # Shape:  internet ─▶ proxy (publishes 80/443) ─▶ app ─▶ db, cache
 #   - Only the proxy publishes ports. DB and cache have NO `ports:` and sit on an
@@ -121,7 +121,7 @@ services:
     <<: *hardening
     image: redis:8-alpine@sha256:<digest>
     # The official image compiles protected-mode OFF; this config turns it back on,
-    # disables the default user and enforces ACLs (see harden-services/references/redis.md).
+    # disables the default user and enforces ACLs (see harden references/redis.md).
     command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     cap_add: [SETGID, SETUID]
     volumes:

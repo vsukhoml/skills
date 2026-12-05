@@ -1,9 +1,8 @@
 ---
 name: coding-rust
 description: >-
-  Rust coding rules. Use whenever creating, editing, refactoring, or reviewing
-  Rust code (.rs files, Cargo projects), even for small edits or single
-  functions.
+  Rust coding rules. Use whenever writing, editing, or reviewing Rust code
+  (.rs, Cargo.toml), even for small edits.
 last_updated: 2026-12-02
 ---
 

@@ -1,11 +1,9 @@
 ---
 name: ui-layout
 description: >-
-  Spatial UI layout for desktop, mobile, TUI, and web: proximity and grouping,
-  alignment axes, reading order, split panes, responsive reflow, safe areas,
-  RTL mirroring, and translation string growth. Use when laying out or
-  reviewing a screen, panel, form, or responsive breakpoint, or when fixing
-  spacing, alignment, or overflow.
+  UI layout for web, desktop, mobile, and TUI: grouping, alignment, responsive
+  reflow, split panes, RTL. Use when laying out a screen or fixing spacing,
+  alignment, or overflow.
 last_updated: 2026-12-02
 ---
 

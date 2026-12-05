@@ -1,11 +1,9 @@
 ---
 name: specs-tools
 description: >-
-  Turns stable specs, ADRs, and glossaries into repeatable guardrails for the
-  SPECS suite: module-boundary, AST, license, and migration checks,
-  golden-oracle harnesses, cold-diff specialist review gates, and lean
-  AGENTS.md or CLAUDE.md pointers. Use when moving from specs to active
-  development, or when hardening the feedback loop of a repo.
+  Turns specs and ADRs into automated guardrails: boundary, AST, license, and
+  migration checks, golden tests, review gates, AGENTS.md. Use when hardening
+  a repo's feedback loop.
 last_updated: 2026-11-15
 ---
 

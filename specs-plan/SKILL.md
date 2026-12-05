@@ -1,10 +1,9 @@
 ---
 name: specs-plan
 description: >-
-  Breaks an approved spec, ADR, or design into a dependency-ordered task plan
-  for the SPECS suite, with traceability tags, acceptance criteria, and
-  verification commands. The plan file is also the execution ledger. Use after
-  a spec has passed specs-grill and before implementation starts.
+  Turns an approved spec or design into a dependency-ordered task plan with
+  acceptance criteria and verification commands. Use after spec review and
+  before implementation.
 last_updated: 2026-11-15
 ---
 

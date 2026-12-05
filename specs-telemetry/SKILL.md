@@ -1,12 +1,9 @@
 ---
 name: specs-telemetry
 description: >-
-  Telemetry, observability, and trace-debugging design for the SPECS suite,
-  from firmware (tokenized logs, crash-survivable ring buffers, flash and
-  battery budgets) to mobile, desktop, CLI, and cloud services (wide events,
-  bounded metrics, sampling, traces), with privacy-safe diagnostics. Use when
-  specifying or auditing logging, metrics, tracing, crash reporting, or
-  diagnostic data.
+  Logging, metrics, tracing, and crash-reporting design from firmware to
+  cloud, privacy-safe. Use when specifying or auditing telemetry or
+  diagnostics.
 last_updated: 2026-11-15
 ---
 
