@@ -1,13 +1,6 @@
----
-name: ui-colors
-description: >-
-  UI color systems in OKLCh: palettes, light and dark themes, semantic tokens,
-  chart colors, WCAG and APCA contrast. Use when choosing colors or checking
-  contrast.
-last_updated: 2026-11-27
----
+# Perceptual Color Systems in OKLCh & OKLab
 
-# Perceptual Color Systems in OKLCh & OKLab (`ui-colors`)
+_Last updated: 2026-11-27._
 
 Designs, generates, and audits interface and dashboard color systems from
 **perceptual color science first principles** — authoring every ramp, semantic
@@ -17,10 +10,10 @@ b$)** and compiling down to whatever representation the target GUI API consumes
 `QColor`/`Color32`/`ImU32`, or 24-bit TUI ANSI sequences).
 
 * **Never eyeball hex ramps or guess contrast:** Run the bundled zero-dependency
-  CLI [`scripts/oklch_palette.py`](scripts/oklch_palette.py) to generate
+  CLI [`scripts/oklch_palette.py`](../scripts/oklch_palette.py) to generate
   gamut-clamped OKLCh ramps, audit WCAG 2.2 + APCA $L_c$ contrast pairs, and emit
   compile-time constants in Rust, C++, Go, CSS, or JSON.
-* Consult [references/oklch-compile-time.md](references/oklch-compile-time.md)
+* Consult [colors-oklch-compile-time.md](colors-oklch-compile-time.md)
   for closed-form OKLCh -> sRGB/P3 math, `const fn` / `constexpr` compile-time
   helpers, dark-mode tuning, and dashboard data-visualization scales.
 
@@ -96,9 +89,8 @@ Components **never** reference raw hex/RGB literals or hue-named primitives
     `text_*` token to a background fill; when themes adjust border subtlety,
     borrowed text breaks silently.
   * **One filled primary action per view:** Reserve `accent_solid` background fill
-    for the view's single primary action (task-ergonomics guidance: user
-    journeys, interaction cost); peer secondary controls stay neutral/outlined,
-    and calm `0`-exception dashboard states stay neutral so real anomalies
+    for the view's single primary action ([ergonomics](ergonomics.md)); peer
+    secondary controls stay neutral/outlined, and calm `0`-exception dashboard states stay neutral so real anomalies
     command 100% of chroma!
 
 ---
@@ -167,13 +159,13 @@ for alpha blending or worst-case translucent backdrop):
 * **Fixing a failing pair:** Adjust **OKLCh Lightness $L$** while holding $(C, h)$
   fixed (clamping $C$ if $L$ nears `0` or `1`), then re-run
   `scripts/oklch_palette.py check` to prove the rendered sRGB bytes pass.
-* **Redundant cue rule (accessibility guidance, WCAG 2.2 AA):** Never encode
+* **Redundant cue rule ([accessibility](accessibility.md), WCAG 2.2 AA):** Never encode
   status, diff polarity, or validation failure by color alone — pair with an
   icon, +/- sign, badge label, or pattern.
 
 ---
 
-## Before You Finish (`ui-colors` Checklist)
+## Before You Finish (Color Checklist)
 
 | Smell / Anti-Pattern | Fix |
 | --- | --- |

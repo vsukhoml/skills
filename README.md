@@ -25,7 +25,7 @@ flowchart TD
 
 ---
 
-## Skill Catalog (35 Skills)
+## Skill Catalog (28 Skills)
 
 ### 1. Specification-Driven Engineering & Development Loop (`specs` + `dev-loop` — 5 Skills)
 
@@ -61,18 +61,19 @@ flowchart TD
 | [docker-opt](docker-opt/SKILL.md) | Multi-stage Dockerfiles, minimal base images (`scratch`, Distroless, Wolfi, Chiseled), BuildKit caching, and runtime least privilege. |
 | [release-engineering](release-engineering/SKILL.md) | Hermetic bit-for-bit reproducible builds, artifact size budgets, 4-rung CI/CD actuation ladder, canary physics, and sub-minute rollback. |
 
-### 4. UI, CLI & Human-Factors Engineering (`ui` Suite — 8 Skills)
+### 4. UI, CLI & Human-Factors Engineering (`ui` — 1 Skill)
 
-| Skill | Role & Scope |
+[ui](ui/SKILL.md) routes each task across CLI, TUI, Desktop (Qt/GTK/WinUI/egui), Mobile (Compose/SwiftUI), and Web to the aspect files it touches, under `references/`, in priority order (workflow, responsiveness, and accessibility before visual polish). It holds the rules every aspect shares, the build sequence, and the audit rules with their `HIGH`-on-sight triggers. `references/review-and-audit.md` covers diff audits, a rendered sweep at fixed sizes, and a fresh-context visual review. Each aspect file names its own topic file, loaded on demand.
+
+| Aspect file | Role & Scope |
 | --- | --- |
-| [ui](ui/SKILL.md) | Cross-stack UI architecture and diff-audit router across CLI, TUI, Desktop (Qt/GTK/WinUI/egui), Mobile (Compose/SwiftUI), and Web; reference for diff audits, a rendered sweep at fixed sizes, and a fresh-context visual review. |
-| [ui-ergonomics](ui-ergonomics/SKILL.md) | Critical User Journeys (CUJs), Fitts's/Hick's/KLM-GOMS interaction budgets, addressable state, and Poka-Yoke mistake-proofing. |
-| [ui-cli](ui-cli/SKILL.md) | Dual-audience human TTY vs. pipe/agent CLI design (`stdout` data vs. `stderr` diagnostics, `--json`/`--plain`, `--dry-run`, exit codes). |
-| [ui-performance](ui-performance/SKILL.md) | `60/120 Hz` frame-budget engineering, `10^4–10^8` row virtualization, off-thread snapshots, stream conflation, and chart LOD decimation. |
-| [ui-accessibility](ui-accessibility/SKILL.md) | Platform accessibility trees (`Name`, `Role`, `State`, `Actions`), 100% keyboard roving focus, modal containment, and WCAG 2.2 AA. |
-| [ui-layout](ui-layout/SKILL.md) | Gestalt proximity ratios, low-noise containment, shared alignment axes, adaptive split panes, RTL mirroring, and string-growth resilience. |
-| [ui-typography](ui-typography/SKILL.md) | Semantic type scales, tabular numerals (`tnum`), UTF-8/`NFC`/`UAX #29` grapheme safety, BiDi isolation, and copyable data text. |
-| [ui-colors](ui-colors/SKILL.md) | Perceptual OKLCh/OKLab ramps, semantic/dataviz tokens, WCAG 2.2 + APCA contrast gates, and `scripts/oklch_palette.py` compile-time codegen. |
+| [ergonomics.md](ui/references/ergonomics.md) | Critical User Journeys (CUJs), Fitts's/Hick's/KLM-GOMS interaction budgets, addressable state, and Poka-Yoke mistake-proofing. |
+| [cli.md](ui/references/cli.md) | Dual-audience human TTY vs. pipe/agent CLI design (`stdout` data vs. `stderr` diagnostics, `--json`/`--plain`, `--dry-run`, exit codes). |
+| [performance.md](ui/references/performance.md) | `60/120 Hz` frame-budget engineering, `10^4–10^8` row virtualization, off-thread snapshots, stream conflation, and chart LOD decimation. |
+| [accessibility.md](ui/references/accessibility.md) | Platform accessibility trees (`Name`, `Role`, `State`, `Actions`), 100% keyboard roving focus, modal containment, and WCAG 2.2 AA. |
+| [layout.md](ui/references/layout.md) | Gestalt proximity ratios, low-noise containment, shared alignment axes, adaptive split panes, RTL mirroring, and string-growth resilience. |
+| [typography.md](ui/references/typography.md) | Semantic type scales, tabular numerals (`tnum`), UTF-8/`NFC`/`UAX #29` grapheme safety, BiDi isolation, and copyable data text. |
+| [colors.md](ui/references/colors.md) | Perceptual OKLCh/OKLab ramps, semantic/dataviz tokens, WCAG 2.2 + APCA contrast gates, and `scripts/oklch_palette.py` compile-time codegen. |
 
 ### 5. Verification, Debugging, Performance & Refactoring (6 Skills)
 
@@ -154,7 +155,7 @@ All scripts use only the Python standard library or POSIX shell, except `build_d
 | [tech-docs/scripts/diagram_lint.py](tech-docs/scripts/diagram_lint.py) | Lints Markdown, `.mmd`, and `.dot` files against `D1`–`D11` source-backed diagram, capacity, label, and colorblind-safe palette rules. |
 | [tech-docs/scripts/comment_lint.py](tech-docs/scripts/comment_lint.py) | Lints staged JSON or Markdown Google Docs comments and Triage replies against `C1`–`C14` payload, folding, prefix, anchor, emoji, and mention rules. |
 | [tech-docs/scripts/review_round_collect.py](tech-docs/scripts/review_round_collect.py) | Read-only Google Drive/Docs/Calendar collector computing cumulative `ack` diffs, reply sentiment, business-day/OOO staleness warnings, and lint runs of the `doc_lint.py` and `diagram_lint.py` scripts beside it. |
-| [ui-colors/scripts/oklch_palette.py](ui-colors/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
+| [ui/scripts/oklch_palette.py](ui/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
 | [library-search/scripts/searchlib.sh](library-search/scripts/searchlib.sh) | Direct executable wrapper invoking `~/library/.tools/libsearch.py` via system `/usr/bin/python3 -P` so Recoll C bindings resolve regardless of active virtualenvs or interpreter-blocking policies. |
 | [harden/scripts/audit.sh](harden/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, storage/NFS/SMB/LUKS/dump, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
 | [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `TEXTREL`, unsafe `RPATH`/`RUNPATH`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, `buildid`, and leaked sanitizer runtimes. |

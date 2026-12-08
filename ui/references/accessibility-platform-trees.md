@@ -1,4 +1,4 @@
-# Cross-Platform Accessibility Trees & Composite Keyboard Contracts (`ui-accessibility`)
+# Cross-Platform Accessibility Trees & Composite Keyboard Contracts
 
 Reference mapping universal accessibility concepts onto native desktop, mobile,
 GPU/immediate-mode, terminal TUI, and web toolkits, followed by standard keyboard
@@ -53,7 +53,7 @@ standard composite contracts apply:
 | **Tabs (`TabList`)** | `1` `Tab` stop on active tab (`Tab` moves into panel content) | `Left`/`Right` (or `Up`/`Down` on vertical tabs), `Home`/`End` | Automatic activation if panel switches `< 50 ms`; `Enter`/`Space` if panel triggers network load |
 | **Menu / Context Menu / Command Palette** | Focus trapped until closed | `Up`/`Down`, `Home`/`End`, `Right` opens submenu, `Left` closes submenu, character typeahead | `Enter` (or `Space` on menu items) invokes & closes; `Esc` closes & restores trigger focus |
 | **Combobox / Filterable Picker** | `1` `Tab` stop on input | `Down`/`Up` moves active option highlight while text cursor stays in input! | `Enter` selects highlighted option; `Esc` closes popup (second `Esc` clears filter if desired) |
-| **Data Grid / Table (UI responsiveness guidance: virtualization, large data)** | `1` `Tab` stop enters grid at last-focused cell/row (`Cmd/Ctrl+Home`/`End` jumps bounds) | `Up`/`Down`/`Left`/`Right`, `PageUp`/`PageDown`, `Space` toggles row selection (`Shift+Up/Down` range-selects) | `Enter` / `F2` enters cell edit or opens row detail; `Esc` cancels edit back to grid navigation |
+| **Data Grid / Table ([performance](performance.md))** | `1` `Tab` stop enters grid at last-focused cell/row (`Cmd/Ctrl+Home`/`End` jumps bounds) | `Up`/`Down`/`Left`/`Right`, `PageUp`/`PageDown`, `Space` toggles row selection (`Shift+Up/Down` range-selects) | `Enter` / `F2` enters cell edit or opens row detail; `Esc` cancels edit back to grid navigation |
 | **Tree View** | `1` `Tab` stop on active node | `Up`/`Down` visible nodes; `Right` expands closed node (or moves to first child if open); `Left` collapses open node (or moves to parent) | `Enter` opens/activates node; `Space` toggles selection checkbox if multi-select |
 | **Toolbar / Segmented Control** | `1` `Tab` stop on active/first button | `Left`/`Right`, `Home`/`End` (wrapping optional) | `Space` / `Enter` activates focused button |
 | **Modal Dialog / Alert Dialog** | Cycles strictly among controls *inside* dialog | Standard `Tab` / `Shift+Tab` | `Enter` triggers default safe button (never auto-default an irreversible delete!); `Esc` cancels & restores trigger focus |
@@ -62,8 +62,8 @@ standard composite contracts apply:
 
 ## 4. Virtualized & Canvas Accessibility Without $O(N)$ Overhead
 
-When the UI responsiveness guidance virtualizes `1,000,000` rows or draws a
-`2D Canvas`/`GPU` grid:
+When a view virtualizes `1,000,000` rows or draws a `2D Canvas`/`GPU` grid
+([performance](performance.md)):
 
 * **Expose total set size & 1-based position:** Populate `setSize = 1_000_000` and
   `posInSet = i + 1` (`aria-rowcount` / `aria-rowindex`, `AccessibilityNodeInfo.CollectionInfo`,

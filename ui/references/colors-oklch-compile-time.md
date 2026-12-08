@@ -1,4 +1,4 @@
-# OKLCh / OKLab Math, Compile-Time Helpers & Data-Viz Scales (`ui-colors`)
+# OKLCh / OKLab Math, Compile-Time Helpers & Data-Viz Scales
 
 ## 1. Exact Closed-Form Pipeline (`OKLCh -> Gamut-Safe sRGB`)
 

@@ -1,19 +1,12 @@
----
-name: ui-ergonomics
-description: >-
-  UI task ergonomics: user journeys, dashboards, interaction cost, keyboard
-  shortcuts, mistake-proofing, microcopy. Use when designing or reviewing a
-  workflow, form, navigation, or error text.
-last_updated: 2026-12-02
----
+# UI Task Ergonomics, Dashboards & Poka-Yoke
 
-# UI Task Ergonomics, Dashboards & Poka-Yoke (`ui-ergonomics`)
+_Last updated: 2026-12-02._
 
 Designs control surfaces, dashboards, and workflows so **common tasks take minimal
 physical and cognitive effort** and **mistakes are structurally hard to commit** —
 across desktop GUIs, web apps, mobile apps, and terminal UIs (TUIs).
 
-Consult [references/dashboards-and-poka-yoke.md](references/dashboards-and-poka-yoke.md)
+Consult [ergonomics-dashboards-and-poka-yoke.md](ergonomics-dashboards-and-poka-yoke.md)
 for KLM-GOMS operator budgets, dashboard information-architecture patterns, and
 the Poka-Yoke mistake-proofing catalog.
 
@@ -40,7 +33,7 @@ when auditing an existing app), extract its **`3–5` Critical User Journeys (CU
      click/keystroke from launch, and budget **step count, hand-homings (`H = 0`
      target), pointer distance, and latency** (`<= 100 ms` instant step, `<= 1 s`
      navigation/query flow; see CUJ Friction Log template in
-     [references/dashboards-and-poka-yoke.md](references/dashboards-and-poka-yoke.md)).
+     [ergonomics-dashboards-and-poka-yoke.md](ergonomics-dashboards-and-poka-yoke.md)).
    * Match visual density and atmosphere to the domain (`Compact` calm-neutral
      workbenches for ops/dev/trading tools vs. spacious editorial hierarchy for
      consumer reading — never generic 3-card marketing templates on work tools).
@@ -89,7 +82,7 @@ Measure control efficiency as **physical + cognitive time per task**, not merely
      * Support **inline cell/field editing** and **multi-select batch actions**
        instead of forcing `Open modal -> Edit -> Save -> Close` N times.
 3. **Hick–Hyman Law ($T = b \log_2(n + 1)$) — Compress Choice & Pre-Fill Defaults:**
-   * **One primary action per view** (the OKLCh color-system guidance gives only
+   * **One primary action per view** ([colors](colors.md) gives only
      that one solid accent fill). Cap visible peer secondary actions at `3–4`;
      move rare actions into an overflow menu or command palette.
    * **Smart defaults:** Pre-select the safe 80% option, remember recent filter/
@@ -109,7 +102,7 @@ Dashboards and operational views exist to drive decisions, not decorate screens:
      is uninterpretable alone. Pair every headline KPI with its **target/SLO
      threshold, delta (`+14% vs 7d`), or compact sparkline**.
    * **High data-ink ratio:** Cut decorative gauges, 3D charts, heavy gridlines,
-     and redundant legends (the layout guidance groups with whitespace first).
+     and redundant legends ([layout](layout.md) groups with whitespace first).
      Use pre-attentive channels (position, bar length, OKLCh lightness/semantic
      status cue + icon) so anomalies pop out before conscious reading.
 2. **Every Anomaly Is a Control:**
@@ -182,7 +175,7 @@ order of strength:
 
 ---
 
-## Before You Finish (`ui-ergonomics` Checklist)
+## Before You Finish (Ergonomics Checklist)
 
 | Smell / Anti-Pattern | Fix |
 | --- | --- |

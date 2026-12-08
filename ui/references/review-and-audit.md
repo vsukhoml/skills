@@ -1,4 +1,4 @@
-# UI Screen & Change-Diff Audit Reference (`ui`)
+# UI Screen & Change-Diff Audit Reference
 
 ## 1. Resolving Change-Diff Scope (Read-Only)
 
@@ -24,17 +24,17 @@ Regressions often hide on the deleted side of a diff. Scan removed lines across
 changed UI files and check whether an equivalent replacement exists in the same
 change before flagging `Regression`:
 
-| Removed Signal (Any UI Stack) | Owning Skill | Regression Check |
+| Removed Signal (Any UI Stack) | Owning File | Regression Check |
 | --- | --- | --- |
-| Accessible label/role/description (`aria-*`, `accessibilityLabel`, `contentDescription`, Qt/GTK accessible name) | `ui-accessibility` | Did an icon control, input, or custom widget lose its programmatic name or state announcement? |
-| Focus ring, tab-stop, keybinding, or shortcut handler (`focus-visible`, `onKeyDown`, `QShortcut`, Compose `onKeyEvent`, TUI keymap) | `ui-accessibility` / `ui-ergonomics` | Did a control drop out of keyboard reach, lose visible focus, or lose a fast keyboard accelerator? |
-| Undo handler, confirmation guard, unit suffix, or input validator/constraint | `ui-ergonomics` | Did a destructive or error-prone action become easy to trigger by mistake? |
-| Virtualized list/table/canvas windowing (`LazyColumn`, `ListView.builder`, `QAbstractItemModel`, virtualizer, LOD decimation) swapped for `.map()` / full loop | `ui-performance` | Will large datasets now instantiate $O(N)$ widgets or block the UI thread? |
-| Reduced-motion or high-contrast branch (`prefers-reduced-motion`, `accessibilityReduceMotion`, `highContrast`) | `ui-accessibility` / `ui-colors` | Does motion or low-contrast chrome now ignore OS user preferences? |
-| Tabular numerals (`tabular-nums`, `monospacedDigit`, `tnum`), Unicode grapheme/`wcwidth`/NFC handling, BiDi isolation, or truncation expand/tooltip | `ui-typography` / `ui-layout` | Do live numbers now jitter horizontally, CJK/emoji/RTL strings misalign or corrupt on slice, or truncated fields hide values permanently? |
-| Logical leading/trailing layout properties swapped for hardcoded `left`/`right`, or IME composition guard (`isComposing` / preedit) removed | `ui-layout` / `ui-ergonomics` | Did RTL mirroring break, or does `Enter`/shortcut handling now corrupt active CJK/IME input? |
-| URL/workspace filter synchronization or background-refresh focus/input preservation removed | `ui-ergonomics` | Do Back/Forward, refresh, or live polling updates now wipe user filters or clobber active typing? |
-| CLI `--dry-run`, `--json`/`--plain`, `isatty` check, `NO_COLOR`, `stderr` separation, or `--yes` non-TTY guard removed | `ui-cli` | Do shell pipelines, CI jobs, or operators lose preview safety, clean `stdout` data, or unattended scriptability? |
+| Accessible label/role/description (`aria-*`, `accessibilityLabel`, `contentDescription`, Qt/GTK accessible name) | [accessibility](accessibility.md) | Did an icon control, input, or custom widget lose its programmatic name or state announcement? |
+| Focus ring, tab-stop, keybinding, or shortcut handler (`focus-visible`, `onKeyDown`, `QShortcut`, Compose `onKeyEvent`, TUI keymap) | [accessibility](accessibility.md) / [ergonomics](ergonomics.md) | Did a control drop out of keyboard reach, lose visible focus, or lose a fast keyboard accelerator? |
+| Undo handler, confirmation guard, unit suffix, or input validator/constraint | [ergonomics](ergonomics.md) | Did a destructive or error-prone action become easy to trigger by mistake? |
+| Virtualized list/table/canvas windowing (`LazyColumn`, `ListView.builder`, `QAbstractItemModel`, virtualizer, LOD decimation) swapped for `.map()` / full loop | [performance](performance.md) | Will large datasets now instantiate $O(N)$ widgets or block the UI thread? |
+| Reduced-motion or high-contrast branch (`prefers-reduced-motion`, `accessibilityReduceMotion`, `highContrast`) | [accessibility](accessibility.md) / [colors](colors.md) | Does motion or low-contrast chrome now ignore OS user preferences? |
+| Tabular numerals (`tabular-nums`, `monospacedDigit`, `tnum`), Unicode grapheme/`wcwidth`/NFC handling, BiDi isolation, or truncation expand/tooltip | [typography](typography.md) / [layout](layout.md) | Do live numbers now jitter horizontally, CJK/emoji/RTL strings misalign or corrupt on slice, or truncated fields hide values permanently? |
+| Logical leading/trailing layout properties swapped for hardcoded `left`/`right`, or IME composition guard (`isComposing` / preedit) removed | [layout](layout.md) / [ergonomics](ergonomics.md) | Did RTL mirroring break, or does `Enter`/shortcut handling now corrupt active CJK/IME input? |
+| URL/workspace filter synchronization or background-refresh focus/input preservation removed | [ergonomics](ergonomics.md) | Do Back/Forward, refresh, or live polling updates now wipe user filters or clobber active typing? |
+| CLI `--dry-run`, `--json`/`--plain`, `isatty` check, `NO_COLOR`, `stderr` separation, or `--yes` non-TTY guard removed | [cli](cli.md) | Do shell pipelines, CI jobs, or operators lose preview safety, clean `stdout` data, or unattended scriptability? |
 
 ---
 
@@ -59,15 +59,15 @@ source.
    `500`), so read the actual width back.
 4. **Checks at every size:**
 
-   | Check | Owning skill | Failure |
+   | Check | Owning file | Failure |
    | --- | --- | --- |
-   | The page or pane scrolls sideways | `ui-layout` | Content wider than its container outside a labeled 2D scroll box |
-   | A control label wraps or is clipped | `ui-layout` | Button, tab, or nav label on two lines at normal text scale, or cut off with no way to read it. At `200%` text scale a wrapped label is acceptable (`ui-layout` §3); a clipped one is not |
-   | Text is painted under another element | `ui-layout` | Sticky chrome, an overlay, or a neighbor covers a line of text |
-   | Content is missing at the narrow size | `ui-layout` | A column, action, or paragraph visible on desktop is unreachable on the narrow layout |
-   | Contrast on the rendered background | `ui-colors` | A foreground/background pair measured on what is actually painted falls below its threshold |
-   | Focus is visible and unobscured | `ui-accessibility` | Tabbing lands on a control with no ring, or one hidden behind sticky chrome |
-   | Layout shifts when state changes | `ui-ergonomics` | An error message, spinner, or late-loading media moves the controls around it |
+   | The page or pane scrolls sideways | [layout](layout.md) | Content wider than its container outside a labeled 2D scroll box |
+   | A control label wraps or is clipped | [layout](layout.md) | Button, tab, or nav label on two lines at normal text scale, or cut off with no way to read it. At `200%` text scale a wrapped label is acceptable ([layout](layout.md) §3); a clipped one is not |
+   | Text is painted under another element | [layout](layout.md) | Sticky chrome, an overlay, or a neighbor covers a line of text |
+   | Content is missing at the narrow size | [layout](layout.md) | A column, action, or paragraph visible on desktop is unreachable on the narrow layout |
+   | Contrast on the rendered background | [colors](colors.md) | A foreground/background pair measured on what is actually painted falls below its threshold |
+   | Focus is visible and unobscured | [accessibility](accessibility.md) | Tabbing lands on a control with no ring, or one hidden behind sticky chrome |
+   | Layout shifts when state changes | [ergonomics](ergonomics.md) | An error message, spinner, or late-loading media moves the controls around it |
 
 5. **Web: measure the first three mechanically** by evaluating this in the page at
    each size (run against a test page in headless Chrome, 2026-12-02). It reports
