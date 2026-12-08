@@ -4,7 +4,7 @@ description: >-
   Web app security: headers, CSP, CSRF, cookies, sessions, object
   authorization, SSRF, uploads, safe compression and caching. Use when adding
   or changing routes, handlers, headers, cookies, or static assets.
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # Web hardening (security × performance)
@@ -12,6 +12,10 @@ last_updated: 2026-12-05
 A transferable method for security-hardening an HTTP backend's surface while keeping request
 latency and CPU cost low — structuring headers, request gates, typed response writers, CSP,
 and compression so safety holds by construction and is enforced by conformance tests.
+
+**Reference file:** [references/beyond-the-http-surface.md](references/beyond-the-http-surface.md):
+object-level authorization, SSRF, WebSockets, session lifecycle, uploads/redirects/injection,
+and security telemetry, each with its conformance test.
 
 ## The four principles everything else follows from
 
@@ -32,7 +36,7 @@ and compression so safety holds by construction and is enforced by conformance t
    media type. An unsafe response becomes hard to *express*, not merely against the rules.
 
 4. **Conformance tests, not promises.** Every "we always/never do X" claim gets a test that
-   would fail if it stopped being true. The five patterns that carry the design:
+   would fail if it stopped being true. The seven patterns that carry the design:
    - **Source scan**: no file outside the owner file names a security header.
    - **Exemption honesty**: every route exempted as "bearer-only" provably rejects a request
      authenticated only by a cookie.
@@ -42,13 +46,24 @@ and compression so safety holds by construction and is enforced by conformance t
      carve-outs can't be tested; make the rule uniform so it can be.
    - **Cross-tenant sweep**: every route with an object ID, called as another user, returns
      404 (see "Beyond the HTTP surface").
+   - **Router-to-OpenAPI/IDL parity**: diff every `(method, path)` registered on the live mux
+     against the published OpenAPI/Protobuf spec — any undocumented shadow route or unmapped
+     HTTP verb fails the build.
+   - **Outbound response-DTO / schema check**: assert every JSON endpoint serializes an explicit
+     public response DTO conforming to its declared response schema (never a raw DB/ORM model),
+     blocking `API3` excessive data exposure when internal columns are added.
 
 ## Request-gate order (middleware wraps the whole mux)
 
-Host validation → Fetch-Metadata isolation → CSRF gate → cache discipline → handler.
-Blocked requests still get the security headers (an error response is still a response) and
-still get metered (wrap security *inside* observability).
+`Pre-parse wire/rate caps → Host → Fetch-Metadata → CSRF → Authenticate → Route/Scope Authorize → Schema/Input Validate → Caller-Scoped Handler`
+(with cache discipline and baseline security headers wrapping every response — an error response
+is still a response, and security stays wrapped *inside* observability so denials are metered).
 
+- **Pre-parse wire/rate caps & HTTP verb discipline**: enforce `MaxHeaderBytes`, URI length caps,
+  per-route body caps (`MaxBytesReader`), and coarse IP/token-hash rate limits *before* body
+  parsing or expensive auth/KDF work. Disable `TRACE`, return `405 Method Not Allowed` (with
+  `Allow`) on unmapped verbs rather than falling through to catch-all handlers, and ensure `HEAD`
+  runs the exact `GET` authentication and authorization gates.
 - **Host validation**: allowlist derived from deploy config (TLS domain + www + operator
   extras); off when nothing is configured (dev). Exempt the health endpoint — an IP-addressed
   LB probe must not take the site down to protect the word "ok".
@@ -61,6 +76,10 @@ still get metered (wrap security *inside* observability).
   subdomain under your eTLD+1 is equally trusted (otherwise restrict to `same-origin` and
   `none`). Don't rely on this for CSRF — it's depth, not the defense.
 - **CSRF**: see the taxonomy below. Cap the form body (`MaxBytesReader`) *before* parsing.
+- **Authenticate → Route/Scope Authorize → Schema/Input Validate**: run authentication (`401`)
+  and route/scope authorization (`403`) *before* rich schema, field, or conflict validation
+  (`400`/`409`/`422`) so unauthenticated or unauthorized callers never receive schema-shape or
+  uniqueness hints; reject duplicate query parameters and duplicate JSON object keys.
 - **Cache discipline (`no-store` vs. `bfcache`):** Any request carrying a credential
   (cookie, Authorization) or under `/api/` defaults to `Cache-Control: no-store`; public
   handlers set their own and win. Keep `no-store` strictly for sensitive/credentialed pages
@@ -162,9 +181,13 @@ legacy inline style= attributes — attribute styles can't execute script).
   Use `COOP: same-origin` + `COEP: require-corp` cross-browser (every subresource must send an
   explicit CORP header), or Chromium's `Document-Isolation-Policy: isolate-and-credentialless`.
   Skip if the app does not need `SharedArrayBuffer`.
-- **CORS (permission grant, not a defense):** Validate `Origin` against an explicit allowlist
-  and echo the matched origin with `Vary: Origin`; never combine `*` with
-  `Access-Control-Allow-Credentials: true`.
+- **CORS (permission grant, not a defense):** Validate `Origin` against an **exact-string
+  allowlist** and echo the matched origin with `Vary: Origin`; never combine `*` with
+  `Access-Control-Allow-Credentials: true`, **never allow `Origin: null`** (trivially forged via
+  sandboxed `<iframe sandbox>` and `data:` URIs), and **never match origins with regexes**:
+  unanchored `/\.example\.com/` matches `https://app.example.com.evil.net`, an unescaped
+  `/.example.com/` matches `https://evil-example.com`, and even an anchored suffix
+  (`/^https:\/\/[a-z0-9-]+\.example\.com$/`) admits every subdomain, including a taken-over one.
 - **Logout termination:** Send `Clear-Site-Data: "cookies", "storage", "cache"` on logout
   endpoints.
 - **WebAuthn / Passkeys (backend verification):** Use a vetted language-native FIDO2 library
@@ -176,102 +199,29 @@ legacy inline style= attributes — attribute styles can't execute script).
 
 Everything above stops a hostile *page* from abusing the user's browser. None of it stops a
 hostile *user* with a valid login and curl, or a request the server itself is tricked into
-making. These follow the same four principles: one owner, default-on, safe by construction,
-and a conformance test per claim.
+making. Full rules and conformance tests:
+[references/beyond-the-http-surface.md](references/beyond-the-http-surface.md). The core:
 
-### Object-level authorization (the most common real web vulnerability)
-
-- **Make the unscoped fetch inexpressible.** Handlers never load an object by ID alone. They
-  go through an accessor already bound to the caller (`store.For(session).Invoice(id)`) whose
-  query carries the owner/tenant predicate. A raw `GetByID` is not exported to handlers, so a
-  new handler cannot forget the check — the same move as the typed response writers.
-- **Deny by default at the route table.** Each route declares who may call it (anonymous,
-  any user, owner of `:id`, role). An undeclared route fails closed and fails the build.
-  Admin routes live on their own mux behind one guard, not sprinkled `if isAdmin`.
-- **One status for "not yours" and "not there"**: 404 for both, so IDs can't be enumerated by
-  the 403/404 difference. Unauthenticated is 401.
-- **No mass assignment.** Decode request bodies into explicit request structs with only the
-  client-settable fields; never bind JSON straight onto the stored model (`role`, `owner_id`,
-  `verified`, `balance` arrive in the body the day someone does).
-- **Conformance test — cross-tenant sweep:** enumerate every route with an ID parameter *from
-  the router* (so new routes are covered without anyone remembering), create the object as
-  user A, then call the route as user B and as nobody: expect 404 and 401 on every method.
-  A second sweep posts forbidden fields (`role`, `owner_id`) and asserts they did not change.
-
-### SSRF — every server-side fetch of a user-influenced URL
-
-Webhooks, link previews, import-from-URL, image proxies, PDF/screenshot renderers, and
-OIDC/metadata discovery all make the server a client the attacker aims. The targets are the
-cloud metadata service, loopback admin ports, and the private network.
-
-- **One outbound client owns these fetches** (source-scan test: no other file builds an HTTP
-  client for user-supplied URLs).
-- **Check the address you connect to, not the string you parsed.** Resolve, then validate the
-  *resolved IP* inside the dialer (Go: `net.Dialer.Control`; elsewhere a custom
-  connector/resolver) so DNS rebinding and alternate IP spellings (`2130706433`, `0177.0.0.1`,
-  `[::ffff:127.0.0.1]`) cannot slip past a string check. Deny loopback, RFC 1918,
-  link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT `100.64.0.0/10`, ULA `fc00::/7`,
-  IPv4-mapped and NAT64 forms of all of those, `0.0.0.0/8`, and multicast.
-- **Redirects re-enter the check** on every hop (or are disabled). `http`/`https` only, port
-  allowlist, connect and total timeouts, response size cap, no ambient credentials or
-  internal headers forwarded.
-- **Don't echo what you fetched.** Return a status, not the upstream body or error text, where
-  the feature allows it; a blind SSRF is far less useful than a reading one.
-- **Backstop in the network**, because the app check will someday have a bug: egress tier E1
-  and the metadata block (`harden` `references/firewall.md` §2.8), or route these fetches through an
-  allow-listing proxy such as Smokescreen.
-- **Conformance test:** a table of hostile URLs — loopback, metadata, `[::1]`, decimal and
-  octal IPs, a hostname that resolves to a private address, a public URL that redirects to a
-  private one — each must be refused by the owner client.
-
-### WebSockets and other long-lived channels
-
-- The CSRF gate does not run on a WebSocket upgrade (it is a GET), CORS does not apply, and
-  the browser attaches cookies to the handshake. **Check `Origin` against the exact allowlist
-  in the upgrade handler** — cross-site WebSocket hijacking is CSRF with a read channel.
-  Add the upgrade route to `routeGuards` with its own guard so it is not silently exempt.
-- Authorize each subscription and message, not just the connection: a socket opened before a
-  role change or logout must lose access. Re-check on a timer or close sockets on session
-  revocation.
-- Cap message size, messages per second, and connections per session; idle-timeout.
-- **Conformance test:** an upgrade with a foreign `Origin` is refused; a socket whose session
-  is revoked stops receiving.
-
-### Session lifecycle
-
-- Session IDs: ≥128 bits from the CSPRNG, opaque, **stored hashed** server-side (a database
-  leak is then not a session-hijack kit). Rotate at login and privilege change (above).
-- **Idle and absolute timeouts**, enforced server-side. **Logout and password change revoke
-  the server record** — clearing the cookie alone leaves a stolen copy valid. Offer "sign out
-  everywhere".
-- Self-contained tokens (JWT) used as sessions cannot be revoked: keep them minutes-short
-  with a server-side refresh you can revoke, pin the algorithm, and verify `aud`/`iss`.
-- **Recovery is an authentication path.** Reset tokens: single-use, short-lived, stored
-  hashed, bound to the account; build the link from configured origin, never the request's
-  `Host`; on use, revoke all sessions. Same generic response for known and unknown accounts.
-- Step-up (re-auth or passkey) for the actions that end an account: email/password change,
-  MFA removal, API-key creation, payout details.
-
-### Uploads, redirects, injection
-
-- **Uploads:** server-chosen storage name, outside any served directory; never the client's
-  filename or Content-Type. Serve via the "bytes you don't vouch for" writer, ideally from a
-  separate origin with no cookies. SVG and HTML are script. Re-encode images; extract archives
-  with entry-count, total-size and path checks (zip-slip, bombs — fuzz them, `harden-build`).
-- **Redirect targets** (`next=`, `return_to=`): accept only a path starting with one `/` and
-  not `//` or `/\`, or an allowlisted origin. OAuth: exact `redirect_uri` match, `state`, PKCE.
-- **Injection:** parameterized queries only; processes started with argument arrays, never a
-  shell string; templates are code and never come from users; no native deserialization of
-  request data. Source-scan test: no string-built SQL and no `sh -c` outside an allowlist.
-- **Paths from requests:** resolve, then verify the result is inside the intended root.
-
-### Security events worth logging
-
-Login success/failure, authorization denials (the 404s from the sweep above, tagged), CSRF
-and Origin rejections, rate-limit hits, SSRF-client refusals, recovery and MFA changes, admin
-actions — with actor, object ID and request ID, never secrets, tokens or bodies. A burst of
-authorization denials for sequential IDs is the signature of enumeration; alert on it
-(`harden` `references/host.md` §9).
+- **Object-level authorization:** handlers load objects only through a caller-bound accessor
+  (`store.For(session).Invoice(id)`); routes declare who may call them and undeclared routes
+  fail closed; 404 for both "not yours" and "not there", 401 for unauthenticated; explicit
+  request structs and public response DTOs (no mass assignment, no raw models). Cross-tenant
+  sweep: every ID route, called as another user, returns 404.
+- **SSRF:** one outbound client owns user-influenced fetches; validate the *resolved IP* in
+  the dialer (loopback, RFC 1918, link-local, CGNAT, ULA, mapped/NAT64 forms); redirects
+  re-enter the check; don't echo fetched bodies; backstop with egress firewall or Smokescreen.
+- **WebSockets:** check `Origin` against the exact allowlist in the upgrade handler; authorize
+  each subscription and message; cap size, rate and connections.
+- **Session lifecycle:** ≥128-bit IDs stored hashed; idle and absolute timeouts; logout and
+  password change revoke the server record; short JWTs with revocable refresh; DPoP/mTLS sender
+  binding; reset tokens single-use and built from the configured origin; step-up for
+  account-ending actions.
+- **Uploads, redirects, injection:** server-chosen names outside served dirs, served as
+  untrusted bytes; redirect only to one-slash paths or allowlisted origins; parameterized
+  queries and argv arrays; resolve request paths and check they stay inside the root.
+- **Security events & per-gate counters:** structured audit events (never secrets) and
+  `allow`/`deny` counters per gate by route template, so a fail-open gate shows as a zero-deny
+  anomaly.
 
 ## Compression — a security decision first
 
@@ -330,7 +280,8 @@ BREACH side channel: the compression ratio leaks the secret. Therefore:
    script/style? Register its hash (or nonce + `'strict-dynamic'`) and keep `report-to` wired.
 3. Any secret in the response body? Then it must not be on a compressed route. Logout route?
    Emit `Clear-Site-Data: "cookies", "storage", "cache"`.
-4. Input caps: body size, parameter validation to typed values, reject repeated params.
+4. Input/output contracts: body size cap, strict verb map (`405` on unmapped), explicit request
+   struct + explicit public response DTO, reject duplicate params/JSON keys, register in OpenAPI/IDL.
 5. Expensive work (KDF, upstream calls, big parse)? Rate-limit or entitle-gate in front.
    Fetches a URL the user influenced? Only through the SSRF-safe client. Redirects to a
    request-supplied target? Relative path or allowlist only.

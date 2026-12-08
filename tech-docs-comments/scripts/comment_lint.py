@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Lints staged Google Docs comments and replies for tech-docs-comments rules.
 
 Usage:
-  python3 comment_lint.py [--mode review|triage] [--markdown-converted] FILE...
+  ./comment_lint.py [--mode review|triage] [--markdown-converted] FILE...
 
 Supported inputs:
   - JSON (.json): list of comment objects or {"comments": [...]}, each with:

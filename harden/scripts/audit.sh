@@ -15,14 +15,14 @@
 # crontabs, command lines and configs, best effort. The report is still
 # sensitive: users, key fingerprints, topology, versions.
 #
-# Usage:  sudo bash audit.sh [--deep] [--no-docker] > audit-$(hostname)-$(date +%F).txt
+# Usage:  sudo ./audit.sh [--deep] [--no-docker] > audit-$(hostname)-$(date +%F).txt
 #   --deep       also verify packaged files (dpkg --verify / rpm -Va), package
 #                ownership of SUID and /usr/local binaries, and hash unmanaged
 #                executables (slow on big hosts)
 #   --no-docker  skip container inspection
 # Remote (never stage in /tmp: a predictable root-executed path there is a local privesc):
-#   D=$(ssh HOST 'umask 077; mktemp -d "$HOME/.harden-audit.XXXXXX"'); scp audit.sh "HOST:$D/"
-#   ssh -t HOST "umask 077; sudo bash '$D/audit.sh' > '$D/audit.txt'"; scp "HOST:$D/audit.txt" .; ssh HOST "rm -rf '$D'"
+#   D=$(ssh HOST 'umask 077; mktemp -d "$HOME/.harden-audit.XXXXXX"'); scp -p audit.sh "HOST:$D/"
+#   ssh -t HOST "umask 077; chmod 700 '$D/audit.sh'; sudo '$D/audit.sh' > '$D/audit.txt'"; scp "HOST:$D/audit.txt" .; ssh HOST "rm -rf '$D'"
 # Without root it still runs; root-only sections are marked incomplete.
 # Requires bash 4+, GNU coreutils/findutils, iproute2 (best effort elsewhere).
 
@@ -202,11 +202,12 @@ sensitive_port() {
     5432) echo postgres ;; 6432) echo pgbouncer ;; 6379 | 6380) echo redis ;; 26379) echo redis-sentinel ;;
     27017 | 27018 | 27019) echo mongodb ;; 9200 | 9300) echo elasticsearch ;; 5601) echo kibana ;;
     11211) echo memcached ;; 5672 | 15672 | 25672 | 4369) echo rabbitmq/epmd ;; 9092 | 2181) echo kafka/zookeeper ;;
-    8086) echo influxdb ;; 8123 | 9000 | 9004 | 9009) echo clickhouse/minio/php-fpm ;; 6333 | 6334) echo qdrant ;;
+    8086) echo influxdb ;; 8123 | 9000 | 9004 | 9009) echo clickhouse/minio/php-fpm ;; 9001) echo minio-console ;; 6333 | 6334) echo qdrant ;;
     8529) echo arangodb ;; 5984) echo couchdb ;; 7474 | 7687) echo neo4j ;; 9042) echo cassandra ;;
     9090) echo prometheus ;; 9100) echo node-exporter ;; 3000) echo grafana ;; 6443 | 10250) echo kubernetes ;;
     5000) echo registry ;; 8888) echo jupyter ;; 9443) echo portainer ;; 4222) echo nats ;; 1883) echo mqtt ;;
-    11434) echo ollama ;; 111) echo rpcbind ;; 2049) echo nfs ;; 139 | 445) echo smb ;; 631) echo cups/ipp ;;
+    11434) echo ollama ;; 111) echo rpcbind ;; 2049) echo nfs ;; 139 | 445) echo smb ;; 3260) echo iscsi-target ;;
+    4420 | 8009) echo nvme-of-tcp ;; 3205) echo isns ;; 623) echo ipmi/bmc ;; 631) echo cups/ipp ;;
     5353) echo mdns ;; 23) echo telnet ;; 21) echo ftp ;; 69) echo tftp ;; 161) echo snmp ;; 873) echo rsync ;;
     5900 | 5901) echo vnc ;; 3389) echo rdp ;; 25) echo smtp ;; 53) echo dns ;;
   esac
@@ -364,8 +365,8 @@ run 'systemctl list-units --type=service --state=running --no-pager --no-legend 
 run 'systemctl list-sockets --no-pager --no-legend 2>/dev/null'
 run 'systemctl list-timers --all --no-pager --no-legend 2>/dev/null | head -40'
 run 'systemctl --failed --no-pager --no-legend --plain 2>/dev/null'
-for s in avahi-daemon cups rpcbind nfs-server smbd nmbd xinetd inetd vsftpd proftpd tftpd-hpa snmpd \
-  bluetooth ModemManager rsync telnetd apport whoopsie; do
+for s in avahi-daemon cups rpcbind nfs-server smbd nmbd iscsid target tgt iscsitarget multipathd \
+  xinetd inetd vsftpd proftpd tftpd-hpa snmpd bluetooth ModemManager rsync telnetd apport whoopsie; do
   systemctl is-active --quiet "$s.service" 2>/dev/null && flag MEDIUM "service '$s' is running; remove or mask unless required"
 done
 if systemctl is-active --quiet cups-browsed.service 2>/dev/null; then
@@ -560,6 +561,94 @@ for k in /etc/ssh/ssh_host_*_key; do
   km=$(stat -c %a "$k")
   [ $((8#$km & 077)) -ne 0 ] && flag HIGH "SSH host private key $k has mode $km (want 600)"
 done
+sub "Block storage, encryption & swap spill"
+have lsblk && run 'lsblk -o NAME,TYPE,FSTYPE,SIZE,RO,MOUNTPOINTS 2>/dev/null; swapon --show 2>/dev/null'
+if have lsblk && have swapon; then
+  if lsblk -rn -o FSTYPE,TYPE 2>/dev/null | grep -qE '\bcrypto_LUKS\b|\bcrypt\b'; then
+    UNENC_SWAP=""
+    while read -r swname swtype _; do
+      [ -n "$swname" ] || continue
+      case "$swname" in /dev/zram*) continue ;; esac
+      bdev="$swname"
+      if [ ! -b "$bdev" ] && have findmnt; then
+        bdev=$(findmnt -no SOURCE -T "$swname" 2>/dev/null)
+        bdev=${bdev%%\[*}
+      fi
+      if [ -b "$bdev" ] && ! lsblk -rn -s -o TYPE "$bdev" 2>/dev/null | grep -qx 'crypt'; then
+        UNENC_SWAP="$UNENC_SWAP$swname($swtype) "
+      fi
+    done < <(swapon --noheadings --raw 2>/dev/null)
+    [ -n "$UNENC_SWAP" ] && flag MEDIUM "LUKS encrypted storage paired with unencrypted disk swap ($UNENC_SWAP) — plaintext memory/keys can spill to swap"
+  fi
+fi
+if [ -f /etc/iscsi/iscsid.conf ]; then
+  scm=$(stat -c %a /etc/iscsi/iscsid.conf 2>/dev/null)
+  if [ -n "$scm" ] && [ $((8#$scm & 007)) -ne 0 ]; then
+    if [ -r /etc/iscsi/iscsid.conf ] && grep -qiE '^\s*[^#].*password' /etc/iscsi/iscsid.conf 2>/dev/null; then
+      flag HIGH "/etc/iscsi/iscsid.conf is world-accessible ($scm) with active CHAP password entries (want 600)"
+    else
+      flag LOW "/etc/iscsi/iscsid.conf is world-accessible ($scm); tighten to 600 before configuring CHAP"
+    fi
+  fi
+fi
+if [ -r /etc/crypttab ]; then
+  awk '!/^\s*(#|$)/ && $3 != "" && $3 != "none" && $3 !~ /^\/dev\/(u?random|zero)$/ {print $3}' /etc/crypttab 2>/dev/null |
+    while read -r kf; do
+      [ -f "$kf" ] || continue
+      kfm=$(stat -c %a "$kf" 2>/dev/null)
+      [ -n "$kfm" ] && [ $((8#$kfm & 077)) -ne 0 ] && flag HIGH "LUKS keyfile $kf referenced in /etc/crypttab has mode $kfm (want 600)"
+    done
+fi
+sub "Network shares, NFS exports & database dumps"
+if [ -r /etc/fstab ]; then
+  FSM=$(stat -c %a /etc/fstab 2>/dev/null)
+  if [ -n "$FSM" ] && [ $((8#$FSM & 004)) -ne 0 ] &&
+    awk '!/^\s*(#|$)/ && $3 ~ /^(cifs|smb3)$/ && $4 ~ /(^|,)(pass(word|wd)?)=/ {found=1} END{exit !found}' /etc/fstab 2>/dev/null; then
+    flag HIGH "/etc/fstab is world-readable ($FSM) and contains inline CIFS/SMB password= options; move to a 0600 credentials= file"
+  fi
+fi
+NETMNTS=$(findmnt -rn -t nfs,nfs4,cifs,smb3 -o TARGET,FSTYPE,OPTIONS 2>/dev/null)
+if [ -n "$NETMNTS" ]; then
+  printf '%s\n' "$NETMNTS" | sed 's/^/  net-mount: /'
+  printf '%s\n' "$NETMNTS" | while read -r mtarget mfst mopts; do
+    case ",$mopts," in *,nosuid,*) ;; *) flag MEDIUM "network mount $mtarget ($mfst) lacks nosuid" ;; esac
+    case ",$mopts," in *,nodev,*) ;; *) flag MEDIUM "network mount $mtarget ($mfst) lacks nodev" ;; esac
+    case ",$mopts," in *,ro,*) case ",$mopts," in *,noexec,*) ;; *) flag LOW "read-only network mount $mtarget ($mfst) lacks noexec" ;; esac ;; esac
+    case "$mfst" in
+      cifs | smb3)
+        case ",$mopts," in *,vers=1.* | *,vers=2.*) flag HIGH "SMB mount $mtarget uses legacy protocol ($mopts); require vers=3.1.1" ;; esac
+        case ",$mopts," in *,seal,*) ;; *) flag MEDIUM "SMB mount $mtarget lacks 'seal' packet encryption" ;; esac
+        ;;
+    esac
+  done
+fi
+EXPORTS_TXT=$(grep -hvE '^\s*(#|$)' /etc/exports /etc/exports.d/*.exports 2>/dev/null)
+if [ -n "$EXPORTS_TXT" ]; then
+  printf '%s\n' "$EXPORTS_TXT" | head -20 | sed 's/^/  nfs-export: /'
+  printf '%s\n' "$EXPORTS_TXT" | grep -qE '\bno_root_squash\b' &&
+    flag HIGH "NFS export sets no_root_squash (remote root maps to local UID 0)"
+  printf '%s\n' "$EXPORTS_TXT" | awk '$1 ~ /^\/(|etc|root|boot|usr|var)$/ {found=1} END{exit !found}' &&
+    flag HIGH "NFS exports OS system directory (/, /etc, /root, /boot, /usr, or /var)"
+  printf '%s\n' "$EXPORTS_TXT" | grep -qE '(^|[[:space:]])\*\(' &&
+    flag HIGH "NFS export allows wildcard '*' clients"
+  if systemctl is-active --quiet nfs-server.service 2>/dev/null &&
+    ! printf '%s\n' "$EXPORTS_TXT" | grep -qE 'sec=krb5|xprtsec=(m?tls)'; then
+    flag MEDIUM "Active NFS export uses unencrypted UID-trusting AUTH_SYS without sec=krb5* or xprtsec=tls/mtls"
+  fi
+fi
+if systemctl is-active --quiet smbd.service 2>/dev/null && [ -r /etc/samba/smb.conf ]; then
+  SMB_CLEAN=$(sed -E 's/[;#].*$//' /etc/samba/smb.conf 2>/dev/null | grep -vE '^\s*$')
+  printf '%s\n' "$SMB_CLEAN" | grep -qiE '^\s*(guest\s+ok|public)\s*=\s*yes\b' &&
+    flag HIGH "Samba smbd has guest/public share access enabled"
+  printf '%s\n' "$SMB_CLEAN" | grep -qiE '^\s*(server\s+)?min\s+protocol\s*=\s*(NT1|LANMAN|CORE|SMB2)' &&
+    flag HIGH "Samba smbd permits legacy SMB1/SMB2 protocol; set server min protocol = SMB3"
+  printf '%s\n' "$SMB_CLEAN" | grep -qiE '^\s*(server\s+)?smb\s+encrypt\s*=\s*(required|mandatory)\b' ||
+    flag MEDIUM "Samba smbd does not enforce SMB3 encryption (server smb encrypt = required)"
+fi
+WR_DUMPS=$(find /tmp /var/tmp /srv /var/www -maxdepth 3 -xdev -type f \( -name "*.sql" -o -name "*.dump" -o -name "dump.rdb" \) -perm -0004 2>/dev/null | head -10)
+if [ -n "$WR_DUMPS" ]; then
+  flag HIGH "World-readable database dump(s) in temp/web dirs: $(printf '%s' "$WR_DUMPS" | tr '\n' ' ')"
+fi
 
 ###############################################################################
 sec "PACKAGES, REPOSITORIES, UNMANAGED SOFTWARE"
@@ -676,6 +765,9 @@ if have readelf; then
     if printf '%s\n' "$syms" | grep -qE '__asan_|__tsan_|__msan_|__ubsan_handle_'; then
       flag HIGH "ELF $bin ($scope) links a dev sanitizer runtime (weakened ASLR / env-var attack surface)"
     fi
+    if [ "$has_dyn" -eq 1 ] && printf '%s\n' "$dyn" | grep -qE '\(TEXTREL\)|\(FLAGS\).*\bTEXTREL\b'; then
+      flag MEDIUM "ELF $bin ($scope) contains TEXTREL writable text relocations"
+    fi
     if [ "$scope" = "listener" ] && [ "$pie" = "NO-PIE" ]; then
       flag MEDIUM "Network-listening ELF $bin is dynamically linked without PIE (ASLR disabled for main binary)"
     fi
@@ -710,16 +802,16 @@ if [ "$DOCKER" = 1 ] && have docker; then
     run 'docker network ls --format "{{.Name}}\t{{.Driver}}\tinternal={{.Internal}}\tipv6={{.IPv6}}"'
     run 'docker image ls --digests --format "{{.Repository}}:{{.Tag}}\t{{.Digest}}\t{{.CreatedSince}}" | head -40'
     sub "Containers"
-    DFMT='{{.Name}}|{{.Config.Image}}|{{.Config.User}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{json .HostConfig.CapAdd}}|{{.HostConfig.ReadonlyRootfs}}|{{json .HostConfig.SecurityOpt}}|{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{range $b}}{{$p}}@{{.HostIp}}:{{.HostPort}} {{end}}{{end}}{{end}}|{{range .Mounts}}{{.Source}}>{{.Destination}}:{{if .RW}}rw{{else}}ro{{end}} {{end}}|{{.HostConfig.PidsLimit}}|{{.HostConfig.Memory}}|{{range .Config.Env}}{{index (split . "=") 0}} {{end}}'
+    DFMT='{{.Name}}|{{.Config.Image}}|{{.Config.User}}|{{.HostConfig.Privileged}}|{{.HostConfig.NetworkMode}}|{{.HostConfig.PidMode}}|{{.HostConfig.IpcMode}}|{{json .HostConfig.CapAdd}}|{{.HostConfig.ReadonlyRootfs}}|{{json .HostConfig.SecurityOpt}}|{{range $p, $b := .NetworkSettings.Ports}}{{if $b}}{{range $b}}{{$p}}@{{.HostIp}}:{{.HostPort}} {{end}}{{end}}{{end}}|{{range .Mounts}}{{.Source}}>{{.Destination}}:{{if .RW}}rw{{else}}ro{{end}}{{if .Propagation}}:{{.Propagation}}{{end}} {{end}}|{{range .HostConfig.Devices}}{{.PathOnHost}} {{end}}|{{.HostConfig.PidsLimit}}|{{.HostConfig.Memory}}|{{range .Config.Env}}{{index (split . "=") 0}} {{end}}'
     NO_LIMITS=""
     TAG_ONLY=""
     for cid in $(docker ps -q 2>/dev/null); do
-      IFS='|' read -r name image user priv netm pidm ipcm capadd ro secopt ports mounts pids mem envnames \
+      IFS='|' read -r name image user priv netm pidm ipcm capadd ro secopt ports mounts devs pids mem envnames \
         < <(docker inspect --format "$DFMT" "$cid" 2>/dev/null)
       name=${name#/}
       printf '\n  [%s] image=%s user=%s privileged=%s net=%s pid=%s ro_rootfs=%s\n' "$name" "$image" "${user:-<image default>}" "$priv" "$netm" "${pidm:-private}" "$ro"
       printf '      cap_add=%s security_opt=%s pids_limit=%s memory=%s\n' "$capadd" "$secopt" "${pids:-none}" "$mem"
-      printf '      ports: %s\n      mounts: %s\n' "${ports:-none}" "${mounts:-none}"
+      printf '      ports: %s\n      mounts: %s\n      devices: %s\n' "${ports:-none}" "${mounts:-none}" "${devs:-none}"
       printf '      process users: %s\n' "$(docker top "$cid" -o user,pid,comm 2>/dev/null | awk 'NR>1{print $1"/"$3}' | sort -u | head -6 | tr '\n' ' ')"
       [ "$priv" = true ] && flag HIGH "container $name is privileged (full host device + capability access)"
       [ "$pidm" = host ] && flag HIGH "container $name shares the host PID namespace"
@@ -750,7 +842,16 @@ if [ "$DOCKER" = 1 ] && have docker; then
               flag HIGH "container $name mounts $src (root-equivalent; use a filtering socket proxy)"
             fi ;;
           / | /etc | /root | /home | /proc | /sys | /dev | /boot | /usr | /var/lib/docker | /run)
-            case "$mt" in *:rw) flag HIGH "container $name mounts host $src read-write" ;; *) flag MEDIUM "container $name mounts host $src" ;; esac ;;
+            case "$mt" in *:rw | *:rw:*) flag HIGH "container $name mounts host $src read-write" ;; *) flag MEDIUM "container $name mounts host $src" ;; esac ;;
+        esac
+        case "$mt" in
+          *:shared | *:rshared) flag HIGH "container $name mount $mt uses shared mount propagation (host mount-table exposure)" ;;
+        esac
+      done
+      for dv in $devs; do
+        case "$dv" in
+          /dev/sd* | /dev/nvme* | /dev/vd* | /dev/xvd* | /dev/dm-* | /dev/md* | /dev/loop* | /dev/mem | /dev/kmem | /dev/fuse | /dev/ipmi*)
+            flag HIGH "container $name passes raw host storage/memory/BMC device $dv" ;;
         esac
       done
       { [ "${mem:-0}" = 0 ] || [ -z "$pids" ] || [ "$pids" = "<nil>" ] || [ "$pids" = "<no value>" ] || [ "$pids" -le 0 ] 2>/dev/null; } && NO_LIMITS="$NO_LIMITS$name "
@@ -819,7 +920,7 @@ LOADED=$(awk '{print $1}' /proc/modules 2>/dev/null)
 printf '  loaded modules: %s\n' "$(printf '%s\n' "$LOADED" | grep -c .)"
 RISKY=""
 for m in dccp sctp rds tipc n_hdlc ax25 netrom x25 rose appletalk psnap p8022 can atm \
-  cramfs freevxfs jffs2 hfs hfsplus udf firewire_core thunderbolt usb_storage bluetooth; do
+  cramfs freevxfs jffs2 hfs hfsplus udf firewire_core thunderbolt usb_storage bluetooth ipmi_devintf nvmet; do
   printf '%s\n' "$LOADED" | grep -qx "$m" && RISKY="$RISKY$m "
 done
 [ -n "$RISKY" ] && flag LOW "rarely-needed attack-surface modules loaded: $RISKY"

@@ -82,6 +82,48 @@ lookup unless a matching **expression index** exists:
 | `WHERE name LIKE '%billing%'` *(leading wildcard on B-tree)* | Use trigram `GIN` index (`pg_trgm`), full-text `tsvector` / `FTS5`, or prefix `LIKE 'billing%'` |
 | Unindexed `FOREIGN KEY` child column (`order_items.order_id`) | **Always index FK columns** — otherwise `DELETE`/`UPDATE` on parent `orders` full-scans `order_items`! |
 
+### 3.3 Multi-Tenant Foreign Keys, `FORCE RLS` & Secondary/Vector Index Scoping
+
+A single-column `FOREIGN KEY (order_id) REFERENCES orders(id)` lets a confused-deputy
+handler insert an `order_items` row under `tenant_a` pointing to `tenant_b`'s order!
+Lock cross-tenant boundaries in both the relational schema and derived indexes:
+
+```sql
+CREATE TABLE orders (
+    tenant_id UUID   NOT NULL,
+    id        UUID   NOT NULL,
+    PRIMARY KEY (tenant_id, id)  -- or UNIQUE (tenant_id, id) if id is PK
+);
+
+CREATE TABLE order_items (
+    tenant_id UUID   NOT NULL,
+    id        UUID   NOT NULL PRIMARY KEY,
+    order_id  UUID   NOT NULL,
+    FOREIGN KEY (tenant_id, order_id) REFERENCES orders (tenant_id, id)
+);
+
+ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_items FORCE ROW LEVEL SECURITY;  -- required so table owner cannot bypass RLS!
+-- With RLS on and no policy the table is deny-all (owner included under FORCE):
+CREATE POLICY tenant_isolation ON order_items
+    USING (tenant_id = current_setting('app.tenant_id')::uuid)
+    WITH CHECK (tenant_id = current_setting('app.tenant_id')::uuid);
+-- Per transaction (pooled connections): SET LOCAL app.tenant_id = '<tenant uuid>';
+```
+
+* **Derived search, vector & metadata indexes:** Every external full-text
+  (`Elasticsearch`/`OpenSearch`), vector (`HNSW` in `pgvector`/`Qdrant`), and
+  object-metadata index **must** partition or pre-filter by `tenant_id` *before*
+  scoring. Post-filtering global top-$k$ ANN results leaks cross-tenant existence
+  and returns empty pages whenever another tenant's vectors crowd the neighborhood.
+
+### 3.4 Volume Encryption vs. Column AEAD & `HMAC` Blind Indexes
+
+| Layer | Protects Against | Blind Spots & Physical Ordering Rules |
+| --- | --- | --- |
+| **Volume / Disk / TDE (`LUKS2`, EBS, Cloud KMS)** | Stolen drives, RMA media, leaked raw disk snapshots | **`0` protection once mounted:** SQLi, compromised app credentials, DBAs, and shared buffer/log readers see full plaintext. Preserves normal B-tree range/sort scans. |
+| **Column / Application AEAD (`AES-256-GCM`, `XChaCha20-Poly1305`)** | SQL injection dumps, over-privileged DB roles, DBA snooping, unmasked replicas/logs | **1. Compress only when safe, and then before encrypting:** High-entropy ciphertext is incompressible (`1.00x` under `zstd`/`lz4`/TOAST), so compress-then-encrypt suits bulk data with no attacker-influenced content in the same compressed unit as a secret. Otherwise skip compression or pad to fixed-size buckets: compressed length leaks the secret (`CRIME`/`BREACH`).<br>**2. Bind row context in `AAD`:** Pass `(table_name, pk, tenant_id)` as Authenticated Additional Data so an attacker cannot swap encrypted blobs between rows.<br>**3. `HMAC-SHA256` Blind Index for `=`:** Store `email_bidx = HMAC_SHA256(pepper_key, NFKC_casefold(email))` in an indexed `BYTEA` column for $O(\log N)$ equality/uniqueness lookups (never blind-index low-entropy booleans/enums alone). |
+
 ---
 
 ## 4. Reading `EXPLAIN (ANALYZE, BUFFERS)` Like a Systems Engineer

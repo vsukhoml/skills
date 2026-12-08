@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Unit and end-to-end tests for patent_docket.py.
 
 Run from any working directory:
-  python3 <path>/patent_docket_test.py -v
+  <path>/patent_docket_test.py -v
 """
 
 from __future__ import annotations
@@ -731,14 +731,14 @@ class MainTest(unittest.TestCase):
   def test_subprocess_exit_codes(self):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     good = subprocess.run(
-        [sys.executable, str(_SCRIPT), '--pct-date', '2026-03-31',
+        [sys.executable, '-P', '-B', str(_SCRIPT), '--pct-date', '2026-03-31',
          '--today', '2026-11-27'],
         capture_output=True, text=True, check=False, env=env,
     )
     self.assertEqual(good.returncode, 0)
     self.assertTrue(good.stdout.startswith('PLANNING AID ONLY'))
     bad = subprocess.run(
-        [sys.executable, str(_SCRIPT), '--pct-date', '2026-3-31'],
+        [sys.executable, '-P', '-B', str(_SCRIPT), '--pct-date', '2026-3-31'],
         capture_output=True, text=True, check=False, env=env,
     )
     self.assertEqual(bad.returncode, 2)

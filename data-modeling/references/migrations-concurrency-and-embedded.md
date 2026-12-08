@@ -76,6 +76,24 @@ WHERE published_at IS NULL;
 * Downstream consumers **must** deduplicate on `outbox_events.id` (`at-least-once`
   delivery + idempotent consumer = effectively-once outcome).
 
+### 2.3 Federated Database + Object-Store Write & PITR Ordering
+
+Storing large blobs in S3/MinIO/GCS while tracking metadata in PostgreSQL/SQLite
+creates a cross-system consistency and Point-In-Time Recovery (`PITR`) hazard if
+objects are overwritten or deleted eagerly:
+
+1. **Write immutable blob *before* DB `COMMIT` (outside the transaction):** Stream
+   payload to an **immutable content-addressed key** (`blobs/<tenant_id>/<sha256>`)
+   or unique versioned UUID key first, verify its ETag/digest, and *then* `BEGIN
+   -> INSERT/UPDATE metadata_row(blob_key, sha256, byte_len) -> COMMIT`. Never
+   overwrite an existing `blob_key` in place!
+2. **Delay blob GC strictly past the DB PITR horizon:** When a row is updated or
+   deleted, mark the old `blob_key` in a `pending_blob_gc(blob_key, unreferenced_at)`
+   queue rather than calling `DeleteObject` immediately. Reap unreferenced blobs
+   **only** once `now() - unreferenced_at > db_pitr_retention_window + safety_margin`
+   (e.g., `35 days` for a `30-day` PITR window) — otherwise restoring the database
+   to `T - 4h` resurrects live rows pointing to permanently deleted `404` objects!
+
 ---
 
 ## 3. Plain-File Databases, Production `SQLite` & Firmware Storage
@@ -124,6 +142,7 @@ PRAGMA busy_timeout = 5000;         -- Wait up to 5s on writer lock instead of i
 PRAGMA foreign_keys = ON;           -- Default is OFF per connection!
 PRAGMA temp_store = MEMORY;
 PRAGMA cache_size = -32000;         -- 32 MiB page cache (negative = KiB)
+PRAGMA secure_delete = ON;          -- Zero all deleted content (incl. freelist) when storing tokens, secrets, or PII; FAST only zeroes when it adds no I/O
 ```
 
 * **Architecture rule for `SQLite` concurrency:** Open **1 dedicated `MAX_CONNS=1`
@@ -158,3 +177,40 @@ mid-erase silently corrupts device state!
    * If frequent counters exceed NOR flash endurance, move hot counters to `FRAM` /
      `.noinit` battery-backed SRAM or flush dirty deltas only on clean shutdown /
      coarse intervals.
+
+---
+
+## 4. MVCC / LSM / SSD Data Remanence & Envelope Crypto-Shredding
+
+Logical `DELETE` or `unlink()` **never erases physical bytes synchronously**:
+
+* **Relational MVCC + WAL (`PostgreSQL`, `InnoDB`):** `DELETE` only stamps `xmax`
+  on the heap tuple; plaintext persists in dead tuples until `VACUUM`, in full-page
+  WAL archives for weeks, and inside immutable historical snapshots.
+* **LSM-Trees (`ClickHouse`, `RocksDB`, `Cassandra`):** Tombstones hide keys on
+  read, while plaintext copies survive across immutable SSTables until bottommost
+  compaction rewrites them.
+* **`SQLite`, CoW FS & Flash FTL:** Deleted `SQLite` rows sit on the unzeroed B-tree
+  freelist unless `PRAGMA secure_delete = ON` (plus periodic `VACUUM INTO`) is
+  enabled — `FAST` overwrites only when that adds no I/O, so it purges b-tree
+  pages but leaves forensic traces on freelist pages, and either mode leaves old
+  page images in the `-wal` file until `PRAGMA wal_checkpoint(TRUNCATE)`;
+  beneath any OS file, `btrfs`/`zfs` CoW snapshots and SSD/NVMe FTL
+  wear-leveling retain old physical NAND pages invisible to `shred` or `dd`.
+
+**Architectural pattern for GDPR erasure & WORM ledgers:**
+1. **PII-Split or Per-Subject Envelope Crypto-Shredding:** Keep raw PII out of
+   append-only event logs, audit trails, and Parquet lakes — store a surrogate
+   `subject_id` pointing to a mutable subject table, **or** encrypt subject fields
+   under a per-subject/per-tenant `DEK` (AEAD) wrapped by a KMS `KEK`.
+   Destroying that single `DEK` crypto-shreds the subject's data across live
+   tables, WAL segments, and `COMPLIANCE`-locked backups in $O(1)$ without
+   mutating immutable storage — **only if no backup can recover the `DEK`**:
+   keep the wrapped `DEK`s in a KMS or key store *outside* the backed-up DB,
+   whose own backups expire within the erasure deadline. A wrapped `DEK` row
+   restored from a WORM backup plus the retained `KEK` (rule 2) un-shreds the
+   subject.
+2. **Archive key retention parity:** Never purge or auto-expire rotated `KEK`s or
+   non-shredded tenant `DEK`s before the **longest immutable backup / legal-hold
+   retention horizon expires** — deleting a retired key early permanently bricks
+   historical PITR and compliance restores.

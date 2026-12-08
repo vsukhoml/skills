@@ -29,17 +29,19 @@ into gamma-encoded 8-bit `sRGB(R, G, B)` in four deterministic steps:
 
 ### Strategy A: Build-Time / Script Codegen (Works in C, Go, Rust, C++, Swift, Kotlin, Zig, Python, TUI)
 
-Run [`../scripts/oklch_palette.py`](../scripts/oklch_palette.py) during token
-design or inside `build.rs` / `go generate` / `CMake` custom commands to emit
-strongly typed constants annotated with exact `OKLCh(L, C, h)` provenance and
-verified contrast ratios:
+Execute [`../scripts/oklch_palette.py`](../scripts/oklch_palette.py) **directly
+via its literal resolved path** (`#!/usr/bin/env -S python3 -P -B` — zero `VAR=val`
+or shell variables, zero `python3` prefix, zero chaining) during token design or
+inside `build.rs` / `go generate` / `CMake` custom commands to emit strongly
+typed constants annotated with exact `OKLCh(L, C, h)` provenance and verified
+contrast ratios:
 
 ```bash
-# Generate an 11-step perceptual ramp and emit Rust / C++ / Go / CSS / JSON:
-python3 scripts/oklch_palette.py ramp --name accent --hue 260 --chroma 0.19 --format rust
+<skill-dir>/scripts/oklch_palette.py ramp --name accent --hue 260 --chroma 0.19 --format rust
+```
 
-# Verify WCAG 2.2 + APCA Lc contrast between foreground and background colors:
-python3 scripts/oklch_palette.py check "oklch(0.24 0.015 260)" "oklch(0.97 0.005 260)"
+```bash
+<skill-dir>/scripts/oklch_palette.py check "oklch(0.24 0.015 260)" "oklch(0.97 0.005 260)"
 ```
 
 ### Strategy B: Inline Compile-Time / Init Helpers (`C++20 constexpr`, `Rust const fn`, `Go`)

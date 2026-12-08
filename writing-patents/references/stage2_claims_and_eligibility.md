@@ -5,7 +5,7 @@ the complete claim set first: every word in the specification and every
 reference numeral in the drawings exists to support and enable the claims.
 Keep the draft in a claims-only working file (numbered claims and nothing
 else) until the specification exists; the claims then move under `# CLAIMS`
-in `{slug}_application.md`. The set is not final at that point; the Stage 2B
+in `<slug>_application.md`. The set is not final at that point; the Stage 2B
 closing pass reopens it.
 
 * WM = WIPO Patent Drafting Manual, 2nd edition; printed page numbers. A
@@ -33,7 +33,7 @@ after a Stage 1 session:
    employer release). Ask whether any publication, launch, sale, or standards
    submission happened after the disclosure was written (`35 U.S.C. § 102`).
 2. **Synthesize the blueprint if no working note exists:** Do not force the
-   user back through Stage 1. Start `{slug}_working_note.md` from the
+   user back through Stage 1. Start `<slug>_working_note.md` from the
    template in `stage1_templates.md` and fill the eight fields of its claim
    strategy blueprint from the disclosure: Commercial purpose; Recommended
    filing vehicle (if pursued); Single actor; Claim 1 core (method); Core vs.
@@ -420,7 +420,7 @@ changed. Put on a skeptical Primary Examiner's hat and run every test:
 4. **`§ 112(b)`, `§ 112(f)` & Format Scan:** Run the linter (validation
    commands in `SKILL.md`) with `--mode claims` on the claims-only file
    while no specification exists, and with `--mode uspto` on
-   `{slug}_application.md` afterwards. Confirm that every `the X` has an
+   `<slug>_application.md` afterwards. Confirm that every `the X` has an
    antecedent, that each claim is one sentence, and that no forbidden claim
    word (Rule 8) or unintended nonce word (Rule 5) remains.
 5. **`§ 271(a)` Actor Scan:** Confirm one entity executes 100% of Claim 1 and

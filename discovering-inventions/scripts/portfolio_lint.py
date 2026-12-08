@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Linter for invention portfolios and 1-page Invention Briefs.
 
 Validates the two outputs of the discovering-inventions skill:

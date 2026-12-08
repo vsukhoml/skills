@@ -59,6 +59,21 @@ update reboots, less RAM.
 - **Compilers and network tools** (`gcc`, `make`, `nc`, `nmap`, `tcpdump`) on
   production hosts help attackers more than operators. Remove them from
   immutable/app hosts and keep them on a bastion.
+- **Bare-metal BMC / IPMI (`623/udp`, Redfish).** Never expose a Baseboard
+  Management Controller to production or public networks: disable IPMI-over-LAN
+  if unused, or isolate the BMC on a dedicated out-of-band management VLAN
+  reachable only via VPN/bastion. Disable IPMI `Cipher 0` (authentication
+  bypass) and anonymous/default accounts, and factory-wipe BMC configs and user
+  slots before decommissioning hardware.
+  - **In-band BMC access from host root** (reset BMC credentials, reflash):
+    unless local hardware monitoring needs them, add `install ipmi_si
+    /bin/false`, `install ipmi_devintf /bin/false` and `install
+    ipmi_msghandler /bin/false` to `/etc/modprobe.d/`. A `blacklist` line only
+    stops auto-loading; root can still `modprobe ipmi_si`. Or set
+    `kernel.modules_disabled=1` after boot (§4). Residual risk: root can still
+    reach the BMC through other paths (`/dev/mem`, raw I/O ports, another
+    driver) unless kernel lockdown (`lockdown=integrity`) is on, so the BMC
+    network isolation above remains the real control.
 
 ## 2. Updates and reboots
 
@@ -232,9 +247,37 @@ reboot policy explicitly.
   `dpkg-statoverride --update --add root root 0755 /usr/bin/<tool>`.
 - **Core dumps:** `fs.suid_dumpable=0`, plus `Storage=none` in
   `/etc/systemd/coredump.conf.d/` on production. Dumps contain secrets.
-- **Encryption at rest** on a VPS protects against disk-image theft and
-  snapshot leaks, not a running-host compromise. Ubuntu 26.04 makes TPM-backed
-  FDE generally available on bare metal. Use it for the threat it addresses.
+- **Network client mounts (when shared storage is genuinely required):**
+  - **NFSv4.2:** mount with `nfsvers=4.2,nosuid,nodev,_netdev,nofail` (add
+    `noexec` on `ro` and data shares) and enforce wire encryption + peer
+    authentication via `xprtsec=tls` / `xprtsec=mtls` (`tlshd`, Linux ≥ 6.4) or
+    `sec=krb5p`. Default `sec=sys` sends data in cleartext and trusts whatever
+    `uid`/`gid` a rogue client asserts.
+  - **SMB / CIFS:** mount with `vers=3.1.1,seal,nosuid,nodev,noexec,_netdev,nofail`
+    and `credentials=/etc/samba/creds/<share>` (`0600`, `root:root`) — **never**
+    put inline `password=` in world-readable `/etc/fstab`.
+  - **iSCSI & NVMe-oF initiators:** isolate traffic on a dedicated non-routed
+    storage VLAN. Require iSCSI mutual CHAP (`0600` `/etc/iscsi/iscsid.conf`)
+    **plus** WireGuard/IPsec or host `LUKS2` (**CHAP only authenticates session
+    login — disk blocks still cross the network in cleartext!**). On NVMe/TCP,
+    require bidirectional `DH-HMAC-CHAP` plus TLS 1.3 PSK (`tlshd`).
+- **Encryption at rest (`LUKS2`) & SSD/cloud sanitization:**
+  - Full-disk encryption protects against disk/snapshot theft and RMA leaks, not
+    a running-host compromise (Ubuntu 26.04 makes TPM-backed FDE standard on
+    bare metal). Format volumes with
+    `cryptsetup luksFormat --type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf argon2id`
+    (cap a single XTS key at `<= 256 TiB`), apply **`Compress -> Encrypt`**
+    ordering (ciphertext is incompressible), and use `zram` or ephemeral
+    encrypted swap so plaintext secrets never spill to unencrypted disk swap.
+  - Store `cryptsetup luksHeaderBackup` off-host (a damaged LUKS header makes
+    the entire volume unrecoverable), and **keep retired encryption keys in the
+    vault until every immutable backup encrypted under them expires**.
+  - **Why `shred` and `dd` fail on modern media:** file-level `shred`, `dd`, and
+    `blkdiscard` leave recoverable plaintext in SSD FTL wear-leveled spare
+    blocks, CoW filesystems (`btrfs`/`zfs`), and thin-provisioned cloud volumes.
+    Encrypt from day 0 with `LUKS2` so retirement is instant crypto-erase
+    (`cryptsetup erase` + `nvme sanitize -a 2` or `-a 4` on bare-metal NVMe),
+    and purge orphaned cloud volume snapshots and AMIs on decommission.
 
 ## 6. systemd service sandboxing: the best value per effort
 
@@ -290,14 +333,25 @@ is lighter, and as isolated for that threat model.
 - **Provider firewall** as the outer layer (`references/firewall.md`), plus
   provider-side **snapshots/backups**. See below for why backups are a
   security control.
-- **Backups are part of hardening.** Against ransomware and wipers they are the
-  control that matters.
-  - Encrypted.
-  - Off-host.
-  - **Immutable or append-only**: restic to a `--append-only` rest-server, or
-    S3 Object Lock. Credentials on the host must not be able to delete old
-    snapshots.
-  - Restore-tested on a schedule.
+- **Backups are part of hardening (cyber-recovery ≠ disaster recovery).** Against
+  ransomware, wipers, and slow-dwell intruders, ordinary HA replication and
+  rolling delta snapshots are not enough:
+  - **Encrypted, off-host, and immutable/append-only:** push restic to
+    `rest-server --append-only --private-repos --tls`, borg to `borg serve
+    --append-only`, or cross-account S3
+    `COMPLIANCE` Object Lock (`references/control-plane.md` §1). **Never leave a
+    backup target mounted (`/mnt/backup`) on production hosts** — pull from an
+    isolated backup host or push over an append-only channel where `prune` and
+    retention run out-of-band, so host root cannot delete history.
+  - **Independent full baselines + long GFS retention:** local or same-account
+    incremental snapshots that depend on a live base volume are DR tools, not
+    cyber-recovery backups, and short `7-day` rolling windows lose clean copies
+    when an attacker dwells before detonating. Keep periodic independent full
+    off-host baselines with grandfather-father-son (`GFS`) retention.
+  - **Clean-room restore:** restore-test on a schedule onto **clean, freshly
+    rebuilt or staged hosts**. After a suspected compromise, restore *validated
+    application data only* — never restore backed-up OS binaries, container
+    images, or `/etc` over an untrusted system.
 
 ## 8. Mandatory access control
 

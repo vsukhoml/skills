@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Unit tests for law_currency_check.py.
 
 Run from any working directory:
-  python3 <path>/law_currency_check_test.py -v
+  <path>/law_currency_check_test.py -v
 """
 
 from __future__ import annotations

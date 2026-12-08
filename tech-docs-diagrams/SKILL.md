@@ -4,7 +4,7 @@ description: >-
   Mermaid and Graphviz diagrams for technical docs and Google Docs: whether to
   add one, authoring, and review. Use for architecture, sequence, state, or
   topology diagrams. Not for data charts.
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Diagrams from source code for technical documents
@@ -186,13 +186,17 @@ pictures without editable diagram source.*
 
 ### Automated diagram lint
 
-Run the bundled linter on Markdown or diagram source files. Wrap intentional
-counterexamples between `<!-- diagram-lint: off -->` and
-`<!-- diagram-lint: on -->`:
+Run the bundled linter **directly via its literal resolved path** (`#!/usr/bin/env
+-S python3 -P -B` — zero `VAR=val` or shell variables, zero `python3` prefix, zero
+`&&`/`;`/`|`/`cd &&` chaining). Wrap intentional counterexamples between
+`<!-- diagram-lint: off -->` and `<!-- diagram-lint: on -->`:
 
 ```bash
-python3 {skill_dir}/scripts/diagram_lint.py draft.md
-python3 {skill_dir}/scripts/diagram_lint.py diagram.mmd
+<skill-dir>/scripts/diagram_lint.py draft.md
+```
+
+```bash
+<skill-dir>/scripts/diagram_lint.py diagram.mmd
 ```
 
 ### Manual checks

@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Unit and end-to-end tests for build_drawings_pdf.py.
 
 Run from any working directory:
-  python3 <path>/build_drawings_pdf_test.py -v
+  <path>/build_drawings_pdf_test.py -v
 """
 
 from __future__ import annotations

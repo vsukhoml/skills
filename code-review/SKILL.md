@@ -4,7 +4,7 @@ description: >-
   Multi-axis code review with parallel subagents: correctness, security, spec
   conformance, and design. Use when reviewing a diff, commit, branch, or pull
   request, or as a pre-merge gate.
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Multi-Axis Cold-Diff Code Review (`code-review`)
@@ -62,11 +62,12 @@ Locate the repository's ground-truth artifacts (do not complain if optional docs
 do not exist):
 
 1. **Domain language & architectural decisions:** Check `GLOSSARY.md` /
-   `GLOSSARY-MAP.md` (repo root or `docs/`) and `docs/adrs/` or `docs/adr/`.
-2. **Originating spec / plan / ticket:** Check in order:
-   * A spec/plan/issue path or ID supplied by the user;
-   * Commit message or PR references (`SPEC-NNNN`, `PLAN-NNNN`, `#123`, `!45`);
-   * Matching spec/plan files under `docs/specs/`, `docs/plans/`, or `specs/`.
+   `GLOSSARY-MAP.md` (repo root or `docs/`), `docs/DECISIONS.md` (`docs/decisions/`),
+   and any legacy `docs/adrs/` or `docs/adr/`.
+2. **Originating spec / DAG node / ticket:** Check in order:
+   * A spec, `dag.jsonl` node (`specctl.py brief <ID>`), or issue path/ID supplied by the user;
+   * Commit message or PR references (`SPEC-NNNN`, `DEC-NNNN`, `T-NNN`, `#123`, `!45`);
+   * Matching capability spec files under `docs/specs/` or `specs/`.
 3. **Documented coding standards:** Check `CODING_STANDARDS.md`,
    `CONTRIBUTING.md`, `.editorconfig`, and coding sections of `AGENTS.md`.
 4. **Dynamic Domain Specialist Gates (`docs/agents/gates/*.md` & `.claude/agents/`):**
@@ -101,17 +102,25 @@ surrounding invariants:
   formulas or mock internal collaborators instead of testing public seams).
 * **Budget:** `<= 350` words; classify each finding as `BLOCKING` or `WARNING`.
 
-### Axis 2: Spec, ADR & Glossary Conformance (Runs When Spec/ADR/Ticket Exists)
-* **Prompt focus:** Compare the diff cold against the originating spec/ticket,
-  governing ADRs, and `GLOSSARY.md`. Report:
+### Axis 2: Spec, Decision & Glossary Conformance (Runs When Spec/DEC/Ticket Exists)
+* **Prompt focus:** Compare the diff cold against the originating capability spec/ticket,
+  `DECISIONS.md` (or ADRs), and `GLOSSARY.md`. Report:
   1. Requirements, invariants, or error-table transitions missing or partial;
   2. Unrequested behavior / scope creep not grounded in the spec;
-  3. Contradictions with accepted ADRs or `GLOSSARY.md` (`Avoid:` synonyms used
+  3. Contradictions with accepted `DEC-NNNN` / ADRs or `GLOSSARY.md` (`Avoid:` synonyms used
      in new public identifiers);
-  4. Missing requirement traceability comments/test tags when the repo uses them.
-* Quote the exact spec/ADR requirement per finding. **Budget:** `<= 350` words;
-  classify as `BLOCKING` or `WARNING`. (If no spec/ADR/ticket exists, skip this
-  subagent and note `Spec axis: skipped (no originating spec/ticket)`.)
+  4. Missing traceability: tests that verify a `REQ`/`INV` must name its ID;
+     source `Governing:` comments are required only on hardened specs (any
+     spec without `track: lean`), never on lean ones.
+* **Requirement table:** Open with one row per `REQ`/`INV` the change governs:
+  `ID | met, partial, or missing | test that exercises it (file:name)`. Count an
+  item as met only when a test drives the changed code and asserts the result
+  the item states. A test that only names the ID, or asserts a mock, counts as
+  partial. A missing item is `BLOCKING`.
+* Quote the exact spec/ADR requirement per finding. **Budget:** `<= 350` words
+  besides the table; classify as `BLOCKING` or `WARNING`. (If no spec/ADR/ticket
+  exists, skip this subagent and note `Spec axis: skipped (no originating
+  spec/ticket)`.)
 
 ### Axis 3: Standards, Module Depth & Design Smells (Always Runs)
 * **Prompt focus:** Check the diff against documented repo standards plus the
@@ -119,6 +128,10 @@ surrounding invariants:
   [references/smell-and-bug-catalog.md](references/smell-and-bug-catalog.md).
   * **Repo overrides baseline:** Documented repo conventions always win; skip
     anything linters/formatters already enforce.
+  * **Comments & contracts:** Apply the Review Checklist table at the end of
+    `specs-readability/SKILL.md` to changed comments and public docstrings
+    (contradictory comments are `BLOCKING`). Pass its path rather than pasting
+    it. This replaces a separate `specs-readability` pass.
   * **Hard rule vs. judgment:** Breaches of explicit repo rules can be `WARNING`
     or `BLOCKING`; baseline smells and shallow-module observations are always
     labeled `JUDGMENT`. **Budget:** `<= 350` words.

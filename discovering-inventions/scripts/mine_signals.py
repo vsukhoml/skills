@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Friction-signal sampler for codebases, specs, and git history.
 
 Scans a local directory or file for places worth reading in an invention

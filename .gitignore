@@ -1,0 +1,6 @@
+# Python bytecode (scripts run with -B, but a stray python3 run can still write it)
+__pycache__/
+*.pyc
+
+# Third-party reference PDFs kept locally for research; not redistributed
+/*.pdf

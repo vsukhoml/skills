@@ -4,7 +4,7 @@ description: >-
   Writes and reviews technical documents: design docs, proposals, specs, ADRs,
   RFCs, READMEs, runbooks, release notes. Use when drafting, shortening, or
   reviewing one. Not for code or marketing copy.
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Writing technical documents for human readers
@@ -482,15 +482,26 @@ disputes a rule.
 
 ### Automated lint and preservation check
 
-Run `doc_lint.py` (at most 3 fix passes). Wrap intentional counterexamples
-between `<!-- doc-lint: off -->` and `<!-- doc-lint: on -->`:
+Run `doc_lint.py` (at most 3 fix passes) **directly via its literal resolved
+path** (`#!/usr/bin/env -S python3 -P -B` — one command per tool call, zero
+`VAR=val` or shell variables, zero `python3` prefix, zero `cd &&`/`&&`/`;`/`|`
+chaining). Wrap intentional counterexamples between `<!-- doc-lint: off -->` and
+`<!-- doc-lint: on -->`:
 
 ```bash
-python3 {skill_dir}/scripts/doc_lint.py draft.md
-python3 {skill_dir}/scripts/doc_lint.py --profile docs README.md
-python3 {skill_dir}/scripts/doc_lint.py --compare original.md draft.md
-python3 {skill_dir}/scripts/doc_lint.py --compare original.md draft.md \
-  --allow-restructure
+<skill-dir>/scripts/doc_lint.py draft.md
+```
+
+```bash
+<skill-dir>/scripts/doc_lint.py --profile docs README.md
+```
+
+```bash
+<skill-dir>/scripts/doc_lint.py --compare original.md draft.md
+```
+
+```bash
+<skill-dir>/scripts/doc_lint.py --compare original.md draft.md --allow-restructure
 ```
 
 Pass `--compare` on revisions of existing documents to verify heading, code,

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Deadline docket calculator for a self-filed US patent application.
 
 Computes the dated items a US self-filer dockets from a few known dates: the

@@ -4,7 +4,7 @@ description: >-
   Daily or on-demand review round over shared Google Docs: new comments,
   suggestions, text diffs, idle commenters. Use for scheduled or interactive
   doc review rounds.
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Daily and iterative review rounds for technical Google Docs
@@ -18,7 +18,7 @@ replies, pings, and resolutions only after the user approves specific action IDs
 or groups.
 
 Each rule below has a stable ID (RR1 to RR10). Run
-`{skill_dir}/scripts/review_round_collect.py` to execute discovery, Workspace
+`<skill-dir>/scripts/review_round_collect.py` to execute discovery, Workspace
 collection, cumulative diffs, staleness math, and linters in one call. Delegate
 prose and diagram rules to `writing-tech-docs` and `tech-docs-diagrams`. Use
 `tech-docs-comments` for all outgoing comments, replies, and resolutions.
@@ -225,12 +225,16 @@ Ready to resolve (agree) | Immediate   | Not applicable | Not applicable | `>= 0
 
 ### Single-call collector and linters
 
-Provide a read-only OAuth 2.0 token (`GOOGLE_OAUTH_ACCESS_TOKEN` or
-`--token-cmd`) covering Google Drive, Docs, and Calendar, then run:
+Pass `--token-cmd` one command (split with `shlex`, run without a shell) that
+prints a read-only OAuth 2.0 access token covering Google Drive, Docs, and
+Calendar; without it the collector falls back to `gcloud auth
+application-default print-access-token`, then `gcloud auth
+print-access-token`. Execute the script **directly by its literal resolved
+path** (zero inline `VAR=val` env assignments, zero `python3` prefix, zero
+chaining):
 
 ```bash
-python3 {skill_dir}/scripts/review_round_collect.py collect \
-  --output /tmp/review_round_report.json
+<skill-dir>/scripts/review_round_collect.py collect --token-cmd "<token-helper-command>" --output /tmp/review_round_report.json
 ```
 
 ### Manual checks

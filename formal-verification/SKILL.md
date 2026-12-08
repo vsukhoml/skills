@@ -4,7 +4,7 @@ description: >-
   Formal verification with TLA+, Quint, Alloy, Z3, Lean 4, Dafny, Verus, Kani,
   or CBMC. Use to model or prove state machines, protocols, concurrency, or
   tricky math, or to audit a spec or proof.
-last_updated: 2026-12-05
+last_updated: 2026-12-06
 ---
 
 # Formal Verification & Executable Specification (`formal-verification`)
@@ -18,9 +18,9 @@ oracle** *only* to the extent that the specification matches reality, platform
 assumptions hold at runtime, and proof loopholes are closed.
 
 Consult on demand:
-- [references/representations-and-templates.md](references/representations-and-templates.md) — idiomatic skeletons and tool-specific traps for `TLA+`/`Quint`, `Alloy 6`, `Z3`, `Lean 4` (`bv_decide` & executable reference oracles), `Dafny`, `Verus`, `Kani`, `CBMC`, and `Frama-C WP`.
+- [references/representations-and-templates.md](references/representations-and-templates.md) — idiomatic skeletons and tool-specific traps for `TLA+` (`TLC`, `warpspec`, `Apalache`)/`Quint`, `Alloy 6`, `Z3`, `Lean 4` (`bv_decide` & executable reference oracles), `Dafny`, `Verus`, `Kani`, `CBMC`, and `Frama-C WP`.
 - [references/modeling-patterns-and-pitfalls.md](references/modeling-patterns-and-pitfalls.md) — modeling networks, crash-recovery, fencing epochs, idempotency, and linearizability; defeating state-space explosion and SMT quantifier timeouts; counterexample forensics; and real-world post-mortems of why formally verified systems still ship critical bugs.
-- `scripts/proof_gate.py` — zero-dependency stdlib gate (`--list-rules`) that blocks `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`external_body`/`OMITTED` loopholes, bodyless Dafny axioms, disabled CBMC/Kani unwinding checks, and vacuous Alloy/TLA+/Z3 setups, and freezes spec contracts (`--freeze` / `--check-frozen`).
+- `scripts/proof_gate.py` — zero-dependency stdlib gate (`--list-rules`) that blocks `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`external_body`/`OMITTED` loopholes, untranslated PlusCal blocks, bodyless Dafny axioms, disabled CBMC/Kani unwinding checks, vacuous Alloy/TLA+/Z3 setups, unannotated TLC `.cfg` `CHECK_DEADLOCK FALSE`/`VIEW`/`SYMMETRY` shortcuts, and non-machine-closed or deterministic-`CHOOSE` TLA+ traps, and freezes spec contracts (`--freeze` / `--check-frozen`).
 
 ---
 
@@ -40,7 +40,7 @@ Adapt the entry steps to what the user actually has:
 | **2. Codebase bug hunt** | Existing concurrent, stateful, or algorithmic code | Mine `git log`/issues by bug mechanism (*bug archaeology*), write a `Model <-> file:line` correspondence map (`references/modeling-patterns-and-pitfalls.md`), check, and **reproduce every counterexample on unchanged code** before calling it a bug |
 | **3. PR / Diff race review** | Uncommitted diff, commit, or PR | Model *only* the changed transitions and shared state they touch; classify each finding as *introduced*, *pre-existing*, or *fixed* |
 | **4. Spec / proof audit** | Existing `.tla`, `.qnt`, `.als`, `.lean`, `.dfy`, `.rs`, or `.c` proof | Read-only review: run `scripts/proof_gate.py`, check 3-example spec sanity, non-vacuity, action coverage, and §6 boundary blind spots |
-| **5. Proof-guided simplification** | Passing model/proof + correspondence map; user asks *"do we need this lock/check/retry?"* | Prove guard implication or reachable-state refinement (re-checking liveness separately!) before deleting defensive code; **never** remove external trust-boundary validation based on internal invariants |
+| **5. Proof-guided optimization & simplification** | Passing baseline model/proof + correspondence map; user wants to cut a round-trip, relax a quorum, add a fastpath, or delete a lock/check/retry | Prove refinement (`OptimizedSpec => BaselineSpec`, e.g., `INSTANCE ... WITH` in TLC or equivalence in `Lean 4`/`Z3`) or guard implication — **re-checking liveness separately!** Never remove external trust-boundary validation based on internal invariants |
 
 ### When Formal Verification Pays vs. When to Use Another Tool
 
@@ -152,11 +152,17 @@ For every action or function $a$, specify all three clauses:
   function** (`decreases expr`) — an integer bounded below by `0` (or
   well-founded tuple) that strictly decreases on every iteration or recursive call.
 - **Reactive & distributed liveness (`P ~> Q`, `[]<>Q`):** Verify safety (`[]P`)
-  first. Add liveness only with explicit **fairness** (`WF_vars(A)` or
-  `SF_vars(A)`) restricted to internal scheduler or eventual message-delivery
-  actions — **never** attach fairness to client actions or crash actions, and
-  ensure fairness stays **machine-closed** (never ruling out valid finite
-  prefixes through prescient liveness constraints).
+  first (and check convergence `[]<>Converged` under bounded faults to catch
+  permanent split-brain wedges that safety invariants miss). Add liveness only
+  with explicit **per-actor, per-action fairness** (`\A n \in Nodes : WF_vars(Act(n))`,
+  or `SF_vars` when enabling guards flicker on/off across retries/contention —
+  **never** coarse `WF_vars(Next)` alone, which lets one chatty action starve
+  all others!) restricted to internal scheduler, recovery, or eventual delivery
+  actions (never client or crash actions). Keep `Spec == Init /\ [][Next]_vars /\ Fairness`
+  **machine-closed**: conjoin *only* `WF_vars`/`SF_vars` over sub-actions of
+  `Next` inside `Spec`, and put `~>`/`[]<>` goals exclusively in `PROPERTY`
+  (`FV016`). Never bound liveness runs with `.cfg` `CONSTRAINT` (put fault
+  caps in perturbation action guards instead).
 
 ### 7. Non-Vacuity & Reachability Witnesses
 Name `2–4` concrete milestones (`CanCommit`, `CanCancelPartialShipment`,
@@ -175,20 +181,21 @@ captures the bug class before climbing to interactive proof:
 | :--- | :--- | :--- | :--- |
 | **Bit-vector tricks, fixed-point / fee math, branchless/SIMD equivalence, config/policy SAT** | Quantifier-free `BitVec` / `LIA` (`SMT-LIB` / `Nat` lift) | **`Z3`** (`z3-solver`), **`Lean 4`** (`bv_decide` for bitwise/shifts/add; `BitVec.toNat` + `omega` for wide `*`/`/`/`%`) | `bv_decide` bit-blasts 64/128-bit bitwise/shift/add goals in `<1 s`, but SAT bit-blasting times out on wide variable `*`/`/` dividers — lift wide `mul`/`div` to `Nat` + `omega` (Lean) or to `Int` with an explicit overflow obligation (Z3) |
 | **Relational graphs, RBAC/ABAC delegation, topology invariants, memory consistency models** | First-order relational + linear temporal logic | **`Alloy 6`** | Instant visual counterexamples within a small scope (`for 5`, `1..10 steps`); bounded scope is bug-finding, not unbounded proof |
-| **Async / distributed protocols, retries, crashes, replication, leases, state machines** | Action + temporal state machines | **`TLA+`** (`TLC`, `Apalache`), **`Quint`**, **`Stateright`** (Rust), **`P`**, **`Hypothesis` `RuleBasedStateMachine`** (Python sim) | Gold standard for multi-node interleavings & crash/reorder races; keep bounds tiny (`2–4` nodes, `2` values) to prevent state explosion |
+| **Async / distributed protocols, retries, crashes, replication, leases, state machines** | Action + temporal state machines | **`TLA+` / `PlusCal`** (`TLC`, `warpspec` fast JIT/GPU accelerator + `conform`, `Apalache`), **`Quint`**, **`Stateright`** (Rust), **`P`**, **`Hypothesis` `RuleBasedStateMachine`** (Python sim) | Gold standard for multi-node interleavings & crash/reorder races; iterate fast & push `10^8+` bounds or NDJSON trace checks with `warpspec`, cross-check baseline sign-off in `TLC`, and escalate to `Apalache` or `TLAPS` only when symbolic/unbounded proofs are needed |
 | **In-process lock-free atomics, mutexes & async task interleavings** | Stateless concurrency model checking | **`loom`** / **`shuttle`** (Rust), **`GenMC`** / **`CDSChecker`** (C/C++) | Runs real source code across thread/memory-order permutations without separate spec translation |
 | **Bounded safety of real C/Rust/Python code** (parsers, framing loops, slices, zero panic/UB/overflow) | Bit-precise Bounded Model Checking (BMC) | **`Kani`** (Rust), **`CBMC`** (C/C++), **`CrossHair`** (Python) | Verifies production source directly up to unwind bound `K` (or unbounded with loop contracts); never disable unwinding checks, and pass `--unwinding-assertions` explicitly for CBMC before 6 |
 | **Unbounded imperative algorithms, mutable arrays/trees, OS/storage components** | Auto-active Hoare / separation logic + SMT | **`Dafny`**, **`Verus`** / **`Creusot`** (Rust), **`Frama-C WP`** (C) | Proves arbitrary lengths $N$; requires explicit loop invariants, frame clauses, variants, and trigger-clean quantifiers |
-| **Complex inductive algorithms, DSL/policy evaluators, crypto math, or cross-language Reference Oracles** | Dependent type theory / pure functional spec | **`Lean 4`** (+ `Charon`/`Aeneas` for safe Rust), **`SAW`** (crypto) | Maximum expressiveness + tiny trusted kernel; pair pure Lean 4 reference models with differential fuzzing against production code |
+| **Complex inductive algorithms, DSL/policy evaluators, crypto math, or cross-language Reference Oracles** | Dependent type theory / pure functional spec (or lifted ELF/ASM semantics when removing `rustc`/`clang` from the TCB) | **`Lean 4`** (+ `Charon`/`Aeneas` for safe Rust), **`SAW`** / **`HolBA`** (crypto/binary) | Maximum expressiveness + tiny trusted kernel; pair pure Lean 4 reference models with differential fuzzing (reserve full binary-level lifting for cryptographic/hypervisor cores) |
 
 **Tool availability & version pinning:** Probe installed binaries read-only
-(`z3`, `lean`, `lake`, `tlc`, `apalache-mc`, `quint`, `alloy`, `cargo-kani`,
+(`z3`, `lean`, `lake`, `tlc`, `warpspec`, `apalache-mc`, `quint`, `alloy`, `cargo-kani`,
 `verus`, `dafny`, `cbmc`, `frama-c`) before committing to one; ask user
 permission and install only from pinned, checksum- or signature-verified
-official releases (never unverified `curl | sh` scripts) before installing
-missing toolchains. Pin prover toolchains and library revisions together
-(`lean-toolchain` + `lake-manifest.json`, `tla2tools` version) so minor upgrades
-never break proofs.
+official releases or commit-pinned `--locked` builds (never unverified `curl | sh`
+scripts or unpinned runtime downloaders such as `warpspec install-nvrtc`) before
+installing missing toolchains. Pin prover toolchains and library revisions
+together (`lean-toolchain` + `lake-manifest.json`, `tla2tools` / `warpspec`
+version) so minor upgrades never break proofs.
 
 ---
 
@@ -209,39 +216,66 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
         satisfied by returning `[]`!).
      Flag kernel-opaque types (such as IEEE-754 `Float` in `Lean 4`) upfront
      rather than fighting unprovable real-arithmetic claims.
-   - **Freeze the spec (`proof_gate.py --freeze` or `git` baseline):** While
-     repairing a proof, you may strengthen *internal* loop/inductive invariants
-     and add helper lemmas, but **never weaken a postcondition/safety theorem or
-     strengthen a public caller precondition / environment assumption** without
-     explicit human approval.
+   - **Freeze & isolate the spec (`proof_gate.py --freeze` + `Specs/` vs. `Proofs/` split):**
+     On multi-file or multi-agent campaigns, put trusted types, semantics, and
+     target theorem signatures in held-out `Specs/` modules (read-only to prover
+     agents) and confine proof bodies/lemmas to `Proofs/` modules (`< 1%` human
+     review surface). While repairing a proof, strengthen *internal*
+     loop/inductive invariants and add helper lemmas, **never** weakening a
+     postcondition/safety theorem or tightening a caller precondition /
+     environment assumption.
+   - **Blind-Critic Spec-Amendment Gate (*Necessity, Safety, Minimality*):**
+     Stuck prover agents rationalize spec-weakening assumptions. If a spec edit
+     appears unavoidable, validate the proposal in a **fresh critic context**
+     (without failed proof logs) against all three criteria before asking the
+     human: *(a) Necessity* — backed by a concrete counterexample/disproof
+     (`theorem cex : ¬ Goal`), trace, or exact `file:line` mismatch (never *"proof
+     got stuck"*); *(b) Safety* — verified at every real caller/entry point; and
+     *(c) Minimality* — smallest localized diff, logged with a decision/deviation
+     ID (`DEC-NNNN` / `DEV-XX`).
 2. **Simulate / Try to Refute First, Prove Second:**
    - Test candidate implementations and conjectured lemmas with sub-second
      execution or random counterexample search (`#guard`, `#eval`, Lean
-     `plausible`, `quint run`, `TLC -simulate`, `RuleBasedStateMachine`) *before*
-     launching slow `Apalache`/`TLC` BFS runs or multi-lemma inductive proofs on
-     a false claim. When disproving a false claim, certify a closed negation
-     theorem (`theorem <name>_counterexample : ¬ Target`) or save the minimal
+     `plausible`, `quint run`, `warpspec sany` + `warpspec check --simulate --tlc-ints --json`,
+     `TLC -simulate`, `RuleBasedStateMachine`) *before* launching slow
+     `Apalache`/`TLC` BFS runs or multi-lemma inductive proofs on a false claim.
+     When disproving a false claim, certify a closed negation theorem
+     (`theorem <name>_counterexample : ¬ Target`) or save the minimal
      counterexample trace.
 3. **Prove Non-Vacuity & Action Coverage at Minimal Bounds:**
    - Start at tiny bounds (`2` nodes, `1–2` keys, `4`-byte buffers):
      - `Z3` / `SMT`: assert `solver.check(Pre) == sat` *before* checking
        `solver.check(Pre /\ Not(Post)) == unsat`.
-     - `TLA+` / `Quint`: check `TLC` exit code (`0` clean; `10` assumption;
-       `11` deadlock; `12` invariant; `13` liveness or action `PROPERTY`; `14`
-       assert; `75`/`150+` errors), confirm **every** action has `> 0` distinct
-       transitions in `TLC -coverage 1`, and verify reachability witnesses (an
-       inverted bait invariant that TLC must report violated).
+     - `TLA+` / `Quint`: check `TLC` / `warpspec check --tlc-ints --coverage --json`
+       exit code (`0` clean; `10` assumption / postcondition; `11` deadlock;
+       `12` invariant; `13` liveness or action `PROPERTY`; `14` assert;
+       `75`/`76`/`77`/`150+`/`255` errors), confirm **every** action has `> 0`
+       distinct transitions in `TLC -coverage 1` or `warpspec` `coverage`, and
+       verify reachability witnesses (an inverted bait invariant that the
+       checker must report violated).
      - `Alloy`: execute `run { ... }` witnesses before relying on `check { ... }`.
      - `Kani`: place `kani::cover!(...)` on key branches to confirm `SATISFIED`.
-4. **Run the Saboteur (Mutation) Gate:**
+4. **Run the Saboteur (Mutation & Historical-Bug) Gate:**
    - A passing proof that stays green when the code or transition is broken
-     proves nothing! Temporarily plant **one realistic bug** (comment out a
-     fencing check, flip `<=` to `<`, drop a message-id check, or break refund
-     arithmetic), re-run the checker/prover, and **verify it fails with a
-     counterexample or unproven VC**. Restore the fix immediately afterward.
+     proves nothing! Temporarily plant **one realistic bug** — on brownfield
+     codebases, **prefer re-introducing a real historical bug/CVE from `git log`**
+     (§1 *Bug Archaeology*) over a synthetic author-chosen tweak, otherwise
+     comment out a fencing check, flip `<=` to `<`, drop a message-id check, or
+     break refund arithmetic — re-run the checker/prover, and **verify it fails
+     with a counterexample or unproven VC**. Restore the fix immediately afterward.
 5. **Close the Proof & Run `scripts/proof_gate.py`:**
-   - Scale model bounds (using `SYMMETRY` sets only for `CHOOSE`-free safety!) or
-     complete inductive/loop proofs.
+   - Scale model bounds (using `SYMMETRY` sets only for `CHOOSE`-free safety in
+     `TLC` — or `warpspec check` when sound orbit-expanded temporal liveness is
+     needed — and `ALIAS` rather than unsound `VIEW` state-fingerprint
+     projections for trace formatting!) or complete inductive/loop proofs.
+   - **Two-tier TLA+ sign-off (`warpspec` accelerator + `TLC` reference TCB):**
+     `warpspec` (`v0.2.x`, Cranelift CPU JIT / CUDA PTX / Apple Metal) explores
+     `10^8`–`10^9` explicit states in seconds with zero JVM, **but** is still
+     pre-1.0 alpha. Counterexamples from `warpspec` are self-validating once
+     replayed on real code (Step 6), whereas a passing `ok` verdict **must** be
+     cross-checked on the final frozen `MCSpec.tla` at baseline small bounds in
+     Java `TLC` (confirming identical distinct-state counts) before final
+     sign-off.
    - In `Lean 4`, compile via dependency-aware
      `lake lean <file> -- -DwarningAsError=true` (not bare `lake env lean`,
      which trusts stale `.olean`s; Lean exits `0` on `sorry` warnings by
@@ -250,25 +284,46 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
      **only** when `bv_decide` is intentionally used — `bv_decide` evaluates
      its LRAT checker via compiled code; use `BitVec.toNat` + `omega` if a
      zero-native-trust proof is required). A `<thm>._native.native_decide.ax_*`
-     axiom means `native_decide` slipped in.
-   - Run the deterministic hygiene and frozen-spec gate on the spec, proof, and
-     run-script directories (it exits `2` when it finds no files or no
-     baseline, never a silent pass):
+     axiom means `native_decide` slipped in. On high-assurance or multi-agent
+     Lean proofs, run a **fresh-kernel export check** (`lean4export` +
+     `leanprover/comparator` or `lean4checker --fresh`) so verification never
+     trusts `.olean` caches or Lake plugins.
+   - Run the deterministic hygiene and frozen-spec gate directly via its `+x`
+     shebang (`#!/usr/bin/env -S python3 -P -B` — do **not** prepend `python3`,
+     environment/shell variables, or `&&`/`;`/`|` chaining; exits `2` when it
+     finds no files or no baseline):
      ```sh
-     python3 <skill-dir>/scripts/proof_gate.py --strict --check-frozen <paths>
+     <skill-dir>/scripts/proof_gate.py --strict --check-frozen <paths>
      ```
    - **Waivers need a human.** `fv-gate: allow FVxxx -- <reason>` comments
      silence one rule on one line; never add one without explicit approval.
      The report lists every waiver for review.
-   - **Freeze scope:** the gate freezes theorem statements, contracts
-     (`requires`/`ensures`, ACSL), spec functions, and model definitions, not
-     proof bodies or implementation code. In TLA+, Quint, and Alloy, name proof
-     scaffolding definitions `IndInv*`, `Inductive*`, `Aux*`, `Lemma*`, or
-     `*Helper*` so they stay editable after `--freeze`, as long as no frozen
-     item refers to them. New facts, signatures, assumptions, axioms, and
-     imports added after the freeze are blocked, and so is a frozen file
-     replaced by a symlink. In run scripts, even a comment that mentions an
-     unwinding-disabling flag is flagged; reword it.
+   - **Freeze scope (Rule 5 transitive closure):** the gate freezes theorem
+     statements, contracts (`requires`/`ensures`, ACSL), spec functions, model
+     definitions, and **every definition in the transitive closure of a frozen
+     statement**, string literals included — not proof bodies or unreferenced
+     implementation helpers. In Lean, the closure spans every file given to the
+     same run, so pass the whole proof tree. A reference matches every
+     declaration whose dotted name it could spell (`get!`, `x?`, `x'`, and
+     `«…»` names too), and the closure also takes in instances whose name or
+     signature it mentions (`@[instance] def` included) and notations or macros
+     whose token appears in it. `open`, `variable`, `include`, `omit`,
+     `import`, `attribute [instance]`, `macro_rules`, `elab`, and `elab_rules`
+     commands are always frozen. In TLA+, Quint, and Alloy, name proof scaffolding
+     definitions `IndInv*`, `Inductive*`, `Aux*`, `Lemma*`, or `*Helper*` so
+     they stay editable after `--freeze`, as long as no frozen item refers to
+     them; in TLA+, keep `Spec.tla` pure/frozen and put finite `Max*` bounds,
+     `CONSTRAINT`/`ACTION_CONSTRAINT`, `ALIAS`, and bait witnesses in a
+     companion `MCSpec.tla` (`EXTENDS Spec`). After the freeze, the gate blocks
+     new facts, signatures, assumptions, axioms, and imports; in Lean, new
+     `variable`/`include`/`omit`/`attribute [instance]`/`macro_rules`/`elab`/
+     `elab_rules` commands and any new non-theorem declaration a frozen statement could
+     resolve to (a shadowing `def`, an instance on a frozen type, a notation
+     reusing a frozen token). It also blocks a frozen file replaced by a
+     symlink, a Lean import of a local module the run does not scan (`--freeze`
+     refuses with exit `2`), and a snapshot from an older gate version (a human
+     re-approves, then re-freezes). In run scripts, even a comment that
+     mentions an unwinding-disabling flag is flagged; reword it.
 6. **Reproduce Counterexamples in Real Code Before Calling Them Bugs:**
    - Whenever a checker emits a counterexample trace, write down the minimal
      trace in domain terms and **reproduce it deterministically against unchanged
@@ -282,10 +337,20 @@ outer `timeout` (a hung repro test is often the deadlock you are hunting!):
 
 ---
 
-## 5. Bridging the Spec-to-Code Gap
+## 5. Model Lifecycle & Bridging the Spec-to-Code Gap
 
-A verified model in `specs/` that can drift silently from `src/` decays into
-shelfware. Wire at least one deterministic bridge into CI:
+A spec written at design time and never re-checked against the code drifts
+from it and rots into misleading shelfware. Declare the model's lifecycle
+explicitly upfront:
+
+- **Exploratory / Design-Time Snapshot:** Built to compare candidate designs,
+  validate an optimization, or refute a bug hypothesis. Archive alongside its
+  decision record (`DEC-NNNN` / ADR) tagged `status: exploratory-snapshot` and
+  **never** claim ongoing code conformance without re-validating.
+- **Living Specification (`SPEC-NNNN` / `INV-*`):** Guards a long-lived
+  subsystem; **must** maintain its `Model <-> file:line` correspondence map (so
+  edits to mapped files mark the spec/model `suspect`) **and** wire at least one
+  deterministic CI conformance bridge:
 
 1. **Direct Source Verification:** `cargo kani`, `cbmc --unwinding-assertions`,
    `verus`, `frama-c -wp -wp-rte`, or `loom` runs directly against production
@@ -295,15 +360,21 @@ shelfware. Wire at least one deterministic bridge into CI:
    its invariants, and run a property/fuzz harness (`10^5+` generated inputs or
    action sequences) asserting `prod_impl(s, cmd) == verified_oracle(s, cmd)`
    through $\alpha$.
-3. **Execution Trace Validation:** Instrument integration, fault-injection, or
-   deterministic-simulation tests to emit structured JSONL state/event traces,
-   and validate post-hoc that every recorded transition satisfies `Init` and
-   `[Next]_vars` of the `TLA+` / `Quint` / `P` specification.
-4. **Model-Based Testing (`MBT` State-Graph Replay):** Generate state-space
-   traces from the verified model (`TLC -dumpTrace json`, `quint --mbt`,
-   `fizzbee-mbt`, `Stateright`, `Hypothesis` `RuleBasedStateMachine`) and replay
-   each step against the real SUT through thin Action Adapters + `StateGetter`
-   assertions ($\alpha(\text{SUT}) == s_{\text{model}}$).
+3. **Execution Trace Validation (`MBTC` — preferred for distributed, async, DST & fault-injection systems):**
+   Instrument integration, chaos/fault-injection (targeting non-fatal error-handling
+   paths where >90% of catastrophic distributed failures originate), or
+   deterministic-simulation tests (`shuttle`, `turmoil`) to emit structured
+   NDJSON traces, and validate post-hoc that every recorded execution satisfies
+   `Init` and `[Next]_vars` (`warpspec conform Spec.tla Spec.cfg trace.jsonl --hidden 2 --json`,
+   `SpecTrace.tla` + `POSTCONDITION TraceAccepted` in
+   `references/representations-and-templates.md` §1, or `PObserve`). Survives
+   internal API refactors cleanly because it couples only to logged events/states.
+4. **Model-Based Testing (`MBTCG` State-Graph Replay — preferred for single-process engines with stable APIs):**
+   Generate state-space traces from the verified model (`TLC -dumpTrace json`,
+   `quint --mbt`, `fizzbee-mbt`, `Stateright`, `Hypothesis` `RuleBasedStateMachine`)
+   and replay each step against the SUT through thin Action Adapters + `StateGetter`
+   assertions ($\alpha(\text{SUT}) == s_{\text{model}}$). Avoid on fast-churning
+   internal APIs where step-adapter maintenance dominates.
 5. **1:1 Runtime Contract & Representation Guards (`check_rep()`):** Cross-reference
    the formal contract in comments on the concrete transitions and encode
    `ValidRep(s)`, `Pre_a`, and `Post_a` as runtime/debug invariant assertions
@@ -327,15 +398,21 @@ never *"this module/kernel is formally verified"*:
 2. **Proven properties:** exact safety, functional, confidentiality, or bounded
    depth claims proved (and which claims — liveness, side channels, access
    control, binary translation — were *not* proved for this target).
-3. **Assumed environment & TCB:** compiler, linker, assembly/FFI
-   glue, hardware/OS/DB semantics, and boot/init preconditions assumed true.
+3. **Assumed environment, TCB & `DEV-XX` deviations:** compiler, linker,
+   assembly/FFI glue, hardware/OS/DB semantics, boot/init preconditions assumed
+   true, and an explicit **`DEV-XX` deviation catalog** recording every model
+   idealization (e.g., random-oracle hash, bounded epochs, omitted side channels)
+   with its residual risk.
 4. **Unverified perimeter & empirical tests:** what sits outside the proof and
-   which fuzzers, hardware/integration tests, and runtime assertions guard it.
+   which fuzzers, differential TCB-semantics tests (validating ISA/DB/network
+   models against emulators or real engines), integration tests, and runtime
+   assertions guard it.
 
 **Simulation $\neq$ Proof wording rule:** When randomized simulation or bounded
-sampling (`quint run`, `TLC -simulate`, `plausible`, `shuttle`, `Hypothesis`)
-passes without exhaustive proof, report *"no counterexample observed in N runs
-(depth <= D)"* — **never** *"verified"* or *"the invariant holds"*.
+sampling (`quint run`, `warpspec check --simulate`, `TLC -simulate`, `plausible`,
+`shuttle`, `Hypothesis`) passes without exhaustive proof, report *"no
+counterexample observed in N runs (depth <= D)"* — **never** *"verified"* or
+*"the invariant holds"*.
 
 ### Six Structural Blind Spots to Audit on Every Verified System
 
@@ -344,7 +421,7 @@ passes without exhaustive proof, report *"no counterexample observed in N runs
 | **1. Omitted / invisible state ($\Sigma$ gap)** | Isolation, non-interference, and `UNCHANGED` hold *only* over variables in $\Sigma$. Unmodeled CPU/hypervisor registers (debug, PMU, FPU, IRQ/GIC), thread-locals, OS descriptors, or caches leak state or halt the host unseen. | Enumerate platform state exhaustively (deny/trap-by-default on unknown registers, flags, or fields) rather than allow-listing only modeled fields. |
 | **2. Entry/exit glue & ABI contracts** | Assembly stubs, FFI/JNI/CGO shims, deserializers, and compiler ABI rules (e.g., x86 `DF = 0` and `NT = 0` on kernel entry, full status-register widths, pointer aliasing) sit outside source proofs. | Sanitize all untrusted flags, registers, and lengths at entry before C/Rust runs; fuzz, sanitize, and integration-test every FFI/syscall/entry stub. |
 | **3. Unverified `Init`, boot & migrations** | Inductive proofs assume `Init(s_0)` holds when steady-state code starts. Relying on bootloaders, config loaders, or DB migrations to leave state clean voids every theorem when `s_0` violates `Init`. | Actively initialize all trap/control registers and invariants during startup (`Init`), and assert `ValidRep(s_0)` at runtime before accepting traffic. |
-| **4. Idealized hardware & platform axioms** | Proofs verify a *model* of the platform: `word64` ignores x86-64 non-canonical address faults; unified-memory axioms ignore stale I-caches (`fence.i`), wrong-ASID/VMID TLB flushes, DMA/IOMMU caches, active timers on deleted objects, or `Execute` implying `Read`. | Audit every platform/DB/network axiom against hardware/engine errata and manuals; pair abstract proofs with real-silicon / real-engine integration tests on teardown, unmap, and boundary values. |
+| **4. Idealized hardware & platform axioms** | Proofs verify a *model* of the platform: `word64` ignores x86-64 non-canonical address faults; unified-memory axioms ignore stale I-caches (`fence.i`), wrong-ASID/VMID TLB flushes, DMA/IOMMU caches, active timers on deleted objects, or `Execute` implying `Read`. | Differentially test trusted platform/ISA/DB semantics against reference emulators or real engines (e.g., QEMU/Sail, SQLite/Postgres); log intentional idealizations as `DEV-XX` entries and integration-test teardown/unmap boundaries. |
 | **5. Configuration, `#ifdef` & fastpath drift** | Proofs check one preprocessed build (`X64` slowpath-only, single-core, or without IOMMU/hypervisor). Enabling an unverified fastpath, SMP lock, `#ifdef`, or compiler flag ships unproven code paths. | Pin the exact verified flag matrix in CI; treat unverified `#ifdef`/fastpath/SMP branches as untrusted code requiring full fuzz, race (`TSan`/`loom`), and differential testing. |
 | **6. Side channels, DoS & metastability** | Functional/safety proofs ignore microarchitectural timing/cache/PMU channels, IRQ livelocks from unstopped timers, resource exhaustion, and retry-induced load collapse. | Pair proofs with constant-time binary checks (e.g., `ctgrind` / `dudect`) for secrets, explicit resource/timer teardown checks, and queueing/load simulations. |
 

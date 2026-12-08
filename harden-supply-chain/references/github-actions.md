@@ -49,8 +49,26 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Test, coverage, and fuzz regression corpus (see harden-build)
         run: npm test
+      - name: Build reproducible dist/ artifacts, SBOM, and checksums
+        # Compile here under contents: read ONLY — never inside the privileged release job.
+        run: |
+          make dist
+          syft dir:dist -o cyclonedx-json=sbom.cdx.json
+          sha256sum dist/* > dist.sha256
       # For compiled binaries (C/C++/Rust/Go/native wheels), also run ASan/UBSan + race tests
-      # in a matrix job and verify production ELFs with: bash check-elf.sh --strict dist/
+      # in a matrix job and gate production ELFs directly:
+      - name: Verify production ELF hardening
+        run: <harden-build-dir>/scripts/check-elf.sh --strict -- dist
+      - name: Upload immutable release artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@<full-commit-sha> # vX.Y.Z
+        with:
+          name: release-artifacts
+          path: |
+            dist/*
+            dist.sha256
+            sbom.cdx.json
+          if-no-files-found: error
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -60,18 +78,27 @@ jobs:
     permissions:
       contents: write             # create the GitHub release
       id-token: write             # OIDC: keyless signing + cloud/registry auth without stored secrets
-      attestations: write         # build provenance
+      attestations: write         # SLSA build provenance + signed SBOM attestations
       packages: write             # push to GHCR
     steps:
-      - uses: actions/checkout@<full-commit-sha> # vX.Y.Z
+      # NO actions/checkout and NO make/build scripts here: untrusted Makefiles, build.rs,
+      # or compiler plugins must never execute while id-token: write or contents: write is active.
+      - uses: actions/download-artifact@<full-commit-sha> # vX.Y.Z
         with:
-          persist-credentials: false
-      - name: Build
-        run: make dist
+          name: release-artifacts
+      # ELF hardening is gated in the unprivileged build job (no checkout here, so no
+      # check-elf.sh); the checksum check proves these are the artifacts it verified.
+      - name: Verify artifact checksums across job boundary
+        run: sha256sum -c dist.sha256
       - uses: actions/attest-build-provenance@<full-commit-sha> # vX.Y.Z
         with:
           subject-path: 'dist/*'
-      # Publish to npm/PyPI with trusted publishing (OIDC) — no long-lived NPM_TOKEN/PYPI_TOKEN secrets.
+      - uses: actions/attest-sbom@<full-commit-sha> # vX.Y.Z (signed CycloneDX/SPDX SBOM for non-container releases)
+        with:
+          subject-path: 'dist/*'
+          sbom-path: 'sbom.cdx.json'
+      # Publish dist/* to GitHub Releases / npm / PyPI with trusted publishing (OIDC) —
+      # no long-lived NPM_TOKEN/PYPI_TOKEN secrets and no build scripts re-executed.
 ```
 
 Resolve a tag to its commit SHA, and let bots keep the pins fresh:
@@ -94,7 +121,9 @@ gh api repos/actions/checkout/commits/v5 --jq .sha     # tag → commit (works f
 | No `${{ github.event.* }}` inside `run:`; pass through `env:` | Script injection via PR titles, branch names, issue bodies |
 | Secrets only in protected `environment:`s, with required reviewers and tag rules | Any branch or PR workflow exfiltrating deploy secrets |
 | OIDC (`id-token: write`) to cloud providers, registries and npm/PyPI trusted publishing | Long-lived tokens to steal. A token theft yields minutes of access, not months. |
-| Separate build and release jobs; release runs only on protected tags | Untrusted build steps touching signing or publishing credentials |
+| Separate `build` (`contents: read`) and `release` jobs; `release` downloads `dist/*` without running build scripts and runs only on protected tags | Compromised `Makefile`, `build.rs`, or compiler plugin inheriting `id-token: write` / `contents: write` to mint OIDC tokens or sign poisoned artifacts |
+| Require fork-PR workflow approval for **all outside collaborators** (`all_external_contributors`), default `GITHUB_TOKEN` to `read`, and set `can_approve_pull_request_reviews: false` | Returning outside contributors running unreviewed workflows on fork PRs, or a compromised workflow self-approving a PR to bypass branch protection |
+| Gate lockfile PRs with SHA-pinned `actions/dependency-review-action`, `cargo deny`, or `cargo vet` | Known-vulnerable, unvetted, license-incompatible, or newly squatted transitive packages landing in lockfiles on a PR |
 | Self-hosted runners: ephemeral, single-use, never for public repos | Persistence on runners; fork PRs executing on your infrastructure |
 | Treat caches as untrusted across trust boundaries | Cache poisoning from PR workflows into release builds |
 | Static analysis of workflows: `zizmor .github/workflows` (and in CI) | Catches all of the above before merge |

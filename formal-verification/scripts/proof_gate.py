@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Deterministic proof-hygiene, non-vacuity, and frozen-spec gate.
 
 Scans formal models, proof modules, solver scripts, and prover run commands
@@ -10,19 +10,22 @@ in quoted variables.
 
   FV000 (BLOCKING)  Inline `fv-gate: allow` waiver missing `-- <reason>`
   FV001 (BLOCKING)  Lean 4 `sorry`, `admit`, or `sorryAx` proof hole
-  FV002 (BLOCKING)  Lean 4 `axiom`, `unsafe`, `@[extern]`, `@[implemented_by]`, `#exit`, `run_cmd`, or `debug.skipKernelTC`
+  FV002 (BLOCKING)  Lean 4 `axiom`, `unsafe`, `extern`/`implemented_by` attribute, `#exit`, `run_cmd`/`run_elab`/`run_meta`, or `debug.skipKernelTC`
   FV003 (CHECK)     Lean 4 `native_decide`, `Lean.ofReduceBool`, or `Lean.trustCompiler` (trusts compiled code)
   FV004 (BLOCKING)  Dafny `assume`, `{:axiom}`, `{:verify false}`, bodyless `lemma`/`method`, or bodyless `function`/`predicate` with `ensures`
   FV005 (BLOCKING)  Rust (Verus/Creusot/Prusti) `admit`, `assume`, `assume_specification`, `external*`, `#[trusted]`, or `todo!`/`unimplemented!`
   FV006 (BLOCKING)  Rust (Kani) `kani::assume(false)` vacuous path kill
-  FV007 (BLOCKING)  TLA+ `OMITTED` proof or `.cfg` with no `INVARIANT`/`PROPERTY`
-  FV008 (CHECK)     TLA+ `.cfg` `CHECK_DEADLOCK FALSE` without inline `\\*` rationale
+  FV007 (BLOCKING)  TLA+ `OMITTED` proof, untranslated or untranslatable PlusCal algorithm, or `.cfg` with no `INVARIANT`/`PROPERTY`/`POSTCONDITION`
+  FV008 (CHECK)     TLA+ `.cfg` `CHECK_DEADLOCK FALSE` (same or split lines) without inline `\\*` rationale
   FV009 (CHECK)     Alloy `.als` has `check` command(s) but zero `run` non-vacuity witnesses
-  FV010 (BLOCKING)  Unwinding checks disabled (`--no-unwinding-assertions`, `--partial-loops`, `--no-unwinding-checks`) or ACSL `admit` / `assumes \\false`
+  FV010 (BLOCKING)  Unwinding/TLA+ checks disabled (`--no-unwinding-assertions`, `--partial-loops`, `--no-unwinding-checks`, `--no-invariants`, `--unsafe-symmetry-liveness`) or ACSL `admit` / `assumes \\false`
   FV011 (CHECK)     Z3 Python script proves (`unsat` / `prove`) without an asserted `sat` non-vacuity witness
   FV012 (CHECK)     Lean 4 `elab`/`macro`/`notation`/local-instance override, or `Classical.choose` outside a theorem
-  FV013 (BLOCKING)  Frozen specification item or frozen file modified or deleted (`--check-frozen`)
-  FV014 (CHECK)     `cbmc` run without explicit `--unwinding-assertions` (default only since CBMC 6), or default checks disabled
+  FV013 (BLOCKING)  Frozen specification item or frozen file modified or deleted, new constraint added, unscanned
+                    local Lean import, or snapshot from an older gate version (`--check-frozen`)
+  FV014 (CHECK)     `cbmc` run without explicit `--unwinding-assertions`, default checks disabled, or `warpspec` `--no-deadlock` / exhaustive `--skip-liveness`
+  FV015 (CHECK)     TLA+ `.cfg` `VIEW` or `SYMMETRY` state-space reduction without inline `\\*` rationale
+  FV016 (CHECK)     TLA+ spec conjoining `[][...]_` with `~>`/`[]<>` (non-machine-closed), or `CHOOSE ... : TRUE` in primed action
 
 Waived findings (`fv-gate: allow FVxxx -- <reason>`) are never silent: they are
 listed in every report so a human can approve or reject each waiver.
@@ -36,6 +39,7 @@ Exit codes:
 
 import argparse
 import ast
+import bisect
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 import difflib
@@ -50,10 +54,12 @@ import sys
 import tempfile
 from typing import Final, Never, override
 
-VERSION: Final = "1.3.0"
+VERSION: Final = "1.8.0"
 MAX_FILE_BYTES: Final = 8 * 1024 * 1024  # 8 MiB safety cap per file
 DEFAULT_FROZEN_PATH: Final = ".fv-frozen.json"
-MANIFEST_VERSION: Final = 3
+# 4: cross-file Lean closure (instances, notations, `open`, `variable`/`include`, imports), string
+# literals kept in frozen values. Older snapshots froze fewer items and are refused, never extended.
+MANIFEST_VERSION: Final = 4
 
 _SOURCE_KINDS: Final = frozenset({".lean", ".dfy", ".rs", ".tla", ".cfg", ".qnt", ".als", ".c", ".h", ".py"})
 _COMMAND_KINDS: Final = frozenset({".sh", ".mk", ".yml", ".yaml", ".toml"})
@@ -61,6 +67,8 @@ _COMMAND_NAMES: Final = frozenset({"Makefile", "GNUmakefile", "makefile", "justf
 
 _SKIP_DIRS: Final = frozenset({
     ".git",
+    ".worktrees",
+    "worktrees",
     ".lake",
     ".venv",
     "venv",
@@ -132,7 +140,8 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV002",
         Severity.BLOCKING,
         ".lean",
-        "Lean module uses `axiom`, `unsafe`, `@[extern]`, `@[implemented_by]`, `#exit`, `run_cmd`, or `debug.skipKernelTC`.",
+        "Lean module uses `axiom`, `unsafe`, an `extern`/`implemented_by` attribute, `#exit`, `run_cmd`/`run_elab`/`run_meta`, "
+        "or `debug.skipKernelTC`.",
     ),
     RuleSpec(
         "FV003",
@@ -158,13 +167,15 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV007",
         Severity.BLOCKING,
         ".tla,.cfg",
-        "TLA+ proof contains `OMITTED` or `.cfg` specifies neither `INVARIANT` nor `PROPERTY`.",
+        "TLA+ proof contains `OMITTED`; a PlusCal algorithm lacks a following `BEGIN`/`END TRANSLATION` block defining "
+        "`Init`, `Next`, and `Spec`, is preceded by other `--algorithm`/`--fair` text, or is not the file's first algorithm; "
+        "or a `.cfg` has no `INVARIANT`/`PROPERTY`/`POSTCONDITION`.",
     ),
     RuleSpec(
         "FV008",
         Severity.CHECK,
         ".cfg",
-        "TLC `.cfg` sets `CHECK_DEADLOCK FALSE` without an inline `\\*` justification comment.",
+        "TLC `.cfg` sets `CHECK_DEADLOCK FALSE` (on one line or split across lines) without an inline `\\*` justification comment.",
     ),
     RuleSpec(
         "FV009",
@@ -176,8 +187,8 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV010",
         Severity.BLOCKING,
         ".c,.h,run commands",
-        "Run command disables unwinding checks (`--no-unwinding-assertions`, `--partial-loops`, Kani "
-        "`--no-unwinding-checks`), or ACSL annotation uses `admit` / `assumes \\false`.",
+        "Run command disables unwinding or TLA+ checks (`--no-unwinding-assertions`, `--partial-loops`, Kani "
+        "`--no-unwinding-checks`, warpspec `--no-invariants` / `--unsafe-symmetry-liveness`), or ACSL uses `admit` / `assumes \\false`.",
     ),
     RuleSpec(
         "FV011",
@@ -195,40 +206,103 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV013",
         Severity.BLOCKING,
         "all",
-        "Frozen specification item or frozen file was modified or deleted (`--check-frozen`).",
+        "Frozen specification item or frozen file was modified or deleted, a constraint or shadowing declaration was "
+        "added, a scanned Lean file imports an unscanned local module, or the snapshot predates this gate's format "
+        "(`--check-frozen`).",
     ),
     RuleSpec(
         "FV014",
         Severity.CHECK,
         "run commands",
-        "`cbmc` run without explicit `--unwinding-assertions` (default only since CBMC 6), or "
-        "`--no-standard-checks` / Kani `--no-default-checks`.",
+        "`cbmc` run without explicit `--unwinding-assertions` (default only since CBMC 6), "
+        "`--no-standard-checks` / Kani `--no-default-checks`, or warpspec `--no-deadlock` / exhaustive `--skip-liveness`.",
+    ),
+    RuleSpec(
+        "FV015",
+        Severity.CHECK,
+        ".cfg",
+        "TLC `.cfg` uses `VIEW` or `SYMMETRY` state-space reduction without an inline `\\*` soundness rationale.",
+    ),
+    RuleSpec(
+        "FV016",
+        Severity.CHECK,
+        ".tla",
+        "TLA+ spec conjoins `[][...]_` with raw liveness (`~>`, `[]<>`, `<>[]`) or uses deterministic `CHOOSE ... : TRUE` inside a primed action.",
     ),
 )
 
 _WAIVER_RE: Final = re.compile(r"fv-gate:\s*allow\s+(FV\d{3})\b(.*)$")
 
-# Lean patterns
-_LEAN_DECL_RE: Final = re.compile(
-    r"^(?P<indent>\s*)(?:@\[[^\]]*\]\s*)*"
-    r"(?:(?:private|protected|noncomputable|nonrec|partial|unsafe|scoped|local)\s+)*"
-    r"(?P<kind>theorem|lemma|example|def|abbrev|instance|structure|inductive|class|opaque|axiom)\b"
-    r"(?:[ \t]+(?P<name>[^\s(){}\[\]:⦃⦄]+))?"
+# Lean patterns. Identifiers follow Lean 4's `isIdFirst`/`isIdRest`: ASCII letters, `_`, and
+# "letter-like" symbols (Greek except λ Π Σ, Coptic, Greek Extended, Letterlike Symbols, math
+# script) start a name part; digits, `'`, `!`, `?`, and subscripts may follow; `«...»` quotes any
+# part; parts join with `.`.
+_LEAN_LETTERLIKE: Final = (
+    r"α-κμ-ωΑ-ΟΡ΢Τ-Ωϊ-ϻ"
+    r"ἀ-῾℀-⅏\U0001d49c-\U0001d59f"
 )
-_LEAN_SCOPE_RE: Final = re.compile(r"^\s*(?:noncomputable\s+)?(namespace|section|end)(?:\s+(\S+))?\s*$")
+_LEAN_NAME_PART: Final = (
+    rf"(?:«[^»\n]*»|[A-Za-z_{_LEAN_LETTERLIKE}]"
+    rf"[A-Za-z0-9_'!?{_LEAN_LETTERLIKE}₀-₉ₐ-ₜᵢ-ᵪ]*)"
+)
+_LEAN_NAME_PATTERN: Final = rf"{_LEAN_NAME_PART}(?:\.{_LEAN_NAME_PART})*"
+_LEAN_NAME_RE: Final = re.compile(_LEAN_NAME_PATTERN)
+_LEAN_ATTRS: Final = r"(?:@\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*)*"
+_LEAN_MODS: Final = (
+    r"(?:(?:private|protected|noncomputable|nonrec|partial|unsafe|scoped(?:\[[^\]]*\])?|local|public|meta)\s+)*"
+)
+# `open X in`, `set_option o v in`, `include h in`, `omit h in`, `variable (h : P) in` scope one command.
+_LEAN_IN_PREFIX: Final = r"(?:(?:open|set_option|include|omit|variable)\b[^\n]*?\bin\s+)*"
+_LEAN_DECL_RE: Final = re.compile(
+    rf"^(?P<indent>\s*)(?P<prefix>{_LEAN_IN_PREFIX}){_LEAN_ATTRS}{_LEAN_MODS}"
+    r"(?P<kind>theorem|lemma|example|def|abbrev|instance|structure|class\s+inductive|inductive|class|opaque|axiom|"
+    r"irreducible_def)\b"
+    rf"(?:[ \t]+(?P<name>{_LEAN_NAME_PATTERN}|[^\s(){{}}\[\]:⦃⦄]+))?"
+)
+_LEAN_SYNTAX_DECL_RE: Final = re.compile(
+    rf"^(?P<indent>\s*)(?P<prefix>{_LEAN_IN_PREFIX}){_LEAN_ATTRS}{_LEAN_MODS}"
+    r"(?P<kind>notation3|notation|infixl|infixr|infix|prefix|postfix|macro_rules|macro|syntax|elab_rules|elab|"
+    r"binder_predicate)\b"
+)
+_LEAN_SECTION_CMD_RE: Final = re.compile(
+    r"^(?P<indent>\s*)(?:(?:public|private|meta)\s+)*(?P<kind>variable|include|omit|import|attribute)\b"
+)
+_LEAN_OPEN_RENAMING_RE: Final = re.compile(r"^\s*open\s+(?P<ns>\S+)\s+renaming\b(?P<rest>.*)$")
+_LEAN_RENAME_PAIR_RE: Final = re.compile(
+    rf"(?P<old>{_LEAN_NAME_PATTERN})\s*(?:→|->)\s*(?P<new>{_LEAN_NAME_PATTERN})"
+)
+# A line starting one of these commands ends the previous declaration at any indentation
+# (Lean ignores command indentation); other lines, even at column 0 (`| pat => ...` arms,
+# wrapped binders), continue it.
+_LEAN_COMMAND_START_RE: Final = re.compile(
+    rf"^\s*(?:@\[|{_LEAN_MODS}(?:theorem|lemma|example|def|abbrev|instance|structure|inductive|class|opaque|axiom|"
+    r"irreducible_def|notation3|notation|infixl|infixr|infix|prefix|postfix|macro_rules|macro|syntax|elab_rules|"
+    r"elab|binder_predicate|variable|include|omit|import|attribute|namespace|section|end|mutual|universe|"
+    r"declare_syntax_cat|initialize|builtin_initialize|run_cmd|run_elab|run_meta|alias)\b)"
+)
+# These also exist as term/tactic syntax (`open X in t`), so they end a declaration only at or
+# left of its indentation.
+_LEAN_OUTER_COMMAND_RE: Final = re.compile(r"^\s*(?:open|export|set_option|#[A-Za-z_]+)\b")
+_LEAN_SCOPE_RE: Final = re.compile(
+    r"^\s*(?:(?:noncomputable|public)\s+)?(namespace|section|end|mutual)(?:\s+(\S+))?\s*$"
+)
 _LEAN_PROOF_KINDS: Final = frozenset({"theorem", "lemma", "example"})
 _LEAN_HOLE_RE: Final = re.compile(r"\b(?:sorry|admit|sorryAx)\b")
+# Matched anywhere in code, not only at line start: Lean commands may share a line, and attribute
+# arguments nest brackets (`@[aesop (rule_sets := [S]), extern "f"]`), so `extern` counts anywhere.
 _LEAN_AXIOM_RE: Final = re.compile(
-    r"(?:^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable)\s+)*(?:axiom|unsafe)\b|"
-    r"@\[\s*(?:extern|implemented_by)\b|"
-    r"^\s*(?:#exit|run_cmd)\b|"
+    r"(?:\b(?:axiom|unsafe|extern|implemented_by)\b|"
+    r"(?<![\w#])#exit\b|"
+    r"\brun_(?:cmd|elab|meta)\b|"
     r"\bdebug\.skipKernelTC\b)"
 )
 _LEAN_NATIVE_RE: Final = re.compile(r"\b(?:native_decide|Lean\.ofReduceBool|Lean\.trustCompiler)\b")
+# These are reserved Lean tokens (never plain identifiers), so they are matched anywhere too.
 _LEAN_META_RE: Final = re.compile(
-    r"(?:^\s*(?:local\s+|scoped\s+)?(?:elab|macro|macro_rules|notation|infix[lr]?|prefix|postfix)\b|"
-    r"^\s*local\s+instance\b|"
-    r"^\s*attribute\s*\[\s*(?:local\s+|scoped\s+)?instance\b)"
+    r"(?<![\w.'!?])(?:(?:local|scoped)\s+)?"
+    r"(?:elab|elab_rules|macro|macro_rules|syntax|notation|infix[lr]?|prefix|postfix)(?![\w'!?])|"
+    r"(?<![\w.'!?])local\s+instance\b|"
+    r"\battribute\s*\[\s*(?:local\s+|scoped\s+)?instance\b"
 )
 _LEAN_CHOOSE_RE: Final = re.compile(r"\bClassical\.choose\b")
 
@@ -272,9 +346,14 @@ _RUST_HARNESS_RE: Final = re.compile(r"kani\s*::\s*proof\b")
 
 # TLA+ / TLC patterns
 _TLA_OMITTED_RE: Final = re.compile(r"\bOMITTED\b")
-_CFG_INV_OR_PROP_RE: Final = re.compile(r"(?m)^\s*(?:INVARIANTS?|PROPERT(?:Y|IES))\b")
+_CFG_INV_OR_PROP_RE: Final = re.compile(r"(?m)^\s*(?:INVARIANTS?|PROPERT(?:Y|IES)|POSTCONDITION)\b")
 _CFG_SPEC_OR_NEXT_RE: Final = re.compile(r"(?m)^\s*(?:SPECIFICATION|NEXT)\b")
-_CFG_NO_DEADLOCK_RE: Final = re.compile(r"^\s*CHECK_DEADLOCK\s+FALSE\b")
+_CFG_NO_DEADLOCK_RE: Final = re.compile(r"\bCHECK_DEADLOCK\s+FALSE\b")
+_CFG_REDUCTION_RE: Final = re.compile(r"\b(?P<kw>VIEW|SYMMETRY)\b")
+_CFG_SECTION_KW_RE: Final = re.compile(
+    r"^(?:SPECIFICATION|INIT|NEXT|INVARIANTS?|PROPERT(?:Y|IES)|CONSTANTS?|"
+    r"SYMMETRY|CONSTRAINTS?|ACTION_CONSTRAINTS?|VIEW|ALIAS|POSTCONDITION|CHECK_DEADLOCK)\b"
+)
 _TLA_DEF_RE: Final = re.compile(r"^(?:LOCAL\s+)?(?P<name>[A-Za-z_]\w*)\s*(?:\([^)]*\)|\[[^\]]*\])?\s*==")
 _TLA_THEOREM_RE: Final = re.compile(
     r"^(?:THEOREM|LEMMA|COROLLARY|PROPOSITION)\b\s*(?:(?P<name>[A-Za-z_]\w*)\s*==)?"
@@ -283,6 +362,17 @@ _TLA_KEYWORD_RE: Final = re.compile(
     r"^(?P<kw>VARIABLES?|CONSTANTS?|EXTENDS|ASSUME|ASSUMPTION|AXIOM|RECURSIVE|INSTANCE)\b"
 )
 _TLA_PROOF_START_RE: Final = re.compile(r"^\s*(?:PROOF|BY|OBVIOUS|OMITTED|<\d+>)")
+# `pcal.trans` starts at the first line containing `--algorithm` (else `--fair`), by plain substring
+# search: it ignores comments and string literals there.
+_PCAL_MENTION_RE: Final = re.compile(r"--(?:algorithm|fair)")
+_PCAL_BODY_START_RE: Final = re.compile(r"\{|(?:variables?|define|macro|procedure|fair|process|begin)\b")
+_PCAL_NAME_RE: Final = re.compile(r"\w+")
+_PCAL_MARKER_RE: Final = re.compile(r"\\\*\s*(?P<which>BEGIN|END)\s+TRANSLATION\b")
+_PCAL_TRANSLATION_DEFS: Final = ("Init", "Next", "Spec")
+_TLA_BOX_STEP_RE: Final = re.compile(r"\[\]\s*\[")
+_TLA_LIVENESS_OP_RE: Final = re.compile(r"~>|\[\]\s*<>|<>\s*\[\]")
+_TLA_PRIMED_ACTION_RE: Final = re.compile(r"\bUNCHANGED\b|[A-Za-z_]\w*'")
+_TLA_CHOOSE_TRUE_RE: Final = re.compile(r"\bCHOOSE\b[^:=]*?:\s*TRUE\b")
 
 # Quint and Alloy item starts (for per-item freezing)
 _QNT_ITEM_RE: Final = re.compile(
@@ -298,13 +388,17 @@ _ALS_ITEM_RE: Final = re.compile(
 # inductive-invariant strengthenings, helpers, auxiliary definitions, and lemmas. Only
 # definitions qualify, and only while no frozen item refers to them (`_close_over_exempt`).
 _INTERNAL_NAME_RE: Final = re.compile(r"(?i)^(?:indinv|iinv|inductive|aux|lemma)|helper")
-_IDENT_RE: Final = re.compile(r"[A-Za-z_]\w*")
+# `'` is part of Alloy names but primes TLA+/Quint expressions; `_ident_keys` yields both readings.
+_IDENT_RE: Final = re.compile(r"[A-Za-z_][\w']*")
 _QNT_EXEMPTABLE: Final = frozenset({"val", "def", "action", "temporal"})
 _ALS_EXEMPTABLE: Final = frozenset({"pred", "fun"})
 
 # Item kinds that constrain or import, so adding a new one after the freeze can weaken a check.
 _ACSL_CONSTRAINT_KINDS: Final = frozenset({"acsl:axiom", "acsl:axiomatic"})
 _CONSTRAINT_KINDS: Final[dict[str, frozenset[str]]] = {
+    # Lean `variable`/`include`/`omit` can add hypotheses to existing theorem statements, imports and
+    # `attribute [instance]` change elaboration, and `elab`/`macro_rules` run or rewrite syntax.
+    ".lean": frozenset({"import", "variable", "include", "omit", "attribute", "macro_rules", "elab_rules", "elab"}),
     ".tla": frozenset({"AXIOM", "ASSUME", "EXTENDS", "INSTANCE"}),
     ".qnt": frozenset({"assume", "import", "export"}),
     ".als": frozenset({"fact", "sig", "open"}),
@@ -337,9 +431,14 @@ _BMC_DISABLE_RE: Final = re.compile(
     r"(?<![\w-])(?:--no-unwinding-assertions|--partial-loops|--no-unwinding-checks)\b|"
     r"(?<![\w-])no-unwinding-checks\s*=\s*true\b"
 )
+_WARPSPEC_DISABLE_RE: Final = re.compile(r"(?<![\w-])--(?:no-invariants|unsafe-symmetry-liveness)\b")
 _BMC_WEAK_RE: Final = re.compile(r"(?<![\w-])--(?:no-standard-checks|no-default-checks)\b")
 _CBMC_CMD_RE: Final = re.compile(r"(?:^|[\s;&|(/])cbmc(?=\s|$)")
 _CBMC_EXPLICIT_UNWIND_RE: Final = re.compile(r"(?<![\w-])--unwinding-assertions\b")
+_WARPSPEC_CMD_RE: Final = re.compile(r"(?:^|[\s;&|(/])warpspec(?=\s|$)")
+_WARPSPEC_NO_DEADLOCK_RE: Final = re.compile(r"(?<![\w-])--no-deadlock\b")
+_WARPSPEC_SKIP_LIVENESS_RE: Final = re.compile(r"(?<![\w-])--skip-liveness\b")
+_WARPSPEC_SIMULATE_RE: Final = re.compile(r"(?<![\w-])--simulate\b")
 _CMD_SEPARATOR_RE: Final = re.compile(r"&&|\|\||;|\||(?<![<>])&(?!>)")
 _CMD_ASSIGN_RE: Final = re.compile(
     r"^\s*(?:-\s+)?(?:export\s+|override\s+|readonly\s+|local\s+)?(?P<name>[A-Za-z_]\w*)\s*"
@@ -361,13 +460,25 @@ _PY_SPEC_NAME_RE: Final = re.compile(
 )
 
 
+def _split_lines(text: str) -> list[str]:
+    """Split on `\\n` only, so raw and stripped views of a file share line numbers.
+
+    `str.splitlines` also breaks at `\\u2028`, `\\x0c`, and similar characters, which stripping
+    blanks inside comments and strings; that would shift line numbers between views.
+    """
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
+
+
 def _strip_hash_comments(text: str) -> list[str]:
     """Blank `#` comments that start a word outside quotes (shell, Make, YAML, TOML); keep strings.
 
     Quote state resets at every line, so a stray apostrophe can only keep more text (fail closed).
     """
     out: list[str] = []
-    for line in text.splitlines():
+    for line in _split_lines(text):
         cut = len(line)
         quote = ""
         i = 0
@@ -419,24 +530,103 @@ def _command_assignments(commands: Sequence[tuple[int, str]]) -> dict[str, list[
     return assignments
 
 
-def _passes_explicit_unwind(segment: str, assignments: dict[str, list[str]], seen: set[str]) -> bool:
-    """True if this one `cbmc` invocation passes `--unwinding-assertions`, directly or through a variable."""
-    if _CBMC_EXPLICIT_UNWIND_RE.search(segment):
+def _segment_has_flag(
+    segment: str,
+    pattern: re.Pattern[str],
+    assignments: dict[str, list[str]],
+    seen: set[str],
+) -> bool:
+    """True if this command segment matches `pattern`, directly or through an assigned variable."""
+    if pattern.search(segment):
         return True
     for m in _CMD_VAR_REF_RE.finditer(segment):
         name = m.group("gh") or m.group("br") or m.group("bare")
         if name in seen:
             continue
         seen.add(name)
-        if any(_passes_explicit_unwind(value, assignments, seen) for value in assignments.get(name, ())):
+        if any(_segment_has_flag(value, pattern, assignments, seen) for value in assignments.get(name, ())):
             return True
     return False
 
 
+def _passes_explicit_unwind(segment: str, assignments: dict[str, list[str]], seen: set[str]) -> bool:
+    """True if this one `cbmc` invocation passes `--unwinding-assertions`, directly or through a variable."""
+    return _segment_has_flag(segment, _CBMC_EXPLICIT_UNWIND_RE, assignments, seen)
+
+
+_IDENT_CHAR_RE: Final = re.compile(r"[\w'!?]")
+_CHAR_LIT_RE: Final = re.compile(r"'(?:\\[^\n]{1,10}?|[^\\\n'])'")
+_CHAR_LIT_PREFIXES: Final[dict[str, frozenset[str]]] = {
+    ".lean": frozenset({""}),
+    ".dfy": frozenset({""}),
+    ".rs": frozenset({"", "b"}),
+    ".c": frozenset({"", "L", "u", "U", "u8"}),
+    ".h": frozenset({"", "L", "u", "U", "u8"}),
+}
+_RAW_STRING_RE: Final[dict[str, re.Pattern[str]]] = {
+    ".rs": re.compile(r"b?r(#*)\""),
+    ".lean": re.compile(r"r(#*)\""),
+}
+
+
+def _literal_span(text: str, i: int, suffix: str) -> tuple[int, bool] | None:
+    """If a string or character literal starts at `text[i]`, return `(end, trusted)`, else None.
+
+    `trusted` is False when the literal runs to the end of its line or file without closing
+    (multi-line or malformed) or, in Lean, holds `{` (interpolation can nest code and quotes):
+    the lexer may then be out of phase with the real one, so blanking strings could hide code.
+    """
+    ch = text[i]
+    n = len(text)
+    raw_re = _RAW_STRING_RE.get(suffix)
+    if raw_re is not None and ch in "rb" and (i == 0 or _IDENT_CHAR_RE.match(text[i - 1]) is None):
+        raw = raw_re.match(text, i)
+        if raw is not None:
+            close = '"' + raw.group(1)
+            end = text.find(close, raw.end())
+            return (n, False) if end == -1 else (end + len(close), True)
+    if ch == "@" and suffix == ".dfy" and text.startswith('@"', i):  # Dafny verbatim string: `""` escapes `"`.
+        j = i + 2
+        while j < n:
+            if text.startswith('""', j):
+                j += 2
+            elif text[j] == '"':
+                return j + 1, True
+            else:
+                j += 1
+        return n, False
+    prefixes = _CHAR_LIT_PREFIXES.get(suffix)
+    if ch == "'" and prefixes is not None:
+        k = i
+        while k > 0 and _IDENT_CHAR_RE.match(text[k - 1]) is not None:
+            k -= 1
+        lit = _CHAR_LIT_RE.match(text, i) if text[k:i] in prefixes else None
+        return (lit.end(), True) if lit is not None else None
+    if ch == '"':
+        j = i + 1
+        while j < n and text[j] not in '"\n':
+            j += 2 if text[j] == "\\" and j + 1 < n and text[j + 1] != "\n" else 1
+        if j < n and text[j] == '"':
+            return j + 1, not (suffix == ".lean" and "{" in text[i : j + 1])
+        return j, False
+    return None
+
+
 def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = False) -> list[str]:
-    """Replace comments (and, unless `keep_strings`, string literals in source files) with spaces, preserving lines."""
+    """Replace comments (and, unless `keep_strings`, string literals in source files) with spaces, preserving lines.
+
+    Fails closed: if any literal is untrusted (see `_literal_span`), strings are kept, never blanked.
+    """
     if suffix in _COMMAND_KINDS:
         return _strip_hash_comments(text)
+    lines, trusted = _strip_source(text, suffix, keep_strings)
+    if not trusted and not keep_strings:
+        lines, _ = _strip_source(text, suffix, True)
+    return lines
+
+
+def _strip_source(text: str, suffix: str, keep_strings: bool) -> tuple[list[str], bool]:
+    """Strip one source file; also report whether every string literal was lexed with confidence."""
 
     def _keep(chunk: str) -> str:
         """String-literal text: kept verbatim with `keep_strings`, else blanked (newlines preserved)."""
@@ -446,6 +636,7 @@ def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = 
     out: list[str] = []
     i = 0
     in_tla_header = suffix == ".tla"
+    trusted = True
 
     while i < n:
         ch = text[i]
@@ -498,20 +689,21 @@ def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = 
                 i += 1
             continue
 
-        if ch == '"':
-            out.append(_keep('"'))
-            i += 1
-            while i < n and text[i] != '"' and text[i] != "\n":
-                if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n":
-                    out.append(_keep(text[i : i + 2]))
-                    i += 2
-                    continue
-                out.append(_keep(text[i]))
-                i += 1
-            if i < n and text[i] == '"':
-                out.append(_keep('"'))
-                i += 1
-            continue
+        if suffix == ".lean" and ch == "«":  # `«quoted name»` is an identifier that may hold `"` or `--`.
+            close = text.find("»", i + 1)
+            if close != -1 and "\n" not in text[i:close]:
+                out.append(text[i : close + 1])
+                i = close + 1
+                continue
+
+        if suffix != ".py" and ch in "\"'rb@":
+            span = _literal_span(text, i, suffix)
+            if span is not None:
+                end, literal_trusted = span
+                trusted = trusted and literal_trusted
+                out.append(_keep(text[i:end]))
+                i = end
+                continue
 
         if suffix == ".lean":
             if ch == "-" and nxt == "-":
@@ -587,7 +779,7 @@ def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = 
         out.append(ch)
         i += 1
 
-    return "".join(out).splitlines()
+    return _split_lines("".join(out)), trusted
 
 
 def _extract_waivers(
@@ -784,9 +976,319 @@ def _z3_vacuity_line(text: str, clean_joined: str) -> int | None:
     return None
 
 
+def _has_inline_tla_rationale(raw_line: str, start: int) -> bool:
+    """Return True if `raw_line[start:]` (starting in top-level code) has a non-empty `\\*` comment."""
+    i = start
+    n = len(raw_line)
+    while i < n:
+        ch = raw_line[i]
+        if ch == '"':
+            i += 1
+            while i < n and raw_line[i] != '"':
+                i += 2 if raw_line[i] == "\\" and i + 1 < n else 1
+            i += 1
+            continue
+        if raw_line.startswith("(*", i):
+            depth = 1
+            i += 2
+            while i < n and depth > 0:
+                if raw_line.startswith("(*", i):
+                    depth += 1
+                    i += 2
+                elif raw_line.startswith("*)", i):
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            if depth > 0:
+                return False
+            continue
+        if raw_line.startswith("\\*", i):
+            return bool(raw_line[i + 2 :].strip())
+        i += 1
+    return False
+
+
+def _cfg_directive_has_rationale(
+    raw_lines: Sequence[str], clean_lines: Sequence[str], line_idx: int, match_end: int
+) -> bool:
+    """Check inline `\\*` rationale on `line_idx` (0-based), or on its argument line when split across lines."""
+    if _has_inline_tla_rationale(raw_lines[line_idx], match_end):
+        return True
+    if clean_lines[line_idx][match_end:].strip():
+        return False
+    for j in range(line_idx + 1, len(clean_lines)):
+        stripped = clean_lines[j].strip()
+        if not stripped:
+            continue
+        if _CFG_SECTION_KW_RE.match(stripped):
+            return False
+        arg_start = len(clean_lines[j]) - len(clean_lines[j].lstrip())
+        return _has_inline_tla_rationale(raw_lines[j], arg_start)
+    return False
+
+
+def _has_top_level_tla_implication(expr: str) -> bool:
+    """Return True if `=>` or `<=>` appears at nesting depth 0 (outside `()`, `[]`, `{}`)."""
+    depth = 0
+    n = len(expr)
+    i = 0
+    while i < n:
+        if expr.startswith("<<", i):
+            depth += 1
+            i += 2
+            continue
+        if expr.startswith(">>", i):
+            depth = max(0, depth - 1)
+            i += 2
+            continue
+        ch = expr[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+        elif depth == 0 and (expr.startswith("<=>", i) or expr.startswith("=>", i)):
+            return True
+        i += 1
+    return False
+
+
+def _tla_lexical_spans(text: str, start: int, stop: int) -> list[tuple[int, int, str]]:
+    """Return sorted `(start, end, kind)` spans of TLA+ `block`/`line` comments and `string` literals.
+
+    Matches SANY: block comments nest, and quotes or `\\*` inside a comment have no effect.
+    """
+    spans: list[tuple[int, int, str]] = []
+    i = start
+    while i < stop:
+        if text.startswith("(*", i):
+            j, depth = i + 2, 1
+            while j < stop and depth:
+                if text.startswith("(*", j):
+                    depth, j = depth + 1, j + 2
+                elif text.startswith("*)", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            spans.append((i, min(j, stop), "block"))
+            i = j
+        elif text.startswith("\\*", i):
+            eol = text.find("\n", i, stop)
+            j = stop if eol == -1 else eol
+            spans.append((i, j, "line"))
+            i = j
+        elif text[i] == '"':
+            j = i + 1
+            while j < stop and text[j] not in '"\n':
+                j += 2 if text[j] == "\\" and j + 1 < stop and text[j + 1] != "\n" else 1
+            j = j + 1 if j < stop and text[j] == '"' else j
+            spans.append((i, j, "string"))
+            i = j
+        else:
+            i += 1
+    return spans
+
+
+def _skip_tla_space(text: str, i: int) -> int:
+    """Skip whitespace and (nested) TLA+/PlusCal comments from `i`."""
+    n = len(text)
+    while i < n:
+        if text[i].isspace():
+            i += 1
+        elif text.startswith("\\*", i):
+            eol = text.find("\n", i)
+            i = n if eol == -1 else eol
+        elif text.startswith("(*", i):
+            depth, i = 1, i + 2
+            while i < n and depth:
+                if text.startswith("(*", i):
+                    depth, i = depth + 1, i + 2
+                elif text.startswith("*)", i):
+                    depth, i = depth - 1, i + 2
+                else:
+                    i += 1
+        else:
+            break
+    return i
+
+
+def _is_pcal_header(text: str, pos: int) -> bool:
+    """True if `--algorithm [Name]` or `--fair algorithm [Name]` at `pos` is followed by an algorithm body.
+
+    Comments and whitespace may separate the tokens, as the PlusCal tokenizer allows.
+    """
+    if text.startswith("--fair", pos):
+        i = _skip_tla_space(text, pos + len("--fair"))
+        if not text.startswith("algorithm", i):
+            return False
+        i += len("algorithm")
+    elif text.startswith("--algorithm", pos):
+        i = pos + len("--algorithm")
+    else:
+        return False
+    i = _skip_tla_space(text, i)
+    if _PCAL_BODY_START_RE.match(text, i) is not None:
+        return True
+    name = _PCAL_NAME_RE.match(text, i)
+    return name is not None and _PCAL_BODY_START_RE.match(text, _skip_tla_space(text, name.end())) is not None
+
+
+def _audit_pcal(text: str, lines: Sequence[str], clean_lines: Sequence[str], em: _Emitter) -> None:
+    """Flag PlusCal algorithms that `pcal.trans` cannot translate, or whose translation TLC would not check.
+
+    An algorithm is a header inside a `(* *)` comment; headers in string literals or `\\*` line
+    comments are not algorithms. `pcal.trans` translates only the first `--algorithm`/`--fair` text
+    in the file and writes it between top-level `\\* BEGIN TRANSLATION` and `\\* END TRANSLATION`
+    comments inside the module; the block always defines `Init`, `Next`, and `Spec`.
+    """
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line) + 1)
+    mod_start = next(
+        (k for k, raw in enumerate(lines) if raw.lstrip().startswith("----") and "MODULE" in raw), None
+    )
+    if mod_start is None:
+        spans = _tla_lexical_spans(text, 0, len(text))
+        mod_end = 0
+    else:
+        # The preamble is not TLA+, so lex it apart: an unclosed `(*` there cannot swallow the module.
+        spans = _tla_lexical_spans(text, 0, offsets[mod_start]) + _tla_lexical_spans(
+            text, offsets[mod_start], len(text)
+        )
+        mod_end = next(
+            (k for k in range(mod_start + 1, len(clean_lines)) if clean_lines[k].lstrip().startswith("====")),
+            len(lines),
+        )
+    span_starts = [s for s, _, _ in spans]
+
+    def span_at(pos: int) -> tuple[int, int, str] | None:
+        k = bisect.bisect_right(span_starts, pos) - 1
+        return spans[k] if k >= 0 and spans[k][0] <= pos < spans[k][1] else None
+
+    algorithms = [
+        m.start()
+        for m in _PCAL_MENTION_RE.finditer(text)
+        if (span := span_at(m.start())) is not None and span[2] == "block" and _is_pcal_header(text, m.start())
+    ]
+    if not algorithms:
+        return
+    first = algorithms[0]
+    first_line = _line_of(text, first)
+
+    pick: int | None = None  # Where `pcal.trans` will start: first line with `--algorithm`, else `--fair`.
+    for k, line in enumerate(lines):
+        col = line.find("--algorithm")
+        col = line.find("--fair") if col == -1 else col
+        if col != -1:
+            pick = offsets[k] + col
+            break
+    if pick is not None and pick != first:
+        em.emit(
+            "FV007",
+            Severity.BLOCKING,
+            _line_of(text, pick),
+            f"`pcal.trans` starts at the first `--algorithm`/`--fair` text in the file (here, even in a string "
+            f"or comment), not at the PlusCal algorithm on line {first_line}, so that algorithm is never "
+            "translated; reword this text.",
+        )
+    for extra in algorithms[1:]:
+        em.emit(
+            "FV007",
+            Severity.BLOCKING,
+            _line_of(text, extra),
+            "Second PlusCal algorithm: `pcal.trans` translates only the first algorithm in a file, so TLC never checks this one.",
+        )
+
+    translated = False
+    if mod_start is not None:
+        begin: int | None = None
+        for k in range(mod_start + 1, mod_end):
+            col = len(lines[k]) - len(lines[k].lstrip())
+            marker = _PCAL_MARKER_RE.match(lines[k], col)
+            if marker is None:
+                continue
+            pos = offsets[k] + col
+            span = span_at(pos)
+            if span is None or span[0] != pos or span[2] != "line":
+                continue  # Inside a block comment or string: not a real marker.
+            if marker.group("which") == "BEGIN":
+                begin = k if pos > first else None
+            elif begin is not None:
+                defined = {d.group("name") for ln in clean_lines[begin + 1 : k] if (d := _TLA_DEF_RE.match(ln))}
+                translated = translated or all(name in defined for name in _PCAL_TRANSLATION_DEFS)
+                begin = None
+    if not translated:
+        em.emit(
+            "FV007",
+            Severity.BLOCKING,
+            first_line,
+            "PlusCal algorithm has no translation after it: TLC checks only a `\\* BEGIN TRANSLATION` ... "
+            "`\\* END TRANSLATION` block of top-level comments inside the module that defines `Init`, `Next`, "
+            "and `Spec`; run `pcal.trans` so TLC checks the algorithm instead of ignoring it as a comment.",
+        )
+
+
+def _audit_tla_module(
+    text: str,
+    raw_lines: Sequence[str],
+    clean_lines: Sequence[str],
+    em: _Emitter,
+) -> None:
+    """Check `.tla` modules for `OMITTED`, untranslated PlusCal, non-machine-closed specs, and action `CHOOSE`."""
+    for idx, clean in enumerate(clean_lines, start=1):
+        if _TLA_OMITTED_RE.search(clean):
+            em.emit("FV007", Severity.BLOCKING, idx, "TLAPS proof step marked `OMITTED` is unverified.")
+
+    _audit_pcal(text, raw_lines, clean_lines, em)
+
+    # Scan column-0 operator definitions for FV016 traps.
+    n = len(clean_lines)
+    i = 0
+    while i < n:
+        line = clean_lines[i]
+        if line.startswith("===="):
+            break
+        if not line.strip() or line[0].isspace() or line.startswith("---"):
+            i += 1
+            continue
+        start = i
+        i += 1
+        while i < n:
+            nxt = clean_lines[i]
+            if nxt.strip() and not nxt[0].isspace():
+                break
+            i += 1
+        def_m = _TLA_DEF_RE.match(line)
+        if def_m is None:
+            continue
+        def_name = def_m.group("name")
+        rhs = "\n".join([line[def_m.end() :], *clean_lines[start + 1 : i]])
+        if _TLA_BOX_STEP_RE.search(rhs):
+            live_m = _TLA_LIVENESS_OP_RE.search(rhs)
+            if live_m is not None and not _has_top_level_tla_implication(rhs) and "ENABLED" not in rhs:
+                em.emit(
+                    "FV016",
+                    Severity.CHECK,
+                    start + _line_of(rhs, live_m.start()),
+                    f"TLA+ definition `{def_name}` conjoins `[][...]_` with raw liveness (`~>`, `[]<>`, `<>[]`), "
+                    "breaking machine closure and turning a proof obligation into an assumption; keep only "
+                    "`WF_`/`SF_` in `Spec` and check liveness via `PROPERTY`.",
+                )
+        elif _TLA_PRIMED_ACTION_RE.search(rhs):
+            for choose_m in _TLA_CHOOSE_TRUE_RE.finditer(rhs):
+                em.emit(
+                    "FV016",
+                    Severity.CHECK,
+                    start + _line_of(rhs, choose_m.start()),
+                    f"Primed TLA+ action `{def_name}` uses `CHOOSE ... : TRUE`, which is deterministic "
+                    "(always picks the same element, silently pruning race interleavings); use `\\E x \\in S : ...` "
+                    "for nondeterministic selection.",
+                )
+
+
 def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[list[Finding], list[Finding]]:
     """Audit one verification file; return `(findings, waived_findings)`."""
-    raw_lines = text.splitlines()
+    raw_lines = _split_lines(text)
     clean_lines = strip_code_preserving_lines(text, suffix)
     comment_lines = strip_code_preserving_lines(text, suffix, keep_strings=True)
     waivers, waiver_errors = _extract_waivers(raw_lines, comment_lines, display_path)
@@ -864,9 +1366,7 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                 )
 
     elif suffix == ".tla":
-        for idx, clean in enumerate(clean_lines, start=1):
-            if _TLA_OMITTED_RE.search(clean):
-                em.emit("FV007", Severity.BLOCKING, idx, "TLAPS proof step marked `OMITTED` is unverified.")
+        _audit_tla_module(text, raw_lines, clean_lines, em)
 
     elif suffix == ".cfg":
         joined_clean = "\n".join(clean_lines)
@@ -875,16 +1375,34 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                 "FV007",
                 Severity.BLOCKING,
                 1,
-                "TLC `.cfg` defines `SPECIFICATION`/`NEXT` without any `INVARIANT` or `PROPERTY`.",
+                "TLC `.cfg` defines `SPECIFICATION`/`NEXT` without any `INVARIANT`, `PROPERTY`, or `POSTCONDITION`.",
             )
-        for idx, clean in enumerate(clean_lines, start=1):
-            if _CFG_NO_DEADLOCK_RE.search(clean) and "\\*" not in raw_lines[idx - 1]:
+        # TLC's .cfg parser is token-based, so `CHECK_DEADLOCK` and `FALSE` may sit on different lines.
+        for m_deadlock in _CFG_NO_DEADLOCK_RE.finditer(joined_clean):
+            kw_idx = _line_of(joined_clean, m_deadlock.start()) - 1
+            kw_end = m_deadlock.start() - (joined_clean.rfind("\n", 0, m_deadlock.start()) + 1) + len("CHECK_DEADLOCK")
+            if not _cfg_directive_has_rationale(raw_lines, clean_lines, kw_idx, kw_end):
                 em.emit(
                     "FV008",
                     Severity.CHECK,
-                    idx,
+                    kw_idx + 1,
                     "`CHECK_DEADLOCK FALSE` without inline `\\*` rationale can mask real protocol deadlocks.",
                 )
+        for idx, clean in enumerate(clean_lines, start=1):
+            for m_red in _CFG_REDUCTION_RE.finditer(clean):
+                if not _cfg_directive_has_rationale(raw_lines, clean_lines, idx - 1, m_red.end()):
+                    kw = m_red.group("kw")
+                    msg = (
+                        "`VIEW` in TLC `.cfg` without inline `\\*` rationale: `VIEW` overwrites state "
+                        "fingerprints and silently drops reachable states if any transition-relevant variable "
+                        "is omitted (and is unsound with liveness); use `ALIAS` for trace formatting or "
+                        "document why the projection is sound."
+                        if kw == "VIEW"
+                        else "`SYMMETRY` in TLC `.cfg` without inline `\\*` rationale: `SYMMETRY` is unsound "
+                        "in TLC when combined with `CHOOSE` or temporal liveness (`~>`, `[]<>`); add an "
+                        "inline `\\*` comment confirming neither applies."
+                    )
+                    em.emit("FV015", Severity.CHECK, idx, msg)
 
     elif suffix == ".als":
         joined_clean = "\n".join(clean_lines)
@@ -921,6 +1439,14 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                     idx,
                     f"Run command disables unwinding checks; loop iterations past the bound go unchecked{note}.",
                 )
+            if _WARPSPEC_DISABLE_RE.search(raw):
+                note = "" if _WARPSPEC_DISABLE_RE.search(clean) else " (here only in a comment: reword the comment)"
+                em.emit(
+                    "FV010",
+                    Severity.BLOCKING,
+                    idx,
+                    f"Run command passes unsound warpspec flag (`--no-invariants` or `--unsafe-symmetry-liveness`){note}.",
+                )
             if _BMC_WEAK_RE.search(raw):
                 em.emit(
                     "FV014",
@@ -946,6 +1472,26 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                     start,
                     "`cbmc` run without explicit `--unwinding-assertions` (off by default before CBMC 6).",
                 )
+            for m in _WARPSPEC_CMD_RE.finditer(command):
+                segment = _CMD_SEPARATOR_RE.split(command[m.end() :], maxsplit=1)[0]
+                if "--version" in segment or "--help" in segment:
+                    continue
+                if _segment_has_flag(segment, _WARPSPEC_NO_DEADLOCK_RE, assignments, set()):
+                    em.emit(
+                        "FV014",
+                        Severity.CHECK,
+                        start,
+                        "`warpspec` run passes `--no-deadlock` on CLI; declare `CHECK_DEADLOCK FALSE \\* <rationale>` in `.cfg` instead.",
+                    )
+                if _segment_has_flag(segment, _WARPSPEC_SKIP_LIVENESS_RE, assignments, set()) and not _segment_has_flag(
+                    segment, _WARPSPEC_SIMULATE_RE, assignments, set()
+                ):
+                    em.emit(
+                        "FV014",
+                        Severity.CHECK,
+                        start,
+                        "`warpspec` exhaustive run passes `--skip-liveness`, silently dropping temporal `PROPERTIES`.",
+                    )
 
     elif suffix == ".py":
         line_no = _z3_vacuity_line(text, "\n".join(clean_lines))
@@ -972,6 +1518,27 @@ _SPEC_DEF_NAME_RE: Final = re.compile(
     r"(?:[Ss]pec|[Pp]re|[Pp]recond|[Pp]ost|[Pp]ostcond|[Ii]nv|[Vv]alid\w*)$"
 )
 _LEAN_PROP_RETURN_RE: Final = re.compile(r"(?:^|→|->|,)\s*Prop$")
+_LEAN_BINDING_KW_RE: Final = re.compile(r"(?<![\w'!?.])(?:let|have)(?![\w'!?])")
+_LEAN_STRING_ATOM_RE: Final = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+_LEAN_EXPLICIT_NAME_RE: Final = re.compile(rf"\(\s*name\s*:=\s*(?P<name>{_LEAN_NAME_PATTERN})\s*\)")
+# Declaration keywords never name a declaration; dropping them keeps one frozen `instance` or
+# `notation` from dragging in every other one through the keyword alone.
+_LEAN_KEYWORDS: Final = frozenset({
+    "theorem", "lemma", "example", "def", "abbrev", "instance", "structure", "inductive", "class", "opaque",
+    "axiom", "where", "extends", "deriving", "fun", "let", "have", "show", "from", "by", "do", "then", "else",
+    "if", "match", "with", "at", "in", "open", "namespace", "section", "end", "variable", "include", "omit",
+    "import", "attribute", "private", "protected", "noncomputable", "partial", "unsafe", "local", "scoped",
+    "notation", "notation3", "infix", "infixl", "infixr", "prefix", "postfix", "macro", "macro_rules", "syntax",
+    "elab", "elab_rules", "priority", "irreducible_def",
+})
+_LEAN_ATOM_KINDS: Final = frozenset({
+    "notation", "notation3", "infix", "infixl", "infixr", "prefix", "postfix", "macro", "syntax", "binder_predicate",
+})
+_LEAN_ROOT_SYNTAX_KINDS: Final = frozenset({"macro_rules", "elab_rules", "elab"})
+_LEAN_OPEN_CMD_RE: Final = re.compile(r"^\s*(?P<kind>open|export)\b")
+_LEAN_ATTR_ONLY_RE: Final = re.compile(rf"^\s*{_LEAN_ATTRS}$")
+_LEAN_INSTANCE_ATTR_RE: Final = re.compile(r"@\[[^\n]*\b(?:instance|default_instance)\b")
+_LAKE_MARKERS: Final = ("lakefile.lean", "lakefile.toml", "lean-toolchain")
 
 
 def _norm(text: str) -> str:
@@ -1022,6 +1589,7 @@ def _lean_def_returns_prop(head: str) -> bool:
 def _split_top_level_lean_body(decl_text: str) -> tuple[str, bool]:
     """Split a Lean declaration into `(signature_head, has_body)` outside `()`, `[]`, `{}`."""
     depth = 0
+    bindings = 0  # `let x := v` / `have h := p` inside the statement own the next top-level `:=`.
     n = len(decl_text)
     i = 0
     while i < n:
@@ -1031,7 +1599,13 @@ def _split_top_level_lean_body(decl_text: str) -> tuple[str, bool]:
         elif ch in ")]}":
             depth = max(0, depth - 1)
         elif depth == 0:
-            if decl_text.startswith(":=", i):
+            if _LEAN_BINDING_KW_RE.match(decl_text, i):
+                bindings += 1
+            elif decl_text.startswith(":=", i):
+                if bindings:
+                    bindings -= 1
+                    i += 2
+                    continue
                 return decl_text[:i], True
             if (
                 decl_text.startswith("where", i)
@@ -1047,10 +1621,119 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
-def _extract_lean(clean_lines: Sequence[str]) -> dict[str, str]:
-    """Freeze theorem statements, structures/inductives/classes/abbrevs, and Prop-valued or spec-named defs."""
-    items: dict[str, str] = {}
+def _lean_components(name: str) -> list[str]:
+    """Split a Lean name at `.` outside `«»` and unquote each part (`«encode»` is `encode`)."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    for ch in name:
+        if ch == "«":
+            quoted = True
+        elif ch == "»":
+            quoted = False
+        elif ch == "." and not quoted:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    parts.append("".join(buf))
+    return [p for p in parts if p]
+
+
+def _lean_suffixes(full_name: str) -> frozenset[str]:
+    """Every dotted suffix of a declaration name, i.e. every way a reference can spell it."""
+    comps = _lean_components(full_name)
+    return frozenset(".".join(comps[k:]) for k in range(len(comps)))
+
+
+def _lean_ref_keys(text: str) -> frozenset[str]:
+    """Every dotted sub-name of every identifier in `text` (`x.encode` yields `x`, `encode`, `x.encode`)."""
+    keys: set[str] = set()
+    for m in _LEAN_NAME_RE.finditer(text):
+        comps = _lean_components(m.group(0))
+        if len(comps) <= 8:
+            keys.update(".".join(comps[a:b]) for a in range(len(comps)) for b in range(a + 1, len(comps) + 1))
+        else:
+            keys.update(".".join(comps[a:]) for a in range(len(comps)))
+            keys.update(".".join(comps[:b]) for b in range(1, len(comps) + 1))
+            keys.update(comps)
+    return frozenset(keys - _LEAN_KEYWORDS)
+
+
+@dataclass(slots=True)
+class _LeanDecl:
+    """One Lean command that a frozen statement may depend on."""
+
+    key: str
+    kind: str
+    value: str  # Normalized frozen text, string literals kept.
+    refs: frozenset[str]  # Names this declaration's frozen text mentions (see `_lean_ref_keys`).
+    triggers: frozenset[str] = frozenset()  # A mention of any of these pulls it into the closure.
+    atoms: frozenset[str] = frozenset()  # Notation tokens: their appearance in frozen text pulls it in.
+    root: bool = False  # Frozen unconditionally.
+
+
+@dataclass(slots=True)
+class _FileSpec:
+    """Frozen items of one file; `pool` also holds unfrozen Lean declarations, for lookup only."""
+
+    items: dict[str, str]
+    pool: dict[str, str] = field(default_factory=dict)
+    decls: list[_LeanDecl] = field(default_factory=list)  # Frozen Lean declarations.
+
+
+def _lean_block_ends(line: str, indent: int) -> bool:
+    """True if `line` starts a new Lean command, ending a declaration that started at `indent`."""
+    if not line.strip():
+        return False
+    if (
+        _LEAN_COMMAND_START_RE.match(line)
+        or _LEAN_DECL_RE.match(line)
+        or _LEAN_SYNTAX_DECL_RE.match(line)
+        or _LEAN_SCOPE_RE.match(line)
+    ):
+        return True
+    return _indent(line) <= indent and _LEAN_OUTER_COMMAND_RE.match(line) is not None
+
+
+def _parse_lean(clean_lines: Sequence[str], value_lines: Sequence[str]) -> tuple[list[_LeanDecl], dict[str, set[str]]]:
+    """Split a Lean file into declarations, classifying each as a closure root or a candidate.
+
+    Roots: theorem/lemma/axiom statements, structures, inductives, classes, abbrevs, Prop-valued or
+    spec-named defs, `variable`/`include`/`omit`, `attribute [instance]`, `macro_rules`/`elab`/`elab_rules`,
+    and imports. Candidates (frozen only when a frozen text refers to them): other defs/opaques,
+    instances (by name or by an identifier in their signature), and notations, macros, and syntax
+    (by name or by one of their string tokens). Also returns `open ... renaming` aliases.
+    """
+    decls: list[_LeanDecl] = []
+    aliases: dict[str, set[str]] = {}
+    used: dict[str, str] = {}
     scopes: list[tuple[str, str | None]] = []
+
+    def add(
+        key: str,
+        kind: str,
+        value: str,
+        *,
+        triggers: frozenset[str] = frozenset(),
+        atoms: frozenset[str] = frozenset(),
+        root: bool = False,
+    ) -> None:
+        final = key
+        n = 2
+        while final in used:
+            final = f"{key}#{n}"
+            n += 1
+        used[final] = value
+        refs = _lean_ref_keys(value) if kind not in {"import", "open", "export"} else frozenset()
+        decls.append(_LeanDecl(final, kind, value, refs, triggers, atoms, root))
+
+    def qualify(name: str) -> str:
+        if name.startswith("_root_."):
+            return name[len("_root_.") :]
+        prefix = ".".join(nm for kw, nm in scopes if kw == "namespace" and nm)
+        return f"{prefix}.{name}" if prefix else name
+
     n = len(clean_lines)
     i = 0
     while i < n:
@@ -1065,43 +1748,162 @@ def _extract_lean(clean_lines: Sequence[str]) -> dict[str, str]:
                 scopes.append((kw, nm))
             i += 1
             continue
-        m = _LEAN_DECL_RE.match(line)
+        m = _LEAN_DECL_RE.match(line) or _LEAN_SYNTAX_DECL_RE.match(line) or _LEAN_SECTION_CMD_RE.match(line)
         if m is None:
+            opened = _LEAN_OPEN_CMD_RE.match(line)
+            if opened is not None:
+                renaming = _LEAN_OPEN_RENAMING_RE.match(line)
+                if renaming is not None:
+                    ns = renaming.group("ns")
+                    for pair in _LEAN_RENAME_PAIR_RE.finditer(renaming.group("rest")):
+                        new = ".".join(_lean_components(pair.group("new")))
+                        old = ".".join(_lean_components(pair.group("old")))
+                        aliases.setdefault(new, set()).update({old, f"{ns}.{old}"})
+                # Which declaration a frozen statement's name resolves to depends on the namespaces
+                # opened: changing or removing one is flagged (a new `open` makes ambiguity an error).
+                open_kind = opened.group("kind")
+                key = f"{open_kind} {_norm(line[opened.end() :])}"
+                add(key, open_kind, _norm(value_lines[i][opened.start("kind") :]), root=True)
             i += 1
             continue
-        kind = m.group("kind")
-        name = m.group("name")
-        decl_indent = len(m.group("indent"))
-        buf = [line[m.start("kind"):]]
-        i += 1
-        while i < n:
-            nxt = clean_lines[i]
-            if nxt.strip() and _indent(nxt) <= decl_indent:
-                break
-            buf.append(nxt)
-            i += 1
-        if name is None or kind in {"instance", "example"}:
+        indent = len(m.group("indent"))
+        j = i + 1
+        while j < n and not _lean_block_ends(clean_lines[j], indent):
+            j += 1
+        kind = re.sub(r"\s+", " ", m.group("kind"))
+        groups = m.groupdict()
+        # The value is the `... in` prefix (it changes the statement) plus the keyword onward;
+        # attributes and modifiers are left out so `@[simp]` edits stay free.
+        cut = m.start("kind")
+        pre_start, pre_end = (m.start("prefix"), m.end("prefix")) if groups.get("prefix") else (cut, cut)
+        pre_len = pre_end - pre_start
+        first_clean = clean_lines[i][pre_start:pre_end] + clean_lines[i][cut:]
+        first_value = value_lines[i][pre_start:pre_end] + value_lines[i][cut:]
+        block_clean = "\n".join([first_clean, *clean_lines[i + 1 : j]])
+        block_value = "\n".join([first_value, *value_lines[i + 1 : j]])
+        # Attributes: on the line itself or on attribute-only lines just above it.
+        attr_text = clean_lines[i][m.start("indent") : cut]
+        k = i - 1
+        while k >= 0 and clean_lines[k].strip() and _LEAN_ATTR_ONLY_RE.match(clean_lines[k]):
+            attr_text = clean_lines[k] + " " + attr_text
+            k -= 1
+        i = j
+
+        if kind in _LEAN_ATOM_KINDS or kind in _LEAN_ROOT_SYNTAX_KINDS:
+            atoms = frozenset(a.strip() for a in _LEAN_STRING_ATOM_RE.findall(block_value) if a.strip())
+            explicit = _LEAN_EXPLICIT_NAME_RE.search(block_clean)
+            names = _lean_suffixes(qualify(explicit.group("name"))) if explicit is not None else frozenset()
+            if explicit is not None:
+                key = f"{kind} {qualify(explicit.group('name'))}"
+            elif atoms and kind not in {"macro_rules", "elab_rules"}:
+                key = f"{kind} {' '.join(sorted(atoms))}"
+            else:
+                key = f"{kind}@{_short_hash(_norm(block_value))}"
+            root = kind in _LEAN_ROOT_SYNTAX_KINDS
+            add(key, kind, _norm(block_value), triggers=names, atoms=atoms, root=root)
             continue
-        if name.startswith("_root_."):
-            full_name = name[len("_root_."):]
-        else:
-            prefix = ".".join(nm for kw, nm in scopes if kw == "namespace" and nm)
-            full_name = f"{prefix}.{name}" if prefix else name
-        block = "\n".join(buf)
-        head, _ = _split_top_level_lean_body(block)
+        if kind in {"variable", "include", "omit"}:
+            add(f"{kind}@{_short_hash(_norm(block_value))}", kind, _norm(block_value), root=True)
+            continue
+        if kind == "attribute":
+            if re.search(r"\[[^\]]*\binstance\b", block_clean):
+                add(f"attribute@{_short_hash(_norm(block_value))}", kind, _norm(block_value), root=True)
+            continue
+        if kind == "import":
+            for module in block_clean.split()[1:]:
+                if module != "all":
+                    add(f"import {module}", kind, f"import {module}", root=True)
+            continue
+        if kind == "example":
+            continue
+        if kind == "class inductive":
+            kind = "inductive"
+        head_len = len(_split_top_level_lean_body(block_clean)[0])
+        head_value = block_value[:head_len]
+        name = groups.get("name")
+        if kind == "instance" or (kind in {"def", "abbrev"} and _LEAN_INSTANCE_ATTR_RE.search(attr_text)):
+            # An instance (or `@[instance] def`) changes what `≤`, `+`, coercions, ... mean for the
+            # types in its signature, so any identifier there pulls it in, not only its name.
+            full = qualify(name) if name else ""
+            signature = block_clean[pre_len:head_len]  # `instance [name] [binders] : Class Args`
+            names = _lean_suffixes(full) if full else frozenset()
+            key = f"instance {full}" if full else _norm(signature)
+            root = kind == "abbrev" or (
+                kind == "def"
+                and (_lean_def_returns_prop(block_clean[:head_len]) or _SPEC_DEF_NAME_RE.search(full) is not None)
+            )
+            add(key, "instance", _norm(block_value), triggers=names | _lean_ref_keys(signature), root=root)
+            continue
+        if not name:
+            continue
+        full = qualify(name)
         if kind in {"theorem", "lemma", "axiom"}:
-            _put(items, full_name, _norm(head))
+            add(full, kind, _norm(head_value), triggers=_lean_suffixes(full), root=True)
         elif kind in {"structure", "inductive", "class", "abbrev"}:
-            _put(items, full_name, _norm(block))
-        elif _lean_def_returns_prop(head) or _SPEC_DEF_NAME_RE.search(full_name):
-            _put(items, full_name, _norm(block))
-    return items
+            add(full, kind, _norm(block_value), triggers=_lean_suffixes(full), root=True)
+        elif _lean_def_returns_prop(block_clean[:head_len]) or _SPEC_DEF_NAME_RE.search(full):
+            add(full, kind, _norm(block_value), triggers=_lean_suffixes(full), root=True)
+        else:  # def, opaque, irreducible_def: frozen only when a frozen text refers to it.
+            add(full, kind, _norm(block_value), triggers=_lean_suffixes(full))
+    return decls, aliases
 
 
-def _extract_dafny(clean_lines: Sequence[str]) -> dict[str, str]:
+def _extract_lean_files(views: Sequence[tuple[Sequence[str], Sequence[str]]]) -> list[_FileSpec]:
+    """Rule 5 transitive statement closure, computed across every Lean file given together.
+
+    Starting from the roots, freeze each candidate that a frozen text mentions by any dotted suffix
+    of its name (an over-approximation of Lean name resolution: namespaces, `open`, and generalized
+    field notation all resolve to some suffix), by an `open ... renaming` alias, by an identifier in
+    an instance signature, or by a notation token, until nothing changes.
+    """
+    parsed = [_parse_lean(clean, value) for clean, value in views]
+    aliases: dict[str, set[str]] = {}
+    for _, file_aliases in parsed:
+        for alias, targets in file_aliases.items():
+            aliases.setdefault(alias, set()).update(targets)
+    flat = [(fi, d) for fi, (decls, _) in enumerate(parsed) for d in decls]
+    for _, d in flat:
+        extra = {t for r in d.refs for t in aliases.get(r, ())}
+        if extra:
+            d.refs = d.refs | frozenset(extra)
+
+    frozen = [d.root for _, d in flat]
+    index: dict[str, list[int]] = {}
+    atom_ids: list[int] = []
+    for k, (_, d) in enumerate(flat):
+        if d.root:
+            continue
+        for trigger in d.triggers:
+            index.setdefault(trigger, []).append(k)
+        if d.atoms:
+            atom_ids.append(k)
+    known: set[str] = set()
+    queue = [k for k, is_frozen in enumerate(frozen) if is_frozen]
+    while queue:
+        d = flat[queue.pop()][1]
+        fresh = d.refs - known
+        known |= fresh
+        hits = [k for ref in fresh for k in index.get(ref, ())]
+        hits += [k for k in atom_ids if not frozen[k] and any(atom in d.value for atom in flat[k][1].atoms)]
+        for k in hits:
+            if not frozen[k]:
+                frozen[k] = True
+                queue.append(k)
+
+    specs = [_FileSpec({}) for _ in views]
+    for k, (fi, d) in enumerate(flat):
+        specs[fi].pool[d.key] = d.value
+        if frozen[k]:
+            specs[fi].items[d.key] = d.value
+            specs[fi].decls.append(d)
+    return specs
+
+
+def _extract_dafny(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze lemma/method contracts (head up to the body) and full function/predicate/datatype definitions."""
     items: dict[str, str] = {}
     joined = "\n".join(clean_lines)
+    values = "\n".join(value_lines)  # Same offsets as `joined`, string literals kept.
     offsets = [0]
     for line in clean_lines:
         offsets.append(offsets[-1] + len(line) + 1)
@@ -1117,13 +1919,12 @@ def _extract_dafny(clean_lines: Sequence[str]) -> dict[str, str]:
         segment = joined[start:limit]
         brace = _BODY_BRACE_RE.search(segment, m.end())
         if kind in {"lemma", "method"}:
-            value = segment[: brace.start()] if brace is not None else segment
+            end = start + brace.start() if brace is not None else limit
         elif brace is not None:
-            end = _match_brace(joined, start + brace.start())
-            value = joined[start : end + 1]
+            end = _match_brace(joined, start + brace.start()) + 1
         else:
-            value = segment
-        _put(items, name, _norm(value))
+            end = limit
+        _put(items, name, _norm(values[start:end]))
     return items
 
 
@@ -1145,10 +1946,11 @@ def _rust_head_and_body(joined: str, start: int) -> tuple[int, int | None]:
     return len(joined), None
 
 
-def _extract_rust(clean_lines: Sequence[str]) -> dict[str, str]:
+def _extract_rust(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze Verus `spec fn` bodies, Kani harnesses, and the contract heads of functions with requires/ensures."""
     items: dict[str, str] = {}
     joined = "\n".join(clean_lines)
+    values = "\n".join(value_lines)  # Same offsets as `joined`, string literals kept.
     offsets = [0]
     for line in clean_lines:
         offsets.append(offsets[-1] + len(line) + 1)
@@ -1157,9 +1959,11 @@ def _extract_rust(clean_lines: Sequence[str]) -> dict[str, str]:
         if m is None:
             continue
         attrs: list[str] = []
+        attr_values: list[str] = []
         j = idx - 1
         while j >= 0 and clean_lines[j].strip().startswith("#["):
             attrs.insert(0, clean_lines[j].strip())
+            attr_values.insert(0, value_lines[j].strip())
             j -= 1
         attr_text = " ".join(attrs)
         start = offsets[idx]
@@ -1168,16 +1972,16 @@ def _extract_rust(clean_lines: Sequence[str]) -> dict[str, str]:
         mode = m.group("mode")
         if mode == "spec" or _RUST_HARNESS_RE.search(attr_text):
             end = body_end + 1 if body_end is not None else head_end
-            value = f"{attr_text} {joined[start:end]}"
+            value = f"{' '.join(attr_values)} {values[start:end]}"
         elif mode == "proof" or _RUST_CONTRACT_RE.search(head) or _RUST_CONTRACT_RE.search(attr_text):
-            value = f"{attr_text} {head}"
+            value = f"{' '.join(attr_values)} {values[start:head_end]}"
         else:
             continue
         _put(items, f"fn {m.group('name')}", _norm(value))
     return items
 
 
-def _extract_c(text: str, clean_lines: Sequence[str]) -> dict[str, str]:
+def _extract_c(text: str, clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze ACSL function contracts and logic declarations, and CBMC harness functions (`__CPROVER_*`)."""
     items: dict[str, str] = {}
     for m in _ACSL_BLOCK_RE.finditer(text):
@@ -1199,14 +2003,14 @@ def _extract_c(text: str, clean_lines: Sequence[str]) -> dict[str, str]:
         _put(items, key, _norm(body))
 
     joined = "\n".join(clean_lines)
+    values = "\n".join(value_lines)  # Same offsets as `joined`, string literals kept.
     for m in _C_FN_DEF_RE.finditer(joined):
         name = m.group("name")
         if name in _C_KEYWORDS:
             continue
         end = _match_brace(joined, m.end() - 1)
-        fn_text = joined[m.start() : end + 1]
-        if "__CPROVER_" in fn_text:
-            _put(items, f"harness {name}", _norm(fn_text))
+        if "__CPROVER_" in joined[m.start() : end + 1]:
+            _put(items, f"harness {name}", _norm(values[m.start() : end + 1]))
     return items
 
 
@@ -1268,11 +2072,15 @@ def _extract_python(text: str) -> dict[str, str] | None:
 
 def _extract_column0_items(
     clean_lines: Sequence[str],
+    value_lines: Sequence[str],
     key_of: Callable[[str], str | None],
     *,
     truncate: Callable[[str], bool] | None = None,
 ) -> dict[str, str]:
-    """Split a module into items that start at column 0; `key_of` names an item or returns None to skip it."""
+    """Split a module into items that start at column 0; `key_of` names an item or returns None to skip it.
+
+    Item boundaries come from `clean_lines`; frozen values from `value_lines` (string literals kept).
+    """
     items: dict[str, str] = {}
     n = len(clean_lines)
     i = 0
@@ -1283,7 +2091,8 @@ def _extract_column0_items(
                 break
             i += 1
             continue
-        buf = [line]
+        buf = [value_lines[i]]
+        start = i
         i += 1
         stopped = False
         while i < n:
@@ -1293,9 +2102,9 @@ def _extract_column0_items(
             if truncate is not None and not stopped and truncate(nxt):
                 stopped = True
             if not stopped:
-                buf.append(nxt)
+                buf.append(value_lines[i])
             i += 1
-        key = key_of(line)
+        key = key_of(clean_lines[start])
         if key is not None:
             _put(items, key, _norm("\n".join(buf)))
     return items
@@ -1324,7 +2133,7 @@ def _close_over_exempt(frozen: dict[str, str], exempt: dict[str, tuple[str, str]
     """
     pending = list(frozen.values())
     while pending and exempt:
-        for ident in set(_IDENT_RE.findall(pending.pop())):
+        for ident in _ident_keys(pending.pop()):
             hit = exempt.pop(ident, None)
             if hit is not None:
                 _put(frozen, hit[0], hit[1])
@@ -1332,9 +2141,21 @@ def _close_over_exempt(frozen: dict[str, str], exempt: dict[str, tuple[str, str]
     return frozen
 
 
-def _extract_tla(clean_lines: Sequence[str]) -> dict[str, str]:
+def _ident_keys(text: str) -> set[str]:
+    """Identifiers in `text`, each also split at `'` (Alloy `auxOk'` is a name; TLA+ `Helper'` primes `Helper`)."""
+    keys: set[str] = set()
+    for token in _IDENT_RE.findall(text):
+        keys.add(token)
+        if "'" in token:
+            keys.update(part for part in token.split("'") if part)
+    return keys
+
+
+def _extract_tla(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze TLA+ definitions, declarations, and theorem statements; unreferenced scaffolding stays editable."""
-    items = _extract_column0_items(clean_lines, _tla_key, truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln)))
+    items = _extract_column0_items(
+        clean_lines, value_lines, _tla_key, truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln))
+    )
     exempt = {
         key: (key, items.pop(key))
         for key in list(items)
@@ -1344,7 +2165,7 @@ def _extract_tla(clean_lines: Sequence[str]) -> dict[str, str]:
 
 
 def _extract_by_item_regex(
-    clean_lines: Sequence[str], item_re: re.Pattern[str], exemptable: frozenset[str]
+    clean_lines: Sequence[str], value_lines: Sequence[str], item_re: re.Pattern[str], exemptable: frozenset[str]
 ) -> dict[str, str]:
     """Split a Quint/Alloy module at its outermost item starts; freeze all but unreferenced scaffolding.
 
@@ -1361,7 +2182,7 @@ def _extract_by_item_regex(
     for pos, (idx, m) in enumerate(starts):
         end = starts[pos + 1][0] if pos + 1 < len(starts) else len(clean_lines)
         kind, name = m.group("kind"), m.group("name")
-        text = _norm("\n".join(clean_lines[idx:end]))
+        text = _norm("\n".join(value_lines[idx:end]))
         if name is None:
             _put(items, f"{kind}@{_short_hash(text)}", text)
         elif kind in exemptable and _INTERNAL_NAME_RE.search(name) and name not in exempt:
@@ -1371,34 +2192,118 @@ def _extract_by_item_regex(
     return _close_over_exempt(items, exempt)
 
 
-def _whole_file_item(clean_lines: Sequence[str]) -> dict[str, str]:
-    normalized = _norm(" ".join(clean_lines))
+def _whole_file_item(value_lines: Sequence[str]) -> dict[str, str]:
+    normalized = _norm(" ".join(value_lines))
     return {"__module__": f"sha256:{_short_hash(normalized)}:{normalized[:240]}"}
+
+
+def _extract_single(text: str, suffix: str) -> dict[str, str]:
+    """Extract the frozen items of one non-Lean file (Lean files are extracted together, across files)."""
+    if suffix in _COMMAND_KINDS:
+        return {}  # Run commands are covered by FV010/FV014, not by freezing.
+    clean_lines = strip_code_preserving_lines(text, suffix)
+    # Values keep string literals (a frozen `TracePath = "t.ndjson"` must not be editable); item
+    # boundaries come from `clean_lines`, which has the same offsets.
+    value_lines = strip_code_preserving_lines(text, suffix, keep_strings=True)
+    if suffix == ".dfy":
+        return _extract_dafny(clean_lines, value_lines)
+    if suffix == ".rs":
+        return _extract_rust(clean_lines, value_lines)
+    if suffix in {".c", ".h"}:
+        return _extract_c(text, clean_lines, value_lines)
+    if suffix == ".py":
+        py_items = _extract_python(text)
+        return py_items if py_items is not None else _whole_file_item(value_lines)
+    if suffix == ".tla":
+        return _extract_tla(clean_lines, value_lines)
+    if suffix == ".qnt":
+        return _extract_by_item_regex(clean_lines, value_lines, _QNT_ITEM_RE, _QNT_EXEMPTABLE)
+    if suffix == ".als":
+        return _extract_by_item_regex(clean_lines, value_lines, _ALS_ITEM_RE, _ALS_EXEMPTABLE)
+    return _whole_file_item(value_lines)  # .cfg: constants, invariants, and properties checked
+
+
+def _extract_all(sources: Sequence[tuple[str, str]]) -> list[_FileSpec]:
+    """Extract frozen items for `(text, kind)` sources; Lean files share one cross-file closure."""
+    specs: list[_FileSpec] = []
+    lean_positions: list[int] = []
+    lean_views: list[tuple[Sequence[str], Sequence[str]]] = []
+    for pos, (text, kind) in enumerate(sources):
+        if kind == ".lean":
+            lean_positions.append(pos)
+            lean_views.append(
+                (strip_code_preserving_lines(text, kind), strip_code_preserving_lines(text, kind, keep_strings=True))
+            )
+            specs.append(_FileSpec({}))
+        else:
+            items = _extract_single(text, kind)
+            specs.append(_FileSpec(items, dict(items)))
+    for pos, spec in zip(lean_positions, _extract_lean_files(lean_views)):
+        specs[pos] = spec
+    return specs
 
 
 def extract_spec_items(text: str, suffix: str) -> dict[str, str]:
     """Extract normalized specification items so proof and implementation edits pass while spec edits fail."""
-    if suffix in _COMMAND_KINDS:
-        return {}  # Run commands are covered by FV010/FV014, not by freezing.
-    clean_lines = strip_code_preserving_lines(text, suffix)
-    if suffix == ".lean":
-        return _extract_lean(clean_lines)
-    if suffix == ".dfy":
-        return _extract_dafny(clean_lines)
-    if suffix == ".rs":
-        return _extract_rust(clean_lines)
-    if suffix in {".c", ".h"}:
-        return _extract_c(text, clean_lines)
-    if suffix == ".py":
-        py_items = _extract_python(text)
-        return py_items if py_items is not None else _whole_file_item(clean_lines)
-    if suffix == ".tla":
-        return _extract_tla(clean_lines)
-    if suffix == ".qnt":
-        return _extract_by_item_regex(clean_lines, _QNT_ITEM_RE, _QNT_EXEMPTABLE)
-    if suffix == ".als":
-        return _extract_by_item_regex(clean_lines, _ALS_ITEM_RE, _ALS_EXEMPTABLE)
-    return _whole_file_item(clean_lines)  # .cfg: constants, invariants, and properties checked
+    return _extract_all([(text, suffix)])[0].items
+
+
+def _lean_imports(text: str) -> list[tuple[int, str]]:
+    """Return `(line, module)` for each `import` in a Lean file."""
+    out: list[tuple[int, str]] = []
+    for idx, line in enumerate(strip_code_preserving_lines(text, ".lean"), start=1):
+        m = _LEAN_SECTION_CMD_RE.match(line)
+        if m is not None and m.group("kind") == "import":
+            out.extend((idx, module) for module in line[m.end() :].split() if module != "all")
+    return out
+
+
+def _local_lean_module(importer: pathlib.Path, module: str) -> pathlib.Path | None:
+    """Find the project file for `module`, searching up from `importer` to the Lake package root."""
+    parts = _lean_components(module)
+    if not parts:
+        return None
+    rel = pathlib.Path(*parts[:-1], parts[-1] + ".lean")
+    directory = importer.resolve().parent
+    while True:
+        candidate = directory / rel
+        if candidate.is_file():
+            return candidate.resolve()
+        if any((directory / marker).exists() for marker in _LAKE_MARKERS) or directory.parent == directory:
+            return None
+        directory = directory.parent
+
+
+def _unscanned_lean_imports(
+    files: Sequence[pathlib.Path], texts: Sequence[str], cwd: pathlib.Path
+) -> list[Finding]:
+    """Flag scanned Lean files that import a local module the gate was not given.
+
+    Definitions a frozen statement uses from such a module cannot enter the Rule 5 closure, so
+    the freeze could not cover them: fail closed instead of silently trusting them.
+    """
+    scanned = {f.resolve() for f in files}
+    findings: list[Finding] = []
+    for fpath, text in zip(files, texts):
+        if file_kind(fpath) != ".lean":
+            continue
+        for line, module in _lean_imports(text):
+            local = _local_lean_module(fpath, module)
+            if local is not None and local not in scanned:
+                findings.append(
+                    Finding(
+                        code="FV013",
+                        severity=Severity.BLOCKING,
+                        path=_display(fpath, cwd),
+                        line=line,
+                        message=(
+                            f"Imports local module `{module}` ({_display(local, cwd)}), which this run does not scan, "
+                            "so definitions that frozen statements use from it cannot be frozen; pass it to the gate too."
+                        ),
+                        snippet=f"import {module}",
+                    )
+                )
+    return findings
 
 
 def _read_bounded_utf8(fpath: pathlib.Path) -> str:
@@ -1471,10 +2376,25 @@ def _item_kind(key: str) -> str:
     return m.group(0) if m is not None else key
 
 
-def _compare_items(display: str, baseline: dict[str, str], current: dict[str, str], kind: str) -> list[Finding]:
+def _compare_items(
+    display: str,
+    baseline: dict[str, str],
+    current: dict[str, str],
+    kind: str,
+    *,
+    pool: dict[str, str] | None = None,
+) -> list[Finding]:
+    """Flag frozen items that changed or vanished, and new constraint items.
+
+    `pool` holds every current declaration (Lean): a frozen item that is no longer in the current
+    closure (for example because the theorem using it lives in a file outside this run) is still
+    compared by its text rather than reported as deleted.
+    """
     findings: list[Finding] = []
     for name, expected_sig in baseline.items():
         actual_sig = current.get(name)
+        if actual_sig is None and pool is not None:
+            actual_sig = pool.get(name)
         if actual_sig is None:
             findings.append(
                 Finding(
@@ -1550,6 +2470,71 @@ def _git(args: Sequence[str], cwd: pathlib.Path) -> str | None:
     return res.stdout if res.returncode == 0 else None
 
 
+_LEAN_SHADOW_EXEMPT_KINDS: Final = frozenset({"theorem", "lemma"})
+
+
+def _lean_new_item_findings(
+    display: str, baseline: dict[str, str], spec: _FileSpec, frozen_refs: set[str], frozen_texts: Sequence[str]
+) -> list[Finding]:
+    """Flag a new Lean declaration that a pre-existing frozen text refers to.
+
+    Name resolution is approximated, so a new `def`, `instance`, or `notation` that a frozen
+    statement could now resolve to (a shadowing `Proofs.ValidSpec`, a higher-priority instance, a
+    redefined token) is treated as a change to that statement. New lemmas are exempt.
+    """
+    findings: list[Finding] = []
+    always_new = _CONSTRAINT_KINDS[".lean"]
+    for d in spec.decls:
+        if d.key in baseline or d.kind in _LEAN_SHADOW_EXEMPT_KINDS or _item_kind(d.key) in always_new:
+            continue
+        if d.triggers & frozen_refs or any(atom in text for atom in d.atoms for text in frozen_texts):
+            findings.append(
+                Finding(
+                    code="FV013",
+                    severity=Severity.BLOCKING,
+                    path=display,
+                    line=1,
+                    message=(
+                        f"New `{d.key}` is referred to by frozen statements, so it can shadow or redefine "
+                        "what they mean; rename it, or re-approve and re-freeze."
+                    ),
+                    snippet=d.value[:120],
+                )
+            )
+    return findings
+
+
+def _compare_pairs(pairs: Sequence[tuple[str, str, dict[str, str], str]]) -> list[list[Finding]]:
+    """Compare `(display, kind, baseline items, current text)` pairs; Lean files share one closure."""
+    specs = _extract_all([(text, kind) for _, kind, _, text in pairs])
+    frozen_refs: set[str] = set()
+    frozen_texts: list[str] = []
+    for (_, kind, baseline, _), spec in zip(pairs, specs):
+        if kind == ".lean":
+            for d in spec.decls:
+                if d.key in baseline:
+                    frozen_refs |= d.refs
+                    frozen_texts.append(d.value)
+    results: list[list[Finding]] = []
+    for (display, kind, baseline, _), spec in zip(pairs, specs):
+        found = _compare_items(display, baseline, spec.items, kind, pool=spec.pool)
+        if kind == ".lean":
+            found.extend(_lean_new_item_findings(display, baseline, spec, frozen_refs, frozen_texts))
+        results.append(found)
+    return results
+
+
+def _assemble(slots: Sequence[int | Finding], per_pair: Sequence[list[Finding]]) -> list[Finding]:
+    """Expand ordered slots (a pair index, or a ready finding) into one finding list."""
+    findings: list[Finding] = []
+    for slot in slots:
+        if isinstance(slot, Finding):
+            findings.append(slot)
+        else:
+            findings.extend(per_pair[slot])
+    return findings
+
+
 def _check_against_manifest(
     targets: Sequence[pathlib.Path],
     files: Sequence[pathlib.Path],
@@ -1557,7 +2542,8 @@ def _check_against_manifest(
     manifest_dir: pathlib.Path,
     cwd: pathlib.Path,
 ) -> list[Finding]:
-    findings: list[Finding] = []
+    pairs: list[tuple[str, str, dict[str, str], str]] = []
+    slots: list[int | Finding] = []
     seen: set[str] = set()
     for fpath in files:
         if fpath.is_symlink():
@@ -1567,9 +2553,8 @@ def _check_against_manifest(
         baseline = manifest.get(key)
         if baseline is None:
             continue
-        kind = file_kind(fpath) or fpath.suffix
-        current = extract_spec_items(_read_bounded_utf8(fpath), kind)
-        findings.extend(_compare_items(_display(fpath, cwd), baseline, current, kind))
+        slots.append(len(pairs))
+        pairs.append((_display(fpath, cwd), file_kind(fpath) or fpath.suffix, baseline, _read_bounded_utf8(fpath)))
 
     roots = _scope_roots(targets)
     for key, baseline in sorted(manifest.items()):
@@ -1580,14 +2565,13 @@ def _check_against_manifest(
             continue
         display = _display_lexical(path, cwd)
         if path.resolve() != path:
-            findings.append(_symlinked_file_finding(display))
+            slots.append(_symlinked_file_finding(display))
         elif path.is_file():
-            kind = file_kind(path) or path.suffix
-            current = extract_spec_items(_read_bounded_utf8(path), kind)
-            findings.extend(_compare_items(display, baseline, current, kind))
+            slots.append(len(pairs))
+            pairs.append((display, file_kind(path) or path.suffix, baseline, _read_bounded_utf8(path)))
         else:
-            findings.append(_deleted_file_finding(display))
-    return findings
+            slots.append(_deleted_file_finding(display))
+    return _assemble(slots, _compare_pairs(pairs))
 
 
 def _check_against_git(
@@ -1607,7 +2591,9 @@ def _check_against_git(
     if _git(["rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"], top) is None:
         raise ValueError(f"git revision '{rev}' does not exist; pass an existing '--base-git' revision")
 
-    findings: list[Finding] = []
+    # (display, kind, text at `rev`, path now); the baseline closure spans every file at `rev`.
+    walked: list[tuple[str, str, str, pathlib.Path]] = []
+    listed: list[tuple[str, str, str, pathlib.Path]] = []
     compared: set[str] = set()
     for fpath in files:
         if fpath.is_symlink():
@@ -1620,15 +2606,7 @@ def _check_against_git(
         old = _git(["show", f"{rev}:{rel_posix}"], top)
         if old is None:
             continue  # New since `rev`: nothing frozen yet.
-        kind = file_kind(fpath) or fpath.suffix
-        findings.extend(
-            _compare_items(
-                _display(fpath, cwd),
-                extract_spec_items(old, kind),
-                extract_spec_items(_read_bounded_utf8(fpath), kind),
-                kind,
-            )
-        )
+        walked.append((_display(fpath, cwd), file_kind(fpath) or fpath.suffix, old, fpath))
 
     for root in _scope_roots(targets):
         rel_t = os.path.relpath(root, top)
@@ -1644,24 +2622,27 @@ def _check_against_git(
             old_kind = file_kind(path)
             if old_kind is None or any(part in _SKIP_DIRS for part in pathlib.PurePosixPath(rel).parts):
                 continue
-            display = _display_lexical(path, cwd)
             old = _git(["show", f"{rev}:{rel}"], top)
-            if old is None or not extract_spec_items(old, old_kind):
-                continue
-            if path.resolve() != path:
-                findings.append(_symlinked_file_finding(display))
-            elif path.is_file():
-                findings.extend(
-                    _compare_items(
-                        display,
-                        extract_spec_items(old, old_kind),
-                        extract_spec_items(_read_bounded_utf8(path), old_kind),
-                        old_kind,
-                    )
-                )
-            else:
-                findings.append(_deleted_file_finding(display))
-    return findings
+            if old is not None:
+                listed.append((_display_lexical(path, cwd), old_kind, old, path))
+
+    baselines = [spec.items for spec in _extract_all([(old, kind) for _, kind, old, _ in [*walked, *listed]])]
+    pairs: list[tuple[str, str, dict[str, str], str]] = []
+    slots: list[int | Finding] = []
+    for (display, kind, _, fpath), baseline in zip(walked, baselines):
+        slots.append(len(pairs))
+        pairs.append((display, kind, baseline, _read_bounded_utf8(fpath)))
+    for (display, kind, _, path), baseline in zip(listed, baselines[len(walked) :]):
+        if not baseline:
+            continue
+        if path.resolve() != path:
+            slots.append(_symlinked_file_finding(display))
+        elif path.is_file():
+            slots.append(len(pairs))
+            pairs.append((display, kind, baseline, _read_bounded_utf8(path)))
+        else:
+            slots.append(_deleted_file_finding(display))
+    return _assemble(slots, _compare_pairs(pairs))
 
 
 def check_frozen_specs(
@@ -1677,10 +2658,28 @@ def check_frozen_specs(
         raw_obj = json.loads(_read_bounded_utf8(frozen_file))
         if not isinstance(raw_obj, dict) or not isinstance(raw_obj.get("files"), dict):
             raise ValueError(f"'{frozen_file}' is not a proof_gate snapshot")
-        if raw_obj.get("version") != MANIFEST_VERSION:
+        version = raw_obj.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version < MANIFEST_VERSION:
+            # An older gate froze fewer items: comparing against it would silently accept edits to
+            # everything it missed, and extending it would freeze edits made since. Refuse it.
+            return [
+                Finding(
+                    code="FV013",
+                    severity=Severity.BLOCKING,
+                    path=_display(frozen_file, cwd),
+                    line=1,
+                    message=(
+                        f"Snapshot format {version} predates this gate (format {MANIFEST_VERSION}), which freezes "
+                        "more (cross-file Lean closure, instances, notations, string literals); it is not trusted. "
+                        "A human must re-approve the specs, then re-run `--freeze`."
+                    ),
+                    snippet="",
+                )
+            ]
+        if version != MANIFEST_VERSION:
             raise ValueError(
-                f"'{frozen_file}' has snapshot version {raw_obj.get('version')}, expected {MANIFEST_VERSION}; "
-                "re-run '--freeze' after a human re-approves the specs"
+                f"'{frozen_file}' has snapshot version {version!r}, expected {MANIFEST_VERSION}; "
+                "use the proof_gate version that wrote it, or re-run '--freeze' after a human re-approves the specs"
             )
         manifest_dir = frozen_file.resolve().parent
         return _check_against_manifest(targets, files, raw_obj["files"], manifest_dir, cwd)
@@ -1774,11 +2773,11 @@ def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser with examples first."""
     examples = (
         "Examples:\n"
-        "  python3 proof_gate.py specs/ proofs/\n"
-        "  python3 proof_gate.py --freeze proofs/\n"
-        "  python3 proof_gate.py --strict --check-frozen proofs/\n"
-        "  python3 proof_gate.py --json --check-frozen --base-git main proofs/\n"
-        "  python3 proof_gate.py --list-rules\n"
+        "  ./proof_gate.py specs/ proofs/\n"
+        "  ./proof_gate.py --freeze proofs/\n"
+        "  ./proof_gate.py --strict --check-frozen proofs/\n"
+        "  ./proof_gate.py --json --check-frozen --base-git main proofs/\n"
+        "  ./proof_gate.py --list-rules\n"
     )
     parser = _FriendlyArgumentParser(
         prog="proof_gate.py",
@@ -1875,7 +2874,7 @@ def run(argv: Sequence[str] | None = None) -> int:
     if not args.paths:
         sys.stderr.write(
             "error: no input paths provided.\n"
-            "Pass one or more files or directories, e.g. 'python3 proof_gate.py specs/', or '--list-rules'.\n"
+            "Pass one or more files or directories, e.g. './proof_gate.py specs/', or '--list-rules'.\n"
         )
         return 2
 
@@ -1903,19 +2902,30 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     if args.freeze:
         manifest_dir = frozen_path.resolve().parent
-        files_map: dict[str, dict[str, str]] = {}
+        freeze_files: list[pathlib.Path] = []
+        freeze_texts: list[str] = []
         for fpath in files:
             if fpath.is_symlink():
                 sys.stderr.write(f"warning: not freezing symlink '{fpath}'; freeze the real file instead.\n")
                 continue
             try:
-                content = _read_bounded_utf8(fpath)
+                freeze_texts.append(_read_bounded_utf8(fpath))
             except (OSError, UnicodeDecodeError, ValueError) as err:
                 sys.stderr.write(f"error: failed to read '{fpath}': {err}.\n")
                 return 2
-            spec_items = extract_spec_items(content, file_kind(fpath) or fpath.suffix)
-            if spec_items:
-                files_map[_manifest_key(fpath, manifest_dir)] = spec_items
+            freeze_files.append(fpath)
+        unscanned = _unscanned_lean_imports(freeze_files, freeze_texts, cwd)
+        if unscanned:
+            for f in unscanned:
+                sys.stderr.write(f"error: {f.path}:{f.line}: {f.message}\n")
+            sys.stderr.write("Not freezing: the Rule 5 closure would miss those modules.\n")
+            return 2
+        kinds = [file_kind(fpath) or fpath.suffix for fpath in freeze_files]
+        files_map: dict[str, dict[str, str]] = {}
+        for fpath, kind, spec in zip(freeze_files, kinds, _extract_all(list(zip(freeze_texts, kinds)))):
+            # Every Lean file is recorded, even with nothing frozen, so a later `import` is caught.
+            if spec.items or kind == ".lean":
+                files_map[_manifest_key(fpath, manifest_dir)] = spec.items
         _atomic_write_json(frozen_path, {"version": MANIFEST_VERSION, "files": files_map})
         if args.json:
             sys.stdout.write(json.dumps({"frozen_file": str(frozen_path), "files_frozen": len(files_map)}) + "\n")
@@ -1925,6 +2935,7 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     all_findings: list[Finding] = []
     all_waived: list[Finding] = []
+    contents: list[str] = []
     for fpath in files:
         try:
             content = _read_bounded_utf8(fpath)
@@ -1934,6 +2945,7 @@ def run(argv: Sequence[str] | None = None) -> int:
                 "Ensure files are UTF-8 readable text within the size limit.\n"
             )
             return 2
+        contents.append(content)
         found, waived = audit_text_detailed(
             content, suffix=file_kind(fpath) or fpath.suffix, display_path=_display(fpath, cwd)
         )
@@ -1942,6 +2954,7 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     if args.check_frozen:
         try:
+            all_findings.extend(_unscanned_lean_imports(files, contents, cwd))
             all_findings.extend(
                 check_frozen_specs(
                     resolved_targets, files, frozen_file=frozen_path, git_rev=args.base_git, cwd=cwd

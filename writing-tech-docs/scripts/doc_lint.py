@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Checks Markdown documents against the measurable writing rules.
 
 Usage:

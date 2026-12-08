@@ -6,17 +6,30 @@
 
 Most CI/CD security breaches and over-engineered platforms happen because teams
 conflate **building**, **authorizing**, and **actuating** into a single privileged
-pipeline:
+pipeline. Figure 1 separates those three trust planes alongside retention-locked
+bundle archival:
 
-```text
-Plane 1: CI (Pure Transform)       Plane 2: Release Policy         Plane 3: CD Actuation
-────────────────────────────       ───────────────────────         ─────────────────────
-(Commit + Lockfile)                Human FIDO2 / GPG tag           Transitions Target State:
-  │  Untrusted inputs (PRs,          OR Automated Canary/            S_actual ──► S_desired
-  ▼  deps, test runners)             Branch Policy Gate              via Rung 0 / 1 / 2 / 3
-Artifact@sha256 + Provenance  ──►  Signed Release Manifest    ──►  (Verifies signature +
-(ZERO prod credentials!)           (env -> @sha256 + config)        health-checks + reverts)
+```mermaid
+flowchart TD
+  subgraph P1["[CI] Pure Build Plane"]
+    Builder["Hermetic Builder"]
+  end
+  Vault[("Retention-Locked Vault")]
+  subgraph P2["[AUTHZ] Release Policy Plane"]
+    Verifier["Policy Verifier"]
+  end
+  subgraph P3["[CD] Target Actuation Plane"]
+    Reconciler["Target Reconciler"]
+    Workload["Live Workload"]
+  end
+  Builder -->|"Emit signed digest"| Verifier
+  Builder -->|"Archive release bundle"| Vault
+  Verifier -->|"Publish signed manifest"| Reconciler
+  Reconciler -->|"Verify horizon and cutover"| Workload
+  Workload -.->|"Alert drift or revert"| Reconciler
 ```
+
+*Figure 1: Independent trust planes isolate untrusted CI builds from release authorization, retention-locked archival, and target actuation.*
 
 ### The "Pull / GitOps Security Illusion" (Critical Trap)
 
@@ -35,6 +48,39 @@ of the GitOps manifest repo that production auto-syncs!
   2. Have the target/reconciler **cryptographically verify** both the state manifest
      signature and the artifact provenance (`cosign verify` / `minisign` / TUF
      timestamp + snapshot metadata) *before* executing any update.
+
+### Immutable Release Bundles & Build Horizon Enforcement
+
+* **Immutable Release Bundle Archival:** Every promoted production release writes a
+  complete **Release Bundle** — runtime binary/OCI `@sha256`, frozen lockfile +
+  source commit, detached `.debug`/`dSYM`/`.pdb` symbols (keyed by deterministic
+  `Build-ID`), signed CycloneDX/SPDX SBOM, SLSA build provenance, and rendered
+  environment config/schema metadata — into **append-only, retention-locked object
+  storage** (e.g., S3/GCS Object Lock `COMPLIANCE` / WORM) for the full support and
+  post-incident forensic window. Store **checksums, signatures, and provenance/TUF
+  metadata on a separate origin/trust domain from CDN/download mirrors** so a
+  compromised mirror cannot alter both the payload and its verification metadata.
+* **Build Horizon (`artifact_age_days <= 14–30`):** Enforce a strict age ceiling in
+  two places:
+  1. **Promotion / New-Rollout Gate:** The promotion verifier (and the reconciler
+     when a rollout changes the desired digest) rejects **promoting a new digest**
+     or **downgrading to a digest that was never this service's recorded
+     last-known-good** when its attested build timestamp exceeds
+     `max_artifact_age_days` (`14–30` days), blocking downgrades to old
+     signed-but-unpatched builds.
+     * **Exempt:** rescheduling, autoscaling, or node-drain restarts of the
+       **currently running digest**, and rollback to the **recorded last-known-good**
+       digest. Pod-create admission runs on every reschedule: gating there on age
+       turns a quiet service into an outage the day its digest ages out, and blocks
+       instant rollback to `v(N-1)`.
+     * **Break-glass:** an explicit, time-boxed override (signed annotation or
+       approver-gated flag) that is logged to the audit trail and pages the owner;
+       never a silent bypass.
+  2. **Running-Fleet Age Sweep:** Alert (and trigger an automated scheduled rebuild
+     candidate onto fresh base images and dependencies) whenever any currently
+     running production digest ages past the build horizon, so low-commit services
+     never silently rot in production. Staleness alerts and rebuilds; it never
+     evicts running workloads.
 
 ---
 
@@ -124,11 +170,18 @@ Linux VMs or NAT'd appliances *without* running Kubernetes or a 1 GiB GitOps ope
    `RandomizedDelaySec=15s` to prevent thundering-herd pulls across hosts):
    * Fetches `prod.json` + `prod.json.minisig` (`If-None-Match` `ETag` -> `304 Not
      Modified` costs `< 1 KB`).
-   * Verifies `minisign` / `cosign` signature **and** checks `updated_at` monotonic
-     freshness (prevents replay/rollback attacks if the CDN cache is poisoned!).
-   * Compares desired `@sha256` against currently running `/opt/app/current-digest`.
-   * If different, verifies image/binary attestation, performs atomic cutover, checks
-     `/readyz`, and reverts on failure.
+   * Verifies `minisign` / `cosign` signature, checks `updated_at` monotonic
+     freshness (prevents replay/rollback attacks if the CDN cache is poisoned!), and
+     enforces the **Build Horizon** (`artifact_age_days <= 14–30`) only when
+     `prod.json` moves to a new digest; an aged running digest alerts, never stops.
+   * **Continuous Runtime Drift Detection (even on `304 Not Modified` ticks):**
+     Compares desired `@sha256`, rendered `/etc/app/config` SHA-256, and `systemd`
+     unit/drop-in hash against actual live host state on every `60 s` tick —
+     emitting an immediate high-priority alert (`runtime_drift_detected=1`) and
+     reconciling (or quarantining for forensics) if an out-of-band SSH edit mutated
+     the host.
+   * When `prod.json` advances, verifies image/binary attestation, performs atomic
+     cutover, checks `/readyz`, and reverts on failure.
 
 ---
 
@@ -166,6 +219,12 @@ When deploying to cloud APIs (Serverless, Managed Containers, CDN Workers, Terra
    * Require explicit **break-glass sync suspension** with audit logging before any
      emergency live hotfix, and backport the fix to Git immediately so reconciliation
      does not revert the mitigation!
+   * Enforce **continuous live-vs-desired runtime drift detection and alerting** plus
+     promotion-time **Build Horizon** gates (`artifact_age_days <= 14–30`; never on
+     pod admission of the running digest, see §1): alert
+     immediately on out-of-band `kubectl edit`/`patch` mutations, unmanaged drift, or
+     stalled syncs (`OutOfSync > 5m`), pairing automated `selfHeal` with audit alerts
+     so live cluster tampering is never silently masked without investigation.
 2. **Client / Edge / Firmware Fleet Pull (TUF / Uptane Principles):**
    * Separate signing roles (**Root** offline key, **Targets** release key,
      **Snapshot** consistency key, **Timestamp** short-expiry online key) so a
@@ -237,6 +296,17 @@ Quarantine/Blocks + `<= 5` Outcome Expectations** in a single declarative state 
       "allowed_reconciliations": [
         "auto_resume_when_blockers_clear",
         "rollback_and_quarantine_on_strong_canary_regression"
+      ]
+    },
+    {
+      "id": "prod_build_horizon_and_drift",
+      "target_env": "prod",
+      "predicate": "artifact_age_days <= 14 && runtime_drift_count == 0",
+      "status": "SATISFIED",
+      "mode": "AUTO_RECONCILE",
+      "allowed_reconciliations": [
+        "trigger_scheduled_rebuild_candidate",
+        "alert_and_reconcile_runtime_drift"
       ]
     }
   ]

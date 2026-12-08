@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Unit tests for export_uspto_docx.py.
 
 Run from any working directory:
-  python3 <path>/export_uspto_docx_test.py -v
+  <path>/export_uspto_docx_test.py -v
 """
 
 from __future__ import annotations

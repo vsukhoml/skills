@@ -7,25 +7,29 @@ applications, and distributed backends.
 
 ## 1. End-to-End Hardware-to-Cloud Architecture Blueprint
 
-```text
-[Client Firmware / MCU]
-  • ISR / RTOS tasks emit 4–12 B tokenized binary events (no snprintf, no malloc)
-  • Ring buffer in .noinit SRAM (magic + CRC32) survives Panic & Watchdog Reset
-  • Fault handler (stack-safe, IRQ-masked, key-RAM scrubbed) snapshots regs + stack
-  • Next boot moves .noinit snapshot -> wear-budgeted Flash Store-and-Forward slot
-        │
-        │  Opportunistic MTU-sized chunks (BLE / USB / UART / MQTT / LTE-M) + ACK
-        ▼
-[Companion Client / Edge Gateway / Ingestion Collector]
-  • Authenticates device, enforces per-device byte/rate quota, strips link metadata
-  • Matches frame Build-ID -> detokenizes strings & symbolizes PC/LR via ELF/DWARF
-  • Anchors (boot_id, mono_tick) -> UTC and bridges 16-bit cmd_seq -> W3C trace_id
-        │
-        ▼
-[Unified Debugging & Observability Views]
-  • Perfetto (.pftrace) / JSONL causal timeline (Cloud RPC -> App -> BLE -> MCU ISR)
-  • Bounded fleet health metrics (crash-free sessions %, brownout rate, stack peak)
+Figure 1 shows the data flow from the device to the debugging views; each arrow
+is labeled with what crosses that hop.
+
+```mermaid
+flowchart TD
+  F["Device firmware"] -->|"MTU-sized chunks + ACK"| G["Ingest gateway"]
+  G -->|"decoded, UTC-anchored events"| V["Observability views"]
 ```
+
+*Figure 1: Firmware ships compact tokenized frames over whatever link exists
+(BLE, USB, UART, MQTT, LTE-M); the ingest gateway — a companion app, edge
+gateway, or cloud collector — turns them into readable, time-aligned events.*
+
+Table 1 lists what each stage must do.
+
+| Stage | Responsibilities |
+| --- | --- |
+| **Device firmware** (MCU or RTOS) | ISR/RTOS tasks emit `4–12 B` tokenized binary events (no `snprintf`, no `malloc`); a `.noinit` SRAM ring (magic + `CRC32`) survives panic and watchdog reset; a stack-safe, IRQ-masked fault handler scrubs key RAM and snapshots registers + stack; next boot moves the snapshot to a wear-budgeted flash store-and-forward slot. |
+| **Ingest gateway** | Authenticates the device, enforces a per-device byte/rate quota, and strips link metadata; matches frame `Build-ID` to detokenize strings and symbolize `PC`/`LR` via ELF/DWARF; anchors `(boot_id, mono_tick)` to UTC and bridges the 16-bit `cmd_seq` to a W3C `trace_id`. |
+| **Observability views** | Perfetto (`.pftrace`) or JSONL causal timeline (cloud RPC -> app -> BLE -> MCU ISR); bounded fleet health metrics (crash-free sessions %, brownout rate, stack peak). |
+
+*Table 1: Each stage owns one transformation, so a frame is decodable only by
+the gateway that holds its `Build-ID` table.*
 
 ---
 
@@ -48,7 +52,7 @@ devices, lock these nine invariants explicitly:
 
 ---
 
-## 2.5 Retrieval Mechanics & Backend Reuse-vs-Build Matrix (`ADR-NNNN` Input)
+## 2.5 Retrieval Mechanics & Backend Reuse-vs-Build Matrix (`DEC-NNNN` Input)
 
 Select the lightest off-device pipeline that satisfies physical connectivity,
 detokenization, retention, and cost constraints:
@@ -92,9 +96,9 @@ JSONL**) so one methodology debugs everything:
 
 ---
 
-## 5. Privacy & Security Guardrail Matrix (`specs-tools` Handoff)
+## 5. Privacy & Security Guardrail Matrix (`dev-loop` Brake Handoff)
 
-| Threat | Invariant (`INV-*`) | Deterministic Structural Check (`specs-tools`) |
+| Threat | Invariant (`INV-*`) | Deterministic Structural Check (`dev-loop` `brake` stage) |
 | --- | --- | --- |
 | **Keys/PINs in logs or coredumps** | Zero credentials, keys, or raw PII in any log, span, or RAM dump region | `Secret<T>`/`Redacted<T>` types + linker script `.secrets_ram` exclusion check + canary test |
 | **Hardware/Location PII tracking** | Zero raw MAC, IMEI, serial, or Wi-Fi BSSID/GPS in operational telemetry | Schema allowlist + rotating enrollment token decoupled from user account table |

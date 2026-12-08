@@ -1,4 +1,4 @@
-# Guardrail & Domain Gate Templates (`specs-tools`)
+# Guardrail & Domain Gate Templates (`dev-loop`)
 
 Adapt these templates to the repository's language, package manager, and directory
 conventions. Keep every file concise and deterministic.
@@ -24,7 +24,7 @@ triggers:
 sources:
   - "docs/GLOSSARY.md"
   - "docs/specs/tax-engine/spec.md"
-  - "docs/adrs/ADR-0003-fixed-point-cents.md"
+  - "docs/DECISIONS.md"
 ---
 
 # Domain Gate: CPA & Statutory Tax Calculation Review
@@ -35,7 +35,7 @@ are reviewed elsewhere; stay strictly inside statutory and numerical correctness
 
 ## Read First
 
-1. Read the listed `sources` above (`GLOSSARY.md`, governing spec, and ADRs).
+1. Read the listed `sources` above (`GLOSSARY.md`, governing spec, and `DECISIONS.md`).
 2. Inspect the full modified files (not diff hunks in isolation) plus any
    touched files under `tests/golden/tax/`.
 
@@ -89,12 +89,15 @@ citations in at most 350 words.
 ## 2. Structural & Domain Guardrail Mechanisms (Tier 2 — Purpose & Examples)
 
 Define the check by **purpose** first; prefer native compiler/visibility rules
-or a small zero-dependency repo script before adding external tools:
+or a small zero-dependency repo script before adding external tools (Table 1):
 
 | Guardrail Purpose | Native Compiler / Build Mechanism (Preferred) | Illustrative Ecosystem Tool Examples (`e.g.`) |
 | --- | --- | --- |
 | **Module-Seam / Deep-Import Boundary** *(callers & tests import only public module entry points)* | Go `internal/`; Rust private submodules + narrow root `pub`; Swift/Kotlin `internal` visibility; C# `InternalsVisibleTo` off; C/C++ public `include/` vs private `src/` header path split | Python: `tach`, `import-linter`; TS/JS: `dependency-cruiser`; JVM: `ArchUnit`; Go: `depguard`; any stack: small import-graph check script |
 | **Banned Domain Constructs** *(e.g., binary float in money/tax, direct wall-clock in pure core, unscoped tenant DB queries, raw PII in logs)* | Distinct wrapper/newtypes hiding raw constructors; restricted module prelude | Multi-language AST matchers (`ast-grep`, `semgrep`), native linters (`clippy` `disallowed-types`, `ruff` `TID251`, `golangci-lint` `forbidigo`, Kotlin `detekt` `ForbiddenMethodCall`/`ForbiddenImport`, `clang-tidy`, `eslint`, Roslyn analyzers), or repo check script |
+
+*Table 1: Reach for the compiler's own visibility rules before an external
+boundary tool.*
 
 ### Illustrative Multi-Language AST Rule Example (`ast-grep`)
 
@@ -108,7 +111,7 @@ severity: error
 files:
   - "src/tax/**/*.py"
   - "src/ledger/**/*.py"
-message: "Binary float is forbidden in monetary/tax paths (INV-0002); use fixed-point Cents/Decimal."
+message: "Binary float is forbidden in monetary/tax paths (INV-ledger-0002); use fixed-point Cents/Decimal."
 rule:
   any:
     - pattern: float($$$)
@@ -117,24 +120,85 @@ rule:
 
 ---
 
-## 3. Two-Speed Gate Runner (Purpose & Example)
+## 3. Two-Speed Gates in `docs/gates.json` (Purpose & Example)
 
-Every repository needs **two** predictable verification entry points in its
-existing build/task system (or a portable `scripts/check-gates.sh` invoked by
-both local developers/agents and CI):
-1. **Fast inner loop (`check-fast`, `< 5 s`):** incremental compile/typecheck +
-   single targeted test file/filter for each red-green slice.
-2. **Full structural & golden gate (`check-gates`):** full compile/typecheck +
-   linter + module-boundary/banned-construct/license checks + golden/invariant
-   suite before completing a task or merging.
+`docs/gates.json` is the single source of gate commands for agents, humans, and
+CI. It holds two speeds:
+1. **Fast inner loop (`commands.fast`, `< 5 s`):** incremental compile/typecheck
+   + one targeted test file or filter, run on every red-green slice.
+2. **Full structural & golden gate (`lint`, `typecheck`, `test`, `coverage`,
+   `proof_gate`):** module-boundary, banned-construct, and license checks plus
+   the golden/invariant suite; CI runs the same entries.
 
-```sh
-#!/bin/sh
-# Example portable wrapper: scripts/check-gates.sh (adapt commands to repo stack)
-set -eu
-# 1. Static types / compile check
-# 2. Lint + module-boundary + banned-construct + license/manifest checks
-# 3. Golden-oracle vectors + unit/integration test suite
+`specctl.py transition <ID> done --run-gates` runs the node's `verify_cmd`,
+then one profile. With `"slice_gate_profile": "fast"`, `code` slices run the
+fast profile (`fast`, `lint`, `typecheck`). `review`, `formal`, and `brake`
+nodes, every node under the default `"auto"`, and any run with
+`--gate-profile full` get the full profile (`lint`, `typecheck`, `test`,
+`coverage`, `proof_gate`).
+
+`slice_line_budget` (default `400`) caps one slice's added plus deleted lines.
+The handoff tells the implementer to stop and propose a split past it, and
+`slice-check` warns when a slice's diff exceeds it.
+
+The optional `escalate` block lists changes a person must approve. `slice-check`
+blocks a slice that matches one until the user approves it (Table 1).
+
+| Key | Escalates |
+| --- | --- |
+| `paths` | Any change under these globs, such as manifests, lockfiles, CI, or `.claude/` |
+| `add_only` | A change or deletion of a file under these globs; adding one is fine, as for migrations |
+| `deletions` | Deleting any file, when `true` |
+| `max_changed_lines` | A slice larger than this hard cap; `0` means no cap |
+
+*Table 1: Escalation rules. Globs follow `--targets`: each claims its subtree.*
+
+Show the user the findings, then record their approval in their own words with
+`slice-check <ID> ... --approve-escalations "<words>"`. Under helmdesk, the
+operator answers a desk question keyed `esc:<ID>` instead
+([decision-desk.md](../../specs/references/decision-desk.md)). An approval
+covers the findings listed at that moment, and a later finding needs a new one.
+The number of approvals lands on the node as `escalations` when it leaves
+`in_progress`.
+
+`specctl.py gates <ID>` runs a node's gates in the current checkout without
+changing `dag.jsonl`.
+
+`coverage_min_percent` only documents the floor: the `coverage` command itself
+must fail below it, as `--cov-fail-under=85` does below. With no `coverage`
+command, nothing enforces the floor, so leave the key out.
+
+`specctl.py` runs each entry without a shell (`shell=False`), so an entry is one
+command with arguments — no pipes, `&&`, globs, or `$VARS`. Point an entry at an
+existing build target (`make lint`) or an executable repo script when a stage
+needs shell logic.
+
+An entry may start with an alias instead of an install path: `@specctl` runs
+`specctl.py`, `@doc_lint` runs `writing-tech-docs`' `doc_lint.py`, and
+`@diagram_lint` runs `tech-docs-diagrams`' `diagram_lint.py`. Those two lint
+aliases expand file globs themselves, relative to the repo root, for example
+`"@doc_lint --strict docs/specs/*/spec.md"`:
+
+```json
+{
+  "schema_version": 1,
+  "enforce_on_done": true,
+  "verify_specs": true,
+  "slice_gate_profile": "fast",
+  "slice_line_budget": 400,
+  "timeout_seconds": 120,
+  "coverage_min_percent": 85,
+  "worktree_setup": ["uv sync --locked --offline"],
+  "escalate": {"paths": ["pyproject.toml", "uv.lock", ".github", ".claude"], "add_only": ["migrations"], "deletions": true, "max_changed_lines": 1200},
+  "commands": {
+    "fast": ["uv run pytest -x -q tests/unit"],
+    "lint": ["uv run ruff check .", "ast-grep scan", "@specctl verify --strict", "@doc_lint --strict docs/specs/*/spec.md"],
+    "typecheck": ["uv run mypy --strict src"],
+    "test": ["uv run pytest -q"],
+    "coverage": ["uv run pytest -q --cov=src --cov-fail-under=85"],
+    "proof_gate": []
+  }
+}
 ```
 
 ---
@@ -147,9 +211,9 @@ gates). Point to files on disk rather than inlining checklists:
 ```markdown
 ## Verification & gates
 
-- **Domain language & decisions:** Read `docs/GLOSSARY.md` and `docs/adrs/index.md` before naming types, seams, or tests; never use `Avoid:` synonyms.
+- **Domain language & decisions:** Read `docs/GLOSSARY.md` and run `specctl.py brief <SPEC-or-node-ID>` (active decisions and governing contracts) before naming types, seams, or tests; never use `Avoid:` synonyms.
 - **Fast inner loop (`< 5 s`):** `<single-file typecheck + test command>` (run on every red-green slice; never write tautological tests that recompute formulas).
-- **Full structural gate:** `<check-gates command>` (enforces module seams, banned domain constructs, and `tests/golden/` vectors; must pass before task completion).
+- **Full structural gate:** `docs/gates.json` stages via `specctl.py transition <ID> done --run-gates`, plus `specctl.py verify --strict` (module seams, coverage floor, banned constructs, `tests/golden/`, and `0` suspect drift).
 - **Specialist cold-diff gates:** `docs/agents/gates/` — run any gate whose `triggers` match touched paths during code review before merging.
 ```
 
@@ -159,8 +223,8 @@ gates). Point to files on disk rather than inlining checklists:
 ## 5. GTM, Licensing, Migration & Marketplace Structural Checks (Tier 2)
 
 Wire only the checks relevant to the project's distribution and compliance
-profile into `check-gates`, defining the **verification purpose** first and
-picking a tool or lightweight script that fits the stack:
+profile into the `docs/gates.json` `lint` or `test` stage, defining the **verification purpose** first and
+picking a tool or lightweight script that fits the stack (Table 2):
 
 | Verification Purpose | What It Must Enforce | Illustrative Tool / Script Examples (`e.g.`) |
 | --- | --- | --- |
@@ -169,9 +233,12 @@ picking a tool or lightweight script that fits the stack:
 | **Native Binary & Store Manifest Conformance** | Verify required binary alignment, signing/entitlements, and privacy-manifest schema before store upload | ELF program-header check (`readelf -l` / `llvm-readobj` verifying `>= 16 KB` `PT_LOAD` alignment on Android `.so` files), `plutil -lint` on Apple `PrivacyInfo.xcprivacy`, manifest schema validator |
 | **Store Listing Caps & Required URL Check** | Verify every localized field in `store/listing/*` fits exact store character/byte limits and required Privacy / Support / Web-Deletion URLs resolve | Zero-dependency repo script (`scripts/check-store-metadata.*`) validating lengths and required files across locales |
 
+*Table 2: Wire only the checks the product's distribution channels and
+compliance profile need.*
+
 ---
 
-## 6. Cold-Diff GTM & Marketplace Specialist Gate Templates (`docs/agents/gates/`)
+## 6. Cold-Diff Security, GTM & Marketplace Specialist Gate Templates (`docs/agents/gates/`)
 
 *(Adapt the `triggers` globs below to the repository's actual source, manifest,
 and lockfile paths.)*
@@ -316,4 +383,58 @@ manifests, auth/deletion, billing, permissions, and store metadata.
 
 `VERDICT: PASS | WARN | BLOCK` with `[file:line]`, exact store guideline /
 rejection trigger, and required fix.
+```
+
+### D. `security-boundary-reviewer.md` (Auth, Crypto, Parsers & Default Config)
+
+```markdown
+---
+name: security-boundary-reviewer
+role: Principal Application Security & Trust-Boundary Reviewer
+triggers:
+  - "**/auth/**"
+  - "**/crypto/**"
+  - "**/permissions/**"
+  - "**/rbac/**"
+  - "**/parsers/**"
+  - "**/codec/**"
+  - "**/config/**"
+  - "**/defaults*"
+  - "**/update*/**"
+sources:
+  - "docs/GLOSSARY.md"
+  - "docs/specs/"
+  - "docs/DECISIONS.md"
+---
+
+# Domain Gate: Trust Boundaries, Parsers, Crypto & Secure Defaults
+
+Audit the diff cold for authentication/authorization bypasses, privilege-split
+erosion, parser input-grammar gaps, insecure out-of-the-box defaults, and unsafe
+update/config channels against governing `SPEC-NNNN` and `DEC-NNNN` contracts.
+
+## Blocking Checks (`BLOCKING` if violated)
+
+1. **Trust-boundary & privilege separation:** Every handler enforces caller
+   authentication and tenant/object authorization *before* rich schema/business
+   processing; untrusted parsers and background workers stay in least-privilege
+   roles/processes; zero undocumented debug/backdoor commands or hardcoded keys.
+2. **Standardized security services & strict input grammars:** Uses vetted
+   repo/platform authn, AEAD (`Compress -> Encrypt` + bound `AAD`), and audit
+   primitives rather than custom crypto; parsers enforce explicit byte/depth/time
+   caps and reject duplicate keys/query params or unknown fields.
+3. **Secure-by-default config & loud overrides:** Shipped defaults bind admin and
+   metrics endpoints to loopback/unix sockets, enforce auth/TLS, and emit auth +
+   config-change audit events; any security-weakening flag documents its blast
+   radius, emits a startup warning + audit record (or fails closed in prod), and
+   is backed by an expiring `DEC-NNNN` if enabled.
+4. **Resilient update & dynamic-config channels:** Self-updaters or dynamic
+   rule/config loaders verify signatures, enforce a monotonic anti-downgrade
+   version floor, and atomically auto-revert to Last-Known-Good (`LKG`) on health
+   failure.
+
+## Output Contract (`<= 350` words)
+
+`VERDICT: PASS | WARN | BLOCK` with `[file:line]`, concrete exploit or downgrade
+scenario, blast radius, and cited `REQ-NNNN` / `DEC-NNNN`.
 ```

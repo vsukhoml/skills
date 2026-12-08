@@ -4,7 +4,7 @@ description: >-
   Patent drafting: invention disclosures, claims, specifications, USPTO and
   PCT filings, office actions. Use to test an idea for patentability or draft
   or file a patent. Not for infringement opinions.
-
+last_updated: 2026-12-06
 ---
 
 # Patent writing and self-filing preparation (`writing-patents`)
@@ -37,7 +37,7 @@ that follows a filing:
 registered patent practitioner to review, not a patentability or
 freedom-to-operate opinion. Never write that an idea "is patentable"; state
 why a mechanism is a strong or weak candidate. Keep the one-line "draft, not a
-legal opinion" notice in the working note and in `{slug}_cover_note.md`, never
+legal opinion" notice in the working note and in `<slug>_cover_note.md`, never
 inside the disclosure body or a document that is filed.
 
 ## Start sequence
@@ -193,8 +193,8 @@ settled (or the user asks for an immediate first-pass draft):
 * **Stage 2C: provisional procedure, deliverables, worksheet, cover note,
   DOCX and drawings export**
   * Load when: Filing a provisional (emergency or planned), choosing the
-    filing vehicle, writing `{slug}_filing_worksheet.md` or
-    `{slug}_cover_note.md`, or building `application.docx` and `drawings.pdf`.
+    filing vehicle, writing `<slug>_filing_worksheet.md` or
+    `<slug>_cover_note.md`, or building `application.docx` and `drawings.pdf`.
   * Reference:
     [Stage 2C filing package and export](references/filing_package_and_checklists.md)
 * **USPTO primary format and validator reference**
@@ -235,8 +235,8 @@ settled (or the user asks for an immediate first-pass draft):
 
 ## Stops and deliverables
 
-* **Stage 1 stop gate (the only copy).** Deliver `{slug}_disclosure.md`
-  (strictly the 7 template sections) and `{slug}_working_note.md` (inventors,
+* **Stage 1 stop gate (the only copy).** Deliver `<slug>_disclosure.md`
+  (strictly the 7 template sections) and `<slug>_working_note.md` (inventors,
   ownership, dates, related disclosures, the eight-field claim strategy
   blueprint, and open questions), both linted. Keep the core-versus-optional
   ranking out of the disclosure so counsel can paste it, or file
@@ -245,24 +245,24 @@ settled (or the user asks for an immediate first-pass draft):
 * **Entering Stage 2 from an existing disclosure.** If the user supplies a
   disclosure with no working note, confirm self-filing authority and
   post-disclosure bar dates, fill the eight-field blueprint of the working-note
-  template in `{slug}_working_note.md`, get the user's confirmation in one
+  template in `<slug>_working_note.md`, get the user's confirmation in one
   turn, and proceed to Stage 2A without redoing Stage 1.
 * **Stop between Stage 2A and 2B.** Present the claim set and the audit
   report, and write the specification only after the user confirms the claims.
   The emergency provisional is the only exception.
-* **Stage 2 deliverables.** `{slug}_application.md` (linted source),
-  `{slug}_cover_note.md`, `{slug}_filing_worksheet.md`, and under
-  `{out_dir}/`: `application.docx`, `sections/*.docx`, and `drawings.pdf`.
+* **Stage 2 deliverables.** `<slug>_application.md` (linted source),
+  `<slug>_cover_note.md`, `<slug>_filing_worksheet.md`, and under
+  `<out-dir>/`: `application.docx`, `sections/*.docx`, and `drawings.pdf`.
 * **Post-filing deliverables.** Each procedure in the post-filing reference
   names its output file; a reply with amended claims is linted in `claims`
   mode and exported with `--amendment`.
 
 ## Validation and build commands (the only copy)
 
-In every command, `{skill_dir}` is the directory that holds this `SKILL.md`,
-`{out_dir}` is the folder the user chose for the built package, and `{slug}`
+In every command, `<skill-dir>` is the directory that holds this `SKILL.md`,
+`<out-dir>` is the folder the user chose for the built package, and `<slug>`
 is the short file-name stem of the application; post-filing outputs take the
-same `{slug}_` prefix.
+same `<slug>_` prefix.
 
 Prerequisites: `build_drawings_pdf.py` needs `dot` (Graphviz), `pdflatex`
 with the `geometry`, `helvet`, `graphicx`, `adjustbox`, `fontenc`, and
@@ -270,66 +270,80 @@ with the `geometry`, `helvet`, `graphicx`, `adjustbox`, `fontenc`, and
 `pdfinfo`, `pdffonts`, and `pdfimages` on `PATH`; it names any that are
 missing. The other four scripts use only the Python standard library.
 
-Run the bundled deterministic scripts on every deliverable. `BLOCKING` and
-`ERROR` findings must be zero. Every remaining `CHECK` or `WARNING` is either
-fixed or recorded with a one-line reason under "Accepted linter findings" in
-`{slug}_cover_note.md` (for Stage 1, in the working note's open questions).
+Execute the bundled deterministic scripts **directly via their literal resolved
+paths** (`#!/usr/bin/env -S python3 -P -B` — **one command per tool call, zero
+`VAR=val` or shell variables, zero `python3` prefix, zero `&&`/`;`/`|`/`cd &&`
+or `for` loops**). `BLOCKING` and `ERROR` findings must be zero. Every remaining
+`CHECK` or `WARNING` is either fixed or recorded with a one-line reason under
+"Accepted linter findings" in `<slug>_cover_note.md` (for Stage 1, in the
+working note's open questions).
 
 ```bash
-# Stage 1 deliverables
-python3 {skill_dir}/scripts/patent_lint.py {slug}_disclosure.md \
-  --mode disclosure
-python3 {skill_dir}/scripts/patent_lint.py {slug}_working_note.md \
-  --mode working-note
+# Stage 1 deliverables (run each command in its own standalone call)
+<skill-dir>/scripts/patent_lint.py <slug>_disclosure.md --mode disclosure
+```
 
-# Stage 2A: claims-only working file, before the specification exists
-python3 {skill_dir}/scripts/patent_lint.py {slug}_claims.md --mode claims
+```bash
+<skill-dir>/scripts/patent_lint.py <slug>_working_note.md --mode working-note
+```
 
-# Stage 2B/2C: non-provisional source, DOCX, and drawings PDF
-python3 {skill_dir}/scripts/patent_lint.py {slug}_application.md --mode uspto
-python3 {skill_dir}/scripts/export_uspto_docx.py {slug}_application.md \
-  -o {out_dir}/application.docx --separate-dir {out_dir}/sections
-python3 {skill_dir}/scripts/build_drawings_pdf.py {slug}_application.md \
-  -o {out_dir}/drawings.pdf
+```bash
+# Stage 2A: claims-only working file
+<skill-dir>/scripts/patent_lint.py <slug>_claims.md --mode claims
+```
 
-# Provisional: same three steps with the provisional mode and flag. Keep its
-# files apart from a later non-provisional: {slug}_prov_application.md and
-# {out_dir}_prov/
-python3 {skill_dir}/scripts/patent_lint.py {slug}_prov_application.md \
-  --mode provisional
-python3 {skill_dir}/scripts/export_uspto_docx.py {slug}_prov_application.md \
-  -o {out_dir}_prov/application.docx --separate-dir {out_dir}_prov/sections \
-  --provisional
-# Run when the draft has # DRAWINGS blocks
-python3 {skill_dir}/scripts/build_drawings_pdf.py {slug}_prov_application.md \
-  -o {out_dir}_prov/drawings.pdf
+```bash
+# Stage 2B/2C: non-provisional source, DOCX, and drawings PDF (use --mode provisional / --provisional on <slug>_prov_application.md -> <out-dir>_prov/; use --mode claims / --amendment on <slug>_reply.md)
+<skill-dir>/scripts/patent_lint.py <slug>_application.md --mode uspto
+```
 
-# Reply with amended claims (status identifiers and markings)
-python3 {skill_dir}/scripts/patent_lint.py {slug}_reply.md \
-  --mode claims
-python3 {skill_dir}/scripts/export_uspto_docx.py {slug}_reply.md \
-  -o {out_dir}/reply.docx --amendment
+```bash
+<skill-dir>/scripts/export_uspto_docx.py <slug>_application.md -o <out-dir>/application.docx --separate-dir <out-dir>/sections
+```
 
-# Deadlines (dated docket from the dates the user gives) and law currency.
-# The docket prints each nominal date and, when it falls on a weekend or a
-# 5 U.S.C. 6103 holiday, the next business day; the status uses that adjusted
-# date. Paris and PCT limits roll weekends only. One-off USPTO closures are
-# not modeled: the date on the USPTO or WIPO paper controls.
-python3 {skill_dir}/scripts/patent_docket.py \
-  --provisional-date {YYYY-MM-DD} --today {YYYY-MM-DD}
-python3 {skill_dir}/scripts/law_currency_check.py \
-  {skill_dir}/references/law_currency.md \
-  {skill_dir}/references/law_currency_post_filing.md \
-  --references-dir {skill_dir}/references
+```bash
+<skill-dir>/scripts/build_drawings_pdf.py <slug>_application.md -o <out-dir>/drawings.pdf
+```
 
-# Rule catalog: every linter code with severity, topic, and meaning
-python3 {skill_dir}/scripts/patent_lint.py --list-rules
+Deadlines: `patent_docket.py` rolls USPTO dates past Saturdays, Sundays, and
+the 5 U.S.C. 6103 holidays, and Paris priority and PCT dates past Saturdays
+and Sundays only; it models no one-off closure. Paris Art. 4C(3) and PCT
+Rule 80.5 extend a period that ends on any day the receiving office is closed
+(weekend, holiday, or closure) to its next open day, so the date computed
+from the official USPTO or WIPO notice and that office's calendar controls.
 
-# Unit tests (run whenever a script under scripts/ is modified)
-for t in patent_lint export_uspto_docx build_drawings_pdf patent_docket \
-    law_currency_check; do
-  python3 {skill_dir}/scripts/${t}_test.py
-done
+```bash
+<skill-dir>/scripts/patent_docket.py --provisional-date <YYYY-MM-DD> --today <YYYY-MM-DD>
+```
+
+```bash
+# Law currency
+<skill-dir>/scripts/law_currency_check.py <skill-dir>/references/law_currency.md <skill-dir>/references/law_currency_post_filing.md --references-dir <skill-dir>/references
+```
+
+```bash
+# Rule catalog & standalone unit tests (run individually without variables or loops when scripts/ changes)
+<skill-dir>/scripts/patent_lint.py --list-rules
+```
+
+```bash
+<skill-dir>/scripts/patent_lint_test.py
+```
+
+```bash
+<skill-dir>/scripts/export_uspto_docx_test.py
+```
+
+```bash
+<skill-dir>/scripts/build_drawings_pdf_test.py
+```
+
+```bash
+<skill-dir>/scripts/patent_docket_test.py
+```
+
+```bash
+<skill-dir>/scripts/law_currency_check_test.py
 ```
 
 * `--independent` applies only to the Stage 1 modes (`disclosure`,

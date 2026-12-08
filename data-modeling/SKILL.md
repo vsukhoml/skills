@@ -4,7 +4,7 @@ description: >-
   Data modeling and storage choice (files, SQLite, DuckDB, Postgres,
   ClickHouse). Use when choosing persistence, designing a schema, writing a
   migration, or tuning a query.
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # First-Principles Data Modeling, Storage & Schema Evolution (`data-modeling`)
@@ -17,11 +17,13 @@ mobile stores, analytical/telemetry lakes, and constrained MCU flash.
 
 * Consult [references/storage-engines-and-indexing.md](references/storage-engines-and-indexing.md)
   for the storage-engine selection matrix, `UUIDv7` vs. `UUIDv4` B-tree physics,
-  `ESR` composite/partial/covering index geometry, and `EXPLAIN ANALYZE` checks.
+  `ESR` composite/partial/covering index geometry, multi-tenant FKs/`FORCE RLS` &
+  column AEAD blind indexes, and `EXPLAIN ANALYZE` checks.
 * Consult [references/migrations-concurrency-and-embedded.md](references/migrations-concurrency-and-embedded.md)
   for zero-downtime `Expand -> Backfill -> Contract` DDL playbooks, isolation &
-  Transactional Outbox patterns, production `SQLite` settings, and power-fail-safe
-  embedded Flash/NVS layouts.
+  Transactional Outbox / DB + Object-Store PITR ordering, production `SQLite`
+  settings (`secure_delete`), MVCC/LSM/SSD data remanence + crypto-shredding, and
+  power-fail-safe embedded Flash/NVS layouts.
 
 ---
 
@@ -67,9 +69,12 @@ Make illegal domain states unrepresentable (`CHECK`, `FOREIGN KEY`, `NOT NULL`,
      causing `50%-full` page splits, `2–3x` index bloat, and severe disk/WAL write
      amplification once tables exceed RAM!
    * Use **`BIGINT GENERATED ALWAYS AS IDENTITY`** or **time-ordered `128-bit`
-     `UUIDv7` / `ULID`** so new rows append monotonically to rightmost B-tree
-     pages. (If hiding sequential volume externally, pair internal `BIGINT` PKs
-     with an indexed public `UUIDv7` / prefixed token `ord_01J...`.)
+     `UUIDv7` / `ULID`** as the *internal* primary key so new rows append
+     monotonically to rightmost B-tree pages.
+   * **Externally exposed IDs are random:** `UUIDv4` / `128-bit` CSPRNG in a
+     separate `UNIQUE` column (prefixed token `ord_...`), since `BIGINT` leaks
+     volume and `UUIDv7` / `ULID` leak creation time — unless creation time is
+     already public (see `api-design`).
 3. **Canonical, Locale-Neutral Column Types:**
    * **Money & exact quantities:** Store integer minor units (`BIGINT` cents/micros)
      or exact fixed-point `NUMERIC(p, s)` **plus an explicit `ISO-4217` currency
@@ -93,6 +98,24 @@ Make illegal domain states unrepresentable (`CHECK`, `FOREIGN KEY`, `NOT NULL`,
      domain states (`status = 'archived'`), dedicated history/tombstone tables, or
      — when soft-delete is truly required — **partial unique indexes**
      (`CREATE UNIQUE INDEX ... ON users (email) WHERE deleted_at IS NULL`).
+5. **Multi-Tenant Structural Isolation & Column AEAD Encryption:**
+   * **Composite tenant FKs + `FORCE RLS` + scoped secondary indexes:** Enforce
+     `FOREIGN KEY (tenant_id, parent_id) REFERENCES parents (tenant_id, id)` so a
+     buggy write can never link a child row to another tenant's parent; pair
+     PostgreSQL `ENABLE ROW LEVEL SECURITY` with **`FORCE ROW LEVEL SECURITY`**
+     (table owners otherwise bypass RLS!) and a tenant `CREATE POLICY` (with no
+     policy the table is deny-all), and pre-filter every external search,
+     vector (`HNSW`), and object-metadata index by `tenant_id`.
+   * **Volume encryption ≠ column encryption:** Disk/EBS/LUKS encryption protects
+     stolen media and offline snapshots only (`0` defense against SQL injection,
+     DBA queries, or pooled connections). Encrypt high-sensitivity columns
+     (secrets, tokens, SSNs) in the app via **AEAD** (`AES-256-GCM` /
+     `XChaCha20-Poly1305` binding `(table, pk, tenant_id)` as `AAD`), paired with
+     an **`HMAC-SHA256(pepper, normalize(val))` blind-index column** for exact `=`
+     lookups. Compress *before* encrypting (ciphertext is incompressible) only
+     for bulk data where no attacker-influenced content shares a compressed unit
+     with a secret; otherwise skip compression or pad to fixed buckets, since
+     compressed length leaks the secret (`CRIME`/`BREACH`).
 
 ---
 
@@ -178,19 +201,30 @@ and taking down production in seconds!
 
 ## 6. Lifecycle Retention, Partitioning, Embedded Stores & Tested Backups
 
-* **Drop partitions, don't `DELETE` millions of rows:** Partition high-volume
-  append tables (events, audit logs, telemetry) by time (`daily`/`monthly`) so
-  expiring old data is an instant $O(1)$ `DETACH / DROP PARTITION` rather than a
-  WAL-saturating `DELETE` + `VACUUM` storm. Keep raw PII out of immutable/append
-  partitions (or encrypt per-subject for crypto-shredding).
+* **Drop partitions, respect MVCC/SSD data remanence & crypto-shred PII:**
+  Partition high-volume append tables (events, audit logs, telemetry) by time
+  (`daily`/`monthly`) so expiring old data is an instant $O(1)$ `DETACH / DROP
+  PARTITION` rather than a WAL-saturating `DELETE` + `VACUUM` storm. Remember that
+  logical `DELETE`/`unlink` leaves **data remanence** in MVCC dead tuples, WAL
+  archives, LSM SSTables, `SQLite` freelist pages, and SSD wear-leveled blocks:
+  isolate mutable PII via a **PII-Split** subject table or **per-subject Envelope
+  Crypto-Shredding** (`DEK` erasure wipes live rows, WALs, and WORM backups in
+  $O(1)$ only if the wrapped `DEK`s live in a key store *outside* the backed-up
+  DB), while keeping non-shredded archive keys alive for the **full backup and
+  legal retention horizon**.
 * **Client `SQLite` & Firmware Flash/NVS discipline:** Enable `WAL` + `busy_timeout`
-  + `foreign_keys = ON` + `STRICT` tables + single serialized writer on `SQLite`;
-  on embedded MCUs, never write unversioned raw C `struct` bytes to Flash/EEPROM —
-  prefix every record with `(magic, schema_version, length, payload, crc32)` over
-  power-loss-atomic dual-sector/journaled storage (`LittleFS`/NVS).
-* **Untested backups do not exist:** Automate periodic backup restoration + WAL/
-  binlog Point-In-Time Recovery (`PITR`) into an isolated environment and assert
-  row/checksum integrity against target `RPO` and `RTO`.
+  + `foreign_keys = ON` + `STRICT` tables + single serialized writer on `SQLite`
+  (adding `PRAGMA secure_delete = ON` whenever storing local secrets, tokens, or
+  PII — `FAST` is cheaper but leaves freelist traces); on embedded MCUs, never write unversioned raw C `struct` bytes to Flash/
+  EEPROM — prefix every record with `(magic, schema_version, length, payload,
+  crc32)` over power-loss-atomic dual-sector/journaled storage (`LittleFS`/NVS).
+* **Tested PITR & Federated DB + Object-Store consistency:** Automate periodic
+  backup restoration + WAL/binlog Point-In-Time Recovery (`PITR`) into an isolated
+  environment and assert row/checksum integrity against target `RPO` and `RTO`.
+  When pairing a DB with S3/object blobs, **write immutable content-addressed
+  blobs *before* committing the DB pointer** (never overwrite object keys in
+  place!) and **delay orphan/deleted blob GC past the DB PITR window** so rolling
+  the database back never leaves `404` dangling blob references.
 
 ---
 
@@ -199,11 +233,13 @@ and taking down production in seconds!
 | Smell / Anti-Pattern | Fix |
 | --- | --- |
 | `FLOAT` / `DOUBLE` column storing money, prices, tax rates, or ledger balances | Use integer minor units (`BIGINT`) or `NUMERIC(p, s)` + `ISO-4217` currency |
-| Random `UUIDv4` primary key on high-insert B-tree table | Switch to `BIGINT` identity or k-sortable `UUIDv7` / `ULID` |
+| Random `UUIDv4` primary key on high-insert B-tree table | Switch to `BIGINT` identity or k-sortable `UUIDv7` / `ULID`; keep a random `UUIDv4` external ID |
 | `ALTER TABLE` / `CREATE INDEX` run in prod without `lock_timeout` or `CONCURRENTLY` | Set `lock_timeout = '2s'`, use `CONCURRENTLY` & `NOT VALID -> VALIDATE`, split Expand/Contract |
 | Column renamed or dropped in the same deploy that updates application code | Split into Expand -> Dual-write/Backfill -> Cutover -> Contract across deploys |
 | `OFFSET 50000 LIMIT 50` pagination or N+1 query inside a `for` loop | Replace with keyset `(sort_col, id) < ($1, $2)` cursor and batch `= ANY($ids)` |
 | Outbound HTTP / queue / LLM call executed inside an open DB transaction | Move external I/O outside tx; use idempotency keys + Transactional Outbox |
 | Million-row nightly `DELETE FROM events WHERE created_at < ...` | Range-partition by time and `DROP / DETACH PARTITION` in $O(1)$ |
-| `SQLite` opened with default rollback journal, `busy_timeout = 0`, or `FK = OFF` | Set `journal_mode = WAL`, `busy_timeout = 5000`, `foreign_keys = ON`, `STRICT` |
+| `SQLite` opened with default rollback journal, `busy_timeout = 0`, or `FK = OFF` | Set `journal_mode = WAL`, `busy_timeout = 5000`, `foreign_keys = ON`, `STRICT` (+ `secure_delete = ON` for secrets/PII) |
+| Single-column `FOREIGN KEY (parent_id)` on multi-tenant table, or secrets relying solely on disk encryption | Use composite `FOREIGN KEY (tenant_id, parent_id)` + `FORCE ROW LEVEL SECURITY` + tenant `CREATE POLICY`; `AAD`-bound AEAD (no compression when attacker data shares a unit with secrets) + `HMAC-SHA256` blind index |
+| Overwriting S3 blobs in place or running immediate blob GC alongside DB PITR | Write immutable content-addressed blobs *before* DB `COMMIT`; delay blob GC strictly past DB PITR window |
 | Raw C `struct` dumped to MCU Flash/EEPROM without version header or CRC | Add `(schema_version, length, crc32)` framing + power-fail atomic sector swap |

@@ -5,42 +5,37 @@ A curated suite of **first-principles engineering skills** for AI coding agents 
 ## Design Principles
 
 - **Flat 1-level layout:** Every skill lives at `<skill-dir>/SKILL.md` (with optional `references/` and `scripts/` subdirectories), ready to symlink directly into `~/.gemini/config/skills/`, `~/.claude/skills/`, or `.agents/skills/`.
-- **Modular subgroup isolation:** Multi-skill families (`specs*`, `coding-*`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry no hard cross-skill dependencies (handoffs to sibling skills are optional), so any individual skill or family installs independently.
+- **Modular subgroup isolation:** Multi-skill families (`specs*` + `dev-loop`, `coding-*`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry no hard cross-skill dependencies (handoffs to sibling skills are optional), so any individual skill or family installs independently. The one hard dependency: `dev-loop` runs `specs/scripts/specctl.py`, so install it together with `specs`.
 - **Mechanical sympathy & minimalism:** Challenges unnecessary services, databases, frameworks, and dependencies first; pairs architectural guidelines with deterministic verification gates.
 
 ## Software Lifecycle Map
 
-The diagram below shows how the skill families connect from problem framing through production operations.
+The diagram below shows how the skill families connect from specification and formal modeling through the gated development loop and production hardening.
 
 ```mermaid
-flowchart LR
-  S["Specify & Fact-Check (specs*)"] --> D["Model & Design (data-modeling, api-design, ui*)"]
-  D --> C["Build & Test (coding-*, tdd)"]
-  C --> V["Verify, Debug & Tune (formal-verification, code-review, debug, perf, refactoring)"]
-  V --> H["Harden & Ship (harden*, docker-opt, web-hardening, release-eng)"]
+flowchart TD
+  S["Specify and Decide"] -->|"capability contracts"| D["Model and Design"]
+  D -->|"frozen invariants"| C["Execute Dev Loop"]
+  C -->|"candidate increment"| V["Review and Tune"]
+  V -->|"verified release"| H["Harden and Ship"]
+  C -.->|"contradiction or pivot"| S
 ```
 
-*Figure 1: Each stage pairs first-principles constraints with deterministic verification before advancing.*
+*Figure 1: Each stage pairs first-principles constraints with deterministic verification, escalating contradictions back to the Decision Log.*
 
 ---
 
-## Skill Catalog (50 Skills)
+## Skill Catalog (45 Skills)
 
-### 1. Pre-Code Engineering Synthesis (`specs` Suite — 11 Skills)
+### 1. Specification-Driven Engineering & Development Loop (`specs` + `dev-loop` — 5 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
-| [specs](specs/SKILL.md) | Core router, traceability spine (`SPEC-NNNN`, `REQ-NNNN`, `INV-NNNN`, `ASM-NNNN`), and `Situate -> Plan -> Establish -> Code -> Solidify` protocol. |
-| [specs-explore](specs-explore/SKILL.md) | Read-only thinking partner for framing problems, surveying prior art, and comparing design options. |
-| [specs-discover](specs-discover/SKILL.md) | Evidence-based documentation gap analysis for undocumented or brownfield codebases. |
-| [specs-grill](specs-grill/SKILL.md) | Adversarial load-bearing premise fact-checker and round-by-round design-tree frontier interview. |
-| [specs-adr](specs-adr/SKILL.md) | Proportional MADR Architecture Decision Records (`ADR-NNNN`) with pre-draft research and critic/advocate council. |
+| [specs](specs/SKILL.md) | Outer-loop SDD umbrella: capability-scoped living specs (`SPEC-NNNN`), EARS traceability (`REQ-<cap>-NNNN`, `INV-<cap>-NNNN`, `ASM-<cap>-NNNN`), `scripts/specctl.py` CLI, plus on-demand playbooks for read-only ideation & brownfield gap audits (`references/explore.md`), adversarial premise grilling & contradiction re-alignment (`references/grill.md`), and the two-tier unified `DEC-NNNN` Decision Log (`references/decide.md`). |
+| [dev-loop](dev-loop/SKILL.md) | Inner-loop SDD umbrella. A short core runs the session loop from `specctl.py status` and the code-wave loop, and loads one stage reference at a time: decomposition with a deterministic plan check (`references/decompose.md`), pre-code `formal-verification` models and `brake` gates (`references/formal-and-brake.md`, `references/guardrails-and-gates.md`, `references/gate-templates.md`), closeout and security remediation (`references/closeout.md`), contradiction escalation (`references/contradictions.md`), and `.worktrees/` preparation (`references/worktrees-and-repo-prep.md`). Parallel waves of `3+` slices are claimed with `specctl.py claim`. Each slice goes to a `slice-implementer` subagent that inherits the project's tools, skills, and `AGENTS.md`, and in Claude Code starts with `tdd` loaded (`assets/slice-implementer.md` for Claude Code, `assets/slice-implementer.agy.md` for Antigravity). Its one-line prompt fetches its handoff, and `scripts/subagent_probe.py` checks that each CLI still gives it those. Project-specific stack rules come from a short `docs/agents/implementer.md` (`assets/implementer-rules.md`). Each slice is checked with `slice-check --run-gates` on the exact commit that merges. |
 | [specs-gtm](specs-gtm/SKILL.md) | Commercial, regulatory, privacy/AI-data-use, SPDX licensing, SLO, support, and App Store / Play Store readiness. |
 | [specs-telemetry](specs-telemetry/SKILL.md) | Hardware-to-cloud observability: tokenized MCU `.noinit` rings, flash/battery budgets, PII-safe wide events, and traces. |
-| [specs-tools](specs-tools/SKILL.md) | Deterministic module-boundary, AST, license, and migration guardrails, golden oracles, and cold-diff domain gates. |
-| [specs-plan](specs-plan/SKILL.md) | Dependency-ordered task DAG (`PLAN-NNNN`) with acceptance criteria, verification commands, and Generator–Critic review. |
-| [specs-implement](specs-implement/SKILL.md) | Parallel isolated-worktree task execution with vertical-slice red-green seam tests and cold-diff gates. |
-| [specs-readability](specs-readability/SKILL.md) | Idiomatic readability, high-signal `"why"` comments, API contract docs, and governing-comment traceability review. |
+| [specs-readability](specs-readability/SKILL.md) | Idiomatic readability, high-signal `"why"` comments, API contract docs, and `Governing:` traceability review. |
 
 ### 2. Language & Platform Guidelines (`coding-*` Family — 8 Skills)
 
@@ -82,7 +77,7 @@ flowchart LR
 | Skill | Role & Scope |
 | --- | --- |
 | [tdd](tdd/SKILL.md) | Vertical-slice red-green-refactor loop at public module seams, golden-oracle tests, and anti-tautological assertions. |
-| [formal-verification](formal-verification/SKILL.md) | Kernel isolation, 7-part formal specification contracts (assumptions, state, guards vs. caller preconditions, postconditions, frames, variants/fairness, non-vacuity), representation routing (`Z3`, `Alloy`, `TLA+`/`Quint`, `Kani`/`CBMC`, `Dafny`/`Verus`/`Frama-C`, `Lean 4`), `scripts/proof_gate.py`, and spec-to-code bridges. |
+| [formal-verification](formal-verification/SKILL.md) | Kernel isolation, 7-part formal specification contracts (assumptions, state, guards vs. caller preconditions, postconditions, frames, variants/fairness, non-vacuity), representation routing (`Z3`, `Alloy`, `TLA+` via `TLC`/`warpspec`/`Apalache`, `Quint`, `Kani`/`CBMC`, `Dafny`/`Verus`/`Frama-C`, `Lean 4`), `scripts/proof_gate.py`, and spec-to-code bridges. |
 | [code-review](code-review/SKILL.md) | Structural guardrail execution followed by parallel cold-diff specialist subagents across Correctness, Spec Conformance, Module Depth, and Domain Gates. |
 | [debug](debug/SKILL.md) | Three-horizon defect prevention by construction, design for debuggability (`Clock`/`Rng` seams, `check_rep()`), and hypothesis-driven crash/race forensics. |
 | [perf-engineering](perf-engineering/SKILL.md) | Speed-of-light & Amdahl/Roofline/USL bounds, CPU/off-CPU/PMU profiling, anti-gaming `ABBA` benchmarks, and open-loop load testing; references for assembly reading, `llvm-mca` simulation and SIMD, and Rust tuning with PGO. |
@@ -94,11 +89,11 @@ flowchart LR
 | --- | --- |
 | [harden](harden/SKILL.md) | Linux server hardening in one skill: core principles, adversary model, agent operator-safety rules, and the lockout-safe timed-rollback change protocol, with one reference per topic loaded on demand — read-only audit (`scripts/audit.sh`, attack paths, drift), host baseline, SSH and VPN admin plane, nftables firewall and egress tiers, Docker, data stores and proxies, control plane — plus drop-in config templates under `assets/`. |
 | [harden-supply-chain](harden-supply-chain/SKILL.md) | Per-repo `Signed-By` APT/RPM pinning, verified binary downloads, hash-locked/cooled language deps, cosign/SLSA, and GitHub Actions hardening. |
-| [harden-build](harden-build/SKILL.md) | Production ELF mitigations (`PIE`, Full `RELRO`, `FORTIFY=3`, `CET`/`PAC+BTI`, LTO `CFI`), `scripts/check-elf.sh`, fuzzing, MC/DC, mutation, and formal proofs. |
+| [harden-build](harden-build/SKILL.md) | Production ELF, Mach-O, and PE mitigations (`PIE`, Full `RELRO`, `FORTIFY=3`, `CET`/`PAC+BTI`, LTO `CFI`, `/GS`/`/guard:cf`), `scripts/check-elf.sh`, and references for compiler flags, fuzzing/coverage/mutation, and formal tooling. |
 | [web-hardening](web-hardening/SKILL.md) | Centralized HTTP security headers, session-bound CSRF with explicit exemption tables, hash-allowlisted CSP + Trusted Types, XSSI, BREACH scoping, object-level authorization sweeps, SSRF-safe clients, and session lifecycle. |
 
 
-### 7. Technical Writing & Domain Reference Tools (5 Skills)
+### 7. Technical Writing & Domain Reference Tools (6 Skills)
 
 | Skill | Role & Scope |
 | --- | --- |
@@ -106,6 +101,7 @@ flowchart LR
 | [tech-docs-diagrams](tech-docs-diagrams/SKILL.md) | 11 numbered rules (`D1`–`D11`) for source-backed Mermaid and Graphviz DOT diagrams (spatial value, cognitive-load limits, parent-child decomposition, ID-free labels, Okabe-Ito red-green-safe palette), plus `scripts/diagram_lint.py`. |
 | [tech-docs-comments](tech-docs-comments/SKILL.md) | 14 numbered rules (`C1`–`C14`) for Google Docs margin comments and Suggesting-mode triage (`282 px` sidebar geometry, anchor safety, selective resolution), plus `scripts/comment_lint.py`. |
 | [tech-docs-review-round](tech-docs-review-round/SKILL.md) | 10 numbered rules (`RR1`–`RR10`) for daily or iterative Google Docs review rounds (watchlist + 3-day Drive discovery, cumulative `ack` diffs, staleness radar, 3-axis action queues), plus `scripts/review_round_collect.py`. |
+| [library-search](library-search/SKILL.md) | Full-text Recoll search and page-level extraction across the curated local `~/library` of books, papers, datasheets, and standards (`libsearch.py`). |
 | [schwab-api](schwab-api/SKILL.md) | Three-legged OAuth 2.0, account/order REST endpoints, WebSocket streaming, and TypeScript schemas for the Charles Schwab Trading API. |
 
 ### 8. Product Strategy, Marketing, Invention Discovery & Patent Drafting (4 Skills)
@@ -134,18 +130,36 @@ ln -s /path/to/skills ~/.claude/skills
 
 ## Bundled Verification Scripts
 
-Several skills include CLI tools for deterministic verification. They use only the Python standard library or POSIX shell, except `build_drawings_pdf.py`, which also needs Graphviz, `pdflatex`, Ghostscript, and Poppler:
+Several skills include CLI tools for deterministic verification. Every script under `scripts/` is executable (`chmod +x`) with a hardened shebang (`#!/usr/bin/env -S python3 -P -B` — safe `sys.path` plus zero `__pycache__/*.pyc` writes — or `#!/usr/bin/env bash`), and every skill prescribes **running its bundled scripts directly by literal resolved path with zero variables, zero interpreter prefixes (`python3`/`bash`/`sh`), and zero shell chaining (`&&`, `||`, `;`, `|`, `cd &&`)** so narrow full-string permission rules match `argv[0]` cleanly (`Deny > Ask > Allow` — ensure no blanket `ask` rule such as `command(*)` overrides these `allow` entries). Commands that run on another host inside an `ssh` argument, such as the `harden` remote audit, are outside this rule.
+
+**Requirements:** The Python shebang needs Python 3.11+ (for `-P`) and an `env` that supports `-S` (GNU coreutils 8.30+, macOS, and the BSDs do). Ubuntu 22.04 ships Python 3.10, and BusyBox `env` (Alpine) may lack `-S`: there, install a newer Python or GNU coreutils rather than adding a `python3` prefix.
+
+```text
+# Antigravity CLI (/permissions -> Global Allowlist, or ~/.gemini/antigravity-cli/settings.json):
+command(regex:^/home/<user>/(\.gemini/config/skills|\.claude/skills|experimental/skills)/[a-z0-9-]+/scripts/[a-z0-9_-]+\.(py|sh)( [^\n;&|><`$]*)?$)
+command(regex:^mypy( [^\n;&|><`$]*)?$)
+command(regex:^shellcheck( [^\n;&|><`$]*)?$)
+command(regex:^git (-C [^\s;&|><`$]+ )?(status|diff|log|show)( [^\n;&|><`$]*)?$)
+
+# Claude Code (~/.claude/settings.json -> permissions.allow):
+"Bash(/home/<user>/.claude/skills/*/scripts/*)"
+```
+
+All scripts use only the Python standard library or POSIX shell, except `build_drawings_pdf.py`, which also needs Graphviz, `pdflatex`, Ghostscript, and Poppler:
 
 | Script | Purpose |
 | --- | --- |
+| [specs/scripts/specctl.py](specs/scripts/specctl.py) | Scaffolds capability-scoped living specs, appends Tier-1/Tier-2 `DEC-NNNN` decisions as `proposed` until the user's verdict (`resolve`), cascades item-scoped `suspect` invalidation on acceptance with Git-native `impact` detection (each re-queued node records which decision changed which of its items, and its handoff opens with that), re-queues on `ack` or, with `--delta`, keeps finished nodes `done` and adds a small delta node for the changed items, lists approved items no node plans with a ready `dag-add` command, refuses to approve specs that still hold template text, open markers, or unaccepted governing decisions, computes milestone/priority WBS DAG waves (`docs/dag.jsonl` -> gitignored `BACKLOG.md`) with a legal-transition table and `plan-check`, marks a spec `implemented` once its DAG work is done or skipped and every requirement is covered (tests on lean specs; tests plus source `Governing:` comments on hardened ones, the default when `track:` is absent), answers session start with one `status` call (stage, repo readiness, blocking findings, open decisions, open claims, and the next command), synthesizes compact active `brief` packets, `claim`s ready nodes whose targets overlap no in-progress work and gives each a one-line implementer prompt whose `brief --handoff` command prints the node's handoff (contract, scope, done criteria, the project's stack rules, pointers), checks a finished slice before merge with `slice-check` (files other slices hold, spec-spine edits, scope drift, commit subjects, `slice_line_budget`, `escalate` rules the user approves, and stale slices whose node is not open or whose commits predate a re-queue) and, with `--run-gates`, runs its gates on the exact commit a fast-forward lands, which `transition` then reuses, offers a `stop-cord` SubagentStop hook that sends a failing slice implementer back up to 3 times, reports first-pass yield in `status`, runs two-speed `docs/gates.json` checks (with `@specctl`, `@doc_lint`, and `@diagram_lint` command aliases), and enforces `SP001`–`SP014` traceability, waiver-expiry, and track gates. When `HELMDESK_AGENT` is set, it claims through the helmdesk desk and records desk answers (`resolve --desk-item`; only the operator accepts Tier 2), per `references/decision-desk.md`. |
+| [specs/scripts/desk_contract.py](specs/scripts/desk_contract.py) | Writes or checks `specs/assets/desk-contract.json`: `specctl.py`'s answers on fixed glob-overlap, claim, stage, ready-node, wave, spec-gate, and coverage cases, which helmdesk vendors for its contract test. |
 | [writing-tech-docs/scripts/doc_lint.py](writing-tech-docs/scripts/doc_lint.py) | Lints Markdown against measurable `R1`–`R32` prose/table/code/link rules and `--compare ORIG REVISED` (`--allow-restructure`) preservation limits. |
 | [tech-docs-diagrams/scripts/diagram_lint.py](tech-docs-diagrams/scripts/diagram_lint.py) | Lints Markdown, `.mmd`, and `.dot` files against `D1`–`D11` source-backed diagram, capacity, label, and colorblind-safe palette rules. |
 | [tech-docs-comments/scripts/comment_lint.py](tech-docs-comments/scripts/comment_lint.py) | Lints staged JSON or Markdown Google Docs comments and Triage replies against `C1`–`C14` payload, folding, prefix, anchor, emoji, and mention rules. |
 | [tech-docs-review-round/scripts/review_round_collect.py](tech-docs-review-round/scripts/review_round_collect.py) | Read-only Google Drive/Docs/Calendar collector computing cumulative `ack` diffs, reply sentiment, business-day/OOO staleness warnings, and bundled lint runs. |
 | [ui-colors/scripts/oklch_palette.py](ui-colors/scripts/oklch_palette.py) | Generates perceptual OKLCh ramps, verifies WCAG 2.2 + APCA contrast & sRGB gamut clamping, and emits Rust/C++/Go/CSS constants. |
-| [harden/scripts/audit.sh](harden/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
-| [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, and leaked sanitizer runtimes. |
-| [formal-verification/scripts/proof_gate.py](formal-verification/scripts/proof_gate.py) | Audits formal specs, proofs, solver scripts, and prover run commands (`.lean`, `.dfy`, `.rs`, `.tla`/`.cfg`, `.qnt`, `.als`, `.c`/`.h`, `.py`, `.sh`, Makefiles, CI YAML) for `FV000`–`FV014`: `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`OMITTED` loopholes, bodyless Dafny axioms, disabled CBMC/Kani unwinding checks, vacuous checks, and `--freeze` / `--check-frozen` spec tampering (fails closed; lists every waiver). |
+| [library-search/scripts/searchlib.sh](library-search/scripts/searchlib.sh) | Direct executable wrapper invoking `~/library/.tools/libsearch.py` via system `/usr/bin/python3 -P` so Recoll C bindings resolve regardless of active virtualenvs or interpreter-blocking policies. |
+| [harden/scripts/audit.sh](harden/scripts/audit.sh) | Read-only Linux host, listener, firewall, sshd, sysctl, SUID, storage/NFS/SMB/LUKS/dump, ELF mitigation, and Docker security evidence collector (`--deep` optional). |
+| [harden-build/scripts/check-elf.sh](harden-build/scripts/check-elf.sh) | Audits ELF binaries and shared libraries for `PIE`, Full `RELRO`, `NX`, `TEXTREL`, unsafe `RPATH`/`RUNPATH`, `FORTIFY`, `CET`/`PAC+BTI`, `CFI`, `buildid`, and leaked sanitizer runtimes. |
+| [formal-verification/scripts/proof_gate.py](formal-verification/scripts/proof_gate.py) | Audits formal specs, proofs, solver scripts, and prover run commands (`.lean`, `.dfy`, `.rs`, `.tla`/`.cfg`, `.qnt`, `.als`, `.c`/`.h`, `.py`, `.sh`, Makefiles, CI YAML) for `FV000`–`FV016`: `sorry`/`sorryAx`/`admit`/`axiom`/`assume`/`OMITTED` loopholes, untranslated PlusCal blocks, bodyless Dafny axioms, disabled CBMC/Kani unwinding or unsound `warpspec` CLI flags, vacuous checks, unannotated TLC `.cfg` `CHECK_DEADLOCK FALSE`/`VIEW`/`SYMMETRY` shortcuts, non-machine-closed or deterministic-`CHOOSE` TLA+ traps, and `--freeze` / `--check-frozen` spec tampering (fails closed; lists every waiver). |
 | [discovering-inventions/scripts/mine_signals.py](discovering-inventions/scripts/mine_signals.py) | Scans repositories, design docs, and git history for constraint collisions, workarounds, and architectural deltas to produce Mode A reading lead sheets. |
 | [discovering-inventions/scripts/portfolio_lint.py](discovering-inventions/scripts/portfolio_lint.py) | Lints invention portfolios and 1-page Invention Briefs for required sections, human-conception records (`90 FR 54636`), premise labels, bar dates, and search-scope firewalls. |
 | [writing-patents/scripts/patent_lint.py](writing-patents/scripts/patent_lint.py) | Lints Stage 1 disclosures/working notes and Stage 2 claims, specifications, provisionals, and Office-action replies against USPTO drafting and claim rules. |

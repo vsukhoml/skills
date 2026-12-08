@@ -26,13 +26,29 @@ under **Not assessed** until it has been checked.
   managed identity) is the credential an SSRF or RCE inherits. Give it only
   the buckets, queues and secrets this host uses. No `*` actions, no IAM
   write, no access to the backup bucket's delete operations.
-- **Backups and snapshots live where host and deploy credentials cannot delete
-  them** (separate account or project, Object Lock, append-only). An attacker
-  with the cloud account otherwise deletes the snapshots first.
-- **Audit log on and exported** (CloudTrail, GCP Audit Logs, Azure Activity
-  Log, or the provider's event log) to storage the account's ordinary users
-  cannot modify. Alert on console login, firewall or security-group change,
-  snapshot creation or share, new API key, and user-data change.
+- **Object-store & snapshot public-access blocks (account-wide):** Enforce AWS
+  S3 Block Public Access at the account level, GCS
+  `storage.publicAccessPrevention = enforced` + uniform bucket-level access, and
+  Azure `allowBlobPublicAccess = false`. Require TLS-only bucket policies
+  (`aws:SecureTransport`) and VPC-endpoint scoping on internal buckets. Enable
+  **EBS and RDS Snapshot Block Public Access** (`block-all-sharing`) and prune
+  obsolete snapshots once retention expires so forgotten snapshots never leak
+  rotated credentials.
+- **Backups and snapshots live in a separate cloud account under `COMPLIANCE`
+  WORM lock:** Same-account S3 Object Lock in `GOVERNANCE` mode and same-account
+  customer KMS keys **fail against a compromised cloud admin** —
+  `s3:BypassGovernanceRetention` deletes `GOVERNANCE` objects immediately, and
+  `kms:ScheduleKeyDeletion` / `DisableKey` crypto-bricks every backup encrypted
+  under that key in 7 days. Replicate backups to a dedicated vault account with
+  **`COMPLIANCE`** Object Lock (or GCP Locked Retention / Azure Immutable WORM),
+  independent KMS keys, SCPs denying `kms:ScheduleKeyDeletion`, and immediate
+  alerts on `ScheduleKeyDeletion` or `DisableKey`.
+- **Audit log on, digest-validated, and exported to WORM storage** (CloudTrail
+  with `EnableLogFileValidation`, GCP Audit Logs, Azure Activity Log, or the
+  provider's event log) in a separate log-archive account under `COMPLIANCE`
+  Object Lock. Alert on `StopLogging`/`DeleteTrail`, KMS key disable/deletion,
+  console login, firewall or security-group change, snapshot creation or share,
+  new API key, and user-data change.
 - **Console and rescue access is root.** Know who has it. Removing a person
   from `authorized_keys` does not remove their provider login.
 - **Billing alert** as a cheap detector: cryptomining with stolen cloud keys
@@ -42,8 +58,13 @@ Check (examples; use the provider's own equivalents):
 
 ```sh
 aws iam get-account-summary --query 'SummaryMap.[AccountMFAEnabled,AccountAccessKeysPresent]'
+aws s3control get-public-access-block --account-id "$(aws sts get-caller-identity --query Account --output text)"
+aws ec2 get-snapshot-block-public-access-state
+aws cloudtrail describe-trails --query 'trailList[].[Name,IsMultiRegionTrail,LogFileValidationEnabled,S3BucketName]'
 aws ec2 describe-instances --query 'Reservations[].Instances[].[InstanceId,IamInstanceProfile.Arn,MetadataOptions.HttpTokens,MetadataOptions.HttpPutResponseHopLimit]'
 gcloud compute instances list --format='table(name,serviceAccounts[].email,serviceAccounts[].scopes)'
+gcloud resource-manager org-policies describe storage.publicAccessPrevention --organization=ORG_ID
+az storage account list --query '[].[name,allowBlobPublicAccess,enableHttpsTrafficOnly,minimumTlsVersion]'
 hcloud firewall list; hcloud server list -o columns=name,ipv4,ipv6     # is every server attached to a firewall?
 ```
 
@@ -93,30 +114,43 @@ nothing about whether the commit should have been built.
 - **Organization:** require 2FA (passkeys or hardware keys for owners), SSO
   where available, and few owners. Review outside collaborators, deploy keys,
   installed GitHub Apps and OAuth grants.
-- **Branch and tag rulesets** on the default branch and on release tags
+- **Branch, tag, and push rulesets** on the default branch and on release tags
   (`v*`): pull request required, at least one review that the author cannot
-  give themselves, no force-push, no deletion, no bypass for admins. Tag
-  rules stop a stolen token from pushing `v9.9.9` straight into the release
-  workflow.
+  give themselves, no force-push, no deletion, no bypass for admins. On the
+  branch and tag rulesets also enable **Require signed commits** and
+  committer-email metadata restrictions. GitHub marks only GPG, SSH or S/MIME
+  signatures from keys registered on the account as Verified, so use SSH or GPG
+  signing keys there; Sigstore `gitsign` (keyless Fulcio) signatures are not
+  shown as Verified, so that rule rejects them; if you sign with `gitsign`,
+  verify in a required CI check (`gitsign verify`) instead. Add **push rulesets** that block secret file
+  extensions (`.pem`, `.key`, `.p12`, `.pfx`, `.env`, `.kdbx`). Tag rules stop
+  a stolen token from pushing `v9.9.9` straight into the release workflow.
+- **Workflow permissions & fork-PR approval:** Set default `GITHUB_TOKEN`
+  workflow permissions to **`read`**, set **`can_approve_pull_request_reviews =
+  false`** (preventing compromised workflows from self-approving PRs), and
+  require approval for fork-PR workflows from **`all_external_contributors`**
+  (not only first-time contributors).
 - **CODEOWNERS on the paths that grant power:** `.github/`, Dockerfiles,
   deploy scripts, lockfiles, IaC. A change to a workflow file is a change to
   what holds the secrets.
-- **Tokens:** fine-grained personal access tokens with an expiry and
-  per-repository scope. No classic `repo`-scoped tokens. Prefer GitHub Apps or
-  OIDC for automation. Enable secret scanning with push protection.
+- **Tokens & org secret scanning:** fine-grained personal access tokens with an
+  expiry and per-repository scope. No classic `repo`-scoped tokens. Prefer
+  GitHub Apps or OIDC for automation. Enable secret scanning + push protection
+  **and auto-enable both on all new repositories at the organization level**.
 - **Protected environments** for release and deploy, with required reviewers
   and a tag pattern (`harden-supply-chain` `references/github-actions.md`).
-- **Signed commits or tags** (SSH or Sigstore gitsign) are useful attribution.
-  They are not a gate unless a ruleset requires them.
 
 Check:
 
 ```sh
-gh api orgs/ORG --jq '{two_factor_requirement_enabled, default_repository_permission}'
+gh api orgs/ORG --jq '{two_factor_requirement_enabled, default_repository_permission, secret_scanning_enabled_for_new_repositories, secret_scanning_push_protection_enabled_for_new_repositories}'
+gh api repos/ORG/REPO/actions/permissions/workflow --jq '{default_workflow_permissions, can_approve_pull_request_reviews}'
+gh api repos/ORG/REPO/actions/permissions/fork-pr-contributor-approval
 gh api repos/ORG/REPO/rulesets --jq '.[] | {name, target, enforcement}'
 gh api repos/ORG/REPO/keys --jq '.[] | {title, read_only, created_at}'          # deploy keys
 gh api repos/ORG/REPO/collaborators --jq '.[] | {login, role_name}'
 gh api repos/ORG/REPO/environments --jq '.environments[] | {name, protection_rules}'
+scorecard --repo=github.com/ORG/REPO --show-details
 ```
 
 ## 4. People: joiners, movers, leavers

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Unit tests for portfolio_lint.py.
 
 Every rule in the catalog has one mutant of a clean fixture that violates
@@ -6,7 +6,7 @@ only that rule; test_every_rule_has_a_mutant_that_fires fails when a rule is
 added without one.
 
 Run from any working directory:
-  python3 <path>/portfolio_lint_test.py -v
+  <path>/portfolio_lint_test.py -v
 """
 
 from __future__ import annotations
