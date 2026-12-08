@@ -23,8 +23,9 @@ high-throughput distributed backends.
 > Perfetto .pftrace`) strictly as target-matched examples.
 
 Telemetry budgets, event schemas, and redaction invariants written into `docs/`
-are technical documents: run `doc_lint` per the `specs` Document Quality
-standard and load `writing-tech-docs` only to fix its findings.
+are technical documents: run `doc_lint` per the Document Quality standard of the
+spec-driven development outer loop and load the technical-writing guidance
+(plain English, doc lint rules) only to fix its findings.
 
 ---
 
@@ -35,7 +36,7 @@ loads; cloud and CLI work needs no device detail.
 
 | Substrate | Load | Skip |
 | --- | --- | --- |
-| **Tier C: Cloud services & standard CLIs** | This file. Add [telemetry-patterns-and-schemas.md](references/telemetry-patterns-and-schemas.md) §3 to design the wide-event schema and §5 to wire `dev-loop` brakes. Reuse the existing OTLP/JSONL collector by default. | [device-intake.md](references/device-intake.md): MCU intake, `.noinit` rings, flash wear, binary tokenization. |
+| **Tier C: Cloud services & standard CLIs** | This file. Add [telemetry-patterns-and-schemas.md](references/telemetry-patterns-and-schemas.md) §3 to design the wide-event schema and §5 to wire the brake gates of the spec-driven development inner loop. Reuse the existing OTLP/JSONL collector by default. | [device-intake.md](references/device-intake.md): MCU intake, `.noinit` rings, flash wear, binary tokenization. |
 | **Tier B: Mobile / desktop / edge clients** | This file + [device-intake.md](references/device-intake.md) §2–§3 (retrieval and backend) and §4 item 1 (budgets) + [telemetry-patterns-and-schemas.md](references/telemetry-patterns-and-schemas.md) §3 (event schema) and §5 (privacy guardrails). | ISR and XIP flash-stall detail, unless running hard real-time loops. |
 | **Tier A: Firmware / bare-metal / RTOS** | This file + all of [device-intake.md](references/device-intake.md) + all of [telemetry-patterns-and-schemas.md](references/telemetry-patterns-and-schemas.md) (§1–§5). | Nothing: lock RAM, XIP flash, `.noinit`, and `Build-ID` contracts first. |
 
@@ -113,7 +114,7 @@ Whether on an MCU or a cloud cluster, delete routine polling chatter and instrum
 5. **Security & Trust-Boundary Audit Events (Isolated Retention):** Secure-boot /
    OTA signature failures, debug-port (`JTAG`/`SWD`) unlock events, key
    rotation/provisioning, auth denials, and support break-glass access
-   (`specs-gtm`).
+   (go-to-market engineering requirements: security audit log, break-glass).
 
 * **Strict Metric vs. Event Cardinality Split:** Keep time-series counters/histograms
   on **statically bounded enums/integers** (`<= ~200` series per metric; compact
@@ -149,7 +150,8 @@ heisenbugs) into 1-pass root-cause isolation:
 
 ## 5. Law 5 — Privacy & Security by Construction (Devices to Cloud)
 
-1. **Hardware & Location Identifiers Are Sensitive PII (`specs-gtm`):**
+1. **Hardware & Location Identifiers Are Sensitive PII (go-to-market privacy
+   requirements):**
    * Raw BLE/Wi-Fi MACs, serial numbers, IMEI/ICCID, nearby Wi-Fi BSSIDs / cell
      towers (precise geolocation), and raw physiological/audio streams are personal
      data. Correlate via **rotating/pseudonymous enrollment IDs** or salted HMACs

@@ -210,11 +210,12 @@ existing product, use the Launch Plan
    open.
 2. **Run the fit check before anything else.** Compare the target with the ICP
    criteria, the disqualifiers, and the anti-use-cases; for a new market add
-   language, region, regulatory, and integration limits (`specs-gtm`). If the
-   target meets a disqualifier or needs something the product does not do,
-   the decision line reads **Recommend against as written**, names what would
-   have to change, and the plan is still completed so the cost of entry is
-   visible.
+   language, region, regulatory, and integration limits (go-to-market
+   engineering requirements: privacy, licensing, SLOs, store submission). If
+   the target meets a disqualifier or needs something the product does not
+   do, the decision line reads **Recommend against as written**, names what
+   would have to change, and the plan is still completed so the cost of entry
+   is visible.
 3. **Restate the positioning for this target** (Part 3) and map proof to each
    value. A value with no public proof *from this target* is a gap, and closing
    it is a task in phase 1.

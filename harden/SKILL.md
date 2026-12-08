@@ -64,10 +64,11 @@ socket-activated, `ufw status` does not see Docker's NAT rules, and `bind
    corruption into a clean abort at ~1–3% CPU and zero extra daemons. Pair them
    in CI with sanitizers, fuzzing on every untrusted parser, branch/mutation
    coverage on security gates, and formal verification on critical loops and
-   protocols (`harden-build`). When high-expected-value assurance tools (`lld`/
-   `llvm-cov`, `Z3`, `CBMC`, `Kani`, `Lean 4`, `AFL++`) are missing on a dev/CI
-   box, recommend the specific high-ROI tool for that workload with a verified,
-   supply-chain-safe install command and ask before installing.
+   protocols (the release binary hardening guidance). When high-expected-value
+   assurance tools (`lld`/`llvm-cov`, `Z3`, `CBMC`, `Kani`, `Lean 4`, `AFL++`)
+   are missing on a dev/CI box, recommend the specific high-ROI tool for that
+   workload with a verified, supply-chain-safe install command and ask before
+   installing.
 
 ## Operator Safety (the agent is part of the attack surface)
 
@@ -106,7 +107,7 @@ content was written by the adversary.
    recalled from memory may not exist, or may be a squatted name. Before
    proposing a new dependency or tool, confirm it in the registry or distro
    archive: exact name, publisher, age, and that it is the project you mean
-   (`harden-supply-chain` §2).
+   (see the supply-chain security guidance on application dependencies).
 7. **Version-specific facts in these skills age.** CVE fix versions, default
    changes and option names were checked on the `last_updated` date. Confirm
    them against the installed version (`--version`, the man page on the box,
@@ -289,9 +290,9 @@ Sibling skills, used when present (this skill works without them):
 
 | Situation | Skill |
 | --- | --- |
-| Packages, repos, install scripts, binary verification, language deps, base images, signing/SBOM, CI/CD (GitHub Actions), secrets, dependency-compromise response | `harden-supply-chain` |
-| Production compiler/linker flags, ELF verification (`check-elf.sh`), sanitizers, fuzzing, coverage gates, formal verification | `harden-build` |
-| Application HTTP surface and app-layer controls: headers, CSP, CSRF, sessions, authorization sweeps, SSRF-safe clients, uploads | `web-hardening` |
+| Packages, repos, install scripts, binary verification, language deps, base images, signing/SBOM, CI/CD (GitHub Actions), secrets, dependency-compromise response | Supply-chain security guidance (verified downloads, lockfiles, signing, CI) |
+| Production compiler/linker flags, ELF verification (`check-elf.sh`), sanitizers, fuzzing, coverage gates, formal verification | Release binary hardening guidance (compiler and linker flags, ELF checks, fuzzing) |
+| Application HTTP surface and app-layer controls: headers, CSP, CSRF, sessions, authorization sweeps, SSRF-safe clients, uploads | Web-app security guidance (headers, CSP, CSRF, sessions) |
 
 **Adding a topic** (Kubernetes, mail, a new data store): write
 `references/<topic>.md` with the same shape (discover, decide, apply safely,
@@ -305,9 +306,9 @@ A typical new-VPS and production-release engagement runs in this order:
 2. `references/ssh.md`, using the dead-man switch
 3. `references/firewall.md`, using the dead-man switch, verified from outside
 4. `references/host.md`
-5. `harden-build` for custom binaries/images before deploy (compiler hardening, fuzz/coverage/proof gates)
+5. The release binary hardening guidance for custom binaries/images before deploy (compiler hardening, fuzz/coverage/proof gates)
 6. `references/docker.md` and `references/services.md` for the workload
-7. `harden-supply-chain` for how software gets onto the box
+7. The supply-chain security guidance (verified downloads, lockfiles, signing, CI) for how software gets onto the box
 8. `references/control-plane.md` for the accounts that sit above the box
 9. `references/audit.md` again, to record the after-state, then its drift check on
    a schedule so the result stays true
@@ -353,12 +354,13 @@ A typical new-VPS and production-release engagement runs in this order:
   infrastructure decisions as Architecture Decision Records (rootless vs
   userns-remap vs rootful Docker, WireGuard vs public SSH, firewall backend,
   self-hosted DB vs managed), and turn core safety invariants and failure tables
-  directly into `harden-build` fuzz targets and `Lean 4`/`Kani`/`CBMC`/`TLA+`
-  models.
+  directly into fuzz targets (per the release binary hardening guidance) and
+  `Lean 4`/`Kani`/`CBMC`/`TLA+` models.
 - **Application HTTP surface:** Reverse-proxy TLS/HSTS hardening
   (`references/services.md`) does not replace application-layer defenses. Use
-  `web-hardening` for the application middleware: centralized security
-  headers, default-on CSRF with explicit exemption tables, hash-allowlisted
-  CSP, BREACH-scoped compression, pre-parse body/KDF rate limits, and the
-  app-layer controls no proxy can supply (per-object authorization, SSRF-safe
-  outbound clients, WebSocket origin checks, upload handling).
+  the web-app security guidance for the application middleware: centralized
+  security headers, default-on CSRF with explicit exemption tables,
+  hash-allowlisted CSP, BREACH-scoped compression, pre-parse body/KDF rate
+  limits, and the app-layer controls no proxy can supply (per-object
+  authorization, SSRF-safe outbound clients, WebSocket origin checks, upload
+  handling).

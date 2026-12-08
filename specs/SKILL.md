@@ -2,8 +2,8 @@
 name: specs
 description: >-
   Spec-driven development (SDD) outer loop: explore options, audit doc gaps,
-  grill specs, log decisions, re-align suspect specs. Use before coding or when
-  requirements change. Not for coding (use dev-loop).
+  grill specs, log decisions, re-align specs. Use before coding or when
+  requirements change. Not for coding (use the SDD inner loop).
 last_updated: 2026-12-07
 ---
 
@@ -18,11 +18,12 @@ work across two loops with a hard authority boundary:
    audits brownfield gaps, fact-checks premises, logs *why* in an append-only
    **Decision Log** (`docs/DECISIONS.md`), and maintains **timeless, internally
    consistent Capability Specifications** (`docs/specs/<capability>/spec.md`).
-2. **Autonomous Inner Loop (`dev-loop` — Machine-Gated):** Treats approved specs
-   and gates as frozen law; prepares repository/worktree isolation, decomposes
-   the Work Breakdown DAG (`docs/dag.jsonl`), models `tier: formal` kernels via
-   `formal-verification`, wires deterministic guardrails, and executes vertical
-   TDD slices. Contradictions escalate back here.
+2. **Autonomous Inner Loop (Machine-Gated):** Treats approved specs and gates
+   as frozen law; prepares repository/worktree isolation, decomposes the Work
+   Breakdown DAG (`docs/dag.jsonl`), models `tier: formal` kernels via the
+   formal-verification guidance (model checking and proofs), wires
+   deterministic guardrails, and executes vertical TDD slices. Contradictions
+   escalate back here.
 
 ---
 
@@ -37,7 +38,7 @@ work across two loops with a hard authority boundary:
 | Unverified SDK/API/hardware/perf/UX unknown (`ASM-*`) blocking spec accuracy | **Track 0: Spike / Probe** ([references/explore.md](references/explore.md)) | **THROWAWAY `spikes/<id>/` ONLY** (a `dag-add --kind spike` node only when other nodes wait on its result; excluded from `gates.json` and `SP007`/`SP008`; never touches production code) |
 | Fuzzy/thin spec or rough idea (`/grill-me`), **or** `suspect` contradiction re-alignment | [references/grill.md](references/grill.md) | **`docs/`-ONLY AFTER USER CONFIRMS DECISION BRIEF** (never writes implementation code) |
 | Changing an `approved`/`implemented` contract (pivot, clarification, resolved contradiction, refuted `ASM`), **or** a 3-gate choice. Edits to `draft`/`grilled` specs need no DEC | [references/decide.md](references/decide.md) | **`docs/`-ONLY** (`DECISIONS.md`, `decisions/`, `specs/`, and `suspect`/re-queue statuses in `dag.jsonl`, all via `specctl.py` on the integration branch) |
-| Preparing worktrees/gates, decomposing WBS DAG, formal modeling, or coding slices | Hand off to **`dev-loop`** | Inner-loop worktree & gate execution (after target specs reach `approved`) |
+| Preparing worktrees/gates, decomposing WBS DAG, formal modeling, or coding slices | Hand off to the **spec-driven development inner loop** (gated code waves, DAG slices) | Inner-loop worktree & gate execution (after target specs reach `approved`) |
 
 *Table 1: Declare the active mode first and never cross its mutation boundary.*
 
@@ -50,8 +51,8 @@ frontmatter) in `SPEC-0000` so effort follows reversal cost (Table 2):
 | Track | When to Use | Spec & Decision Footprint | Inner-Loop Gates |
 | --- | --- | --- | --- |
 | **Track 0: Spike / Probe** | Empirical unknown (SDK/hardware quirk, latency bound, UX feel) that prose cannot settle | Time-boxed probe in `spikes/<id>/` (a `K-NNN` node only when other nodes wait on it); outputs measured facts + retires `ASM-*` or logs Tier-1 `DEC` | Node `verify_cmd` only (excluded from `gates.json` & `SP007`/`SP008`) |
-| **Track 1: Lean Delivery *(Default)*** | Reversible MVP slices, internal tools, CRUD/UI/CLI glue, Milestone 0 walking skeleton | 1-page `spec.md` (CUJ link + `REQ`/`INV` + failure table), no `design.md`, `DEC-0001` as a Tier-1 stack note, a DEC only when an approved contract changes, **auto-settled two-way doors**, and **one approval** covering spec, DECs, and slice plan | Fast lint + typecheck + seam tests citing `REQ`/`INV` IDs (`slice_gate_profile: "fast"`); one `code-review` on the PR, no review node |
-| **Track 2: Hardened Core** | Irreversible one-way doors: storage/wire formats, auth/crypto, money/tax, concurrency/protocols, regulated/store compliance | Full 12-Lens Grill, `design.md`, `tier: formal`/`property`, `specs-gtm` Day-0 seams, `specs-telemetry` budgets, Tier-2 MADR + Council (`DEC-0001` too, via `init --track hardened`) | Full 5-Tier Pyramid + public-seam `Governing:` comments + cold-diff domain gates + `R-NNN` closeout + `verify --strict` |
+| **Track 1: Lean Delivery *(Default)*** | Reversible MVP slices, internal tools, CRUD/UI/CLI glue, Milestone 0 walking skeleton | 1-page `spec.md` (CUJ link + `REQ`/`INV` + failure table), no `design.md`, `DEC-0001` as a Tier-1 stack note, a DEC only when an approved contract changes, **auto-settled two-way doors**, and **one approval** covering spec, DECs, and slice plan | Fast lint + typecheck + seam tests citing `REQ`/`INV` IDs (`slice_gate_profile: "fast"`); one multi-axis code review on the PR, no review node |
+| **Track 2: Hardened Core** | Irreversible one-way doors: storage/wire formats, auth/crypto, money/tax, concurrency/protocols, regulated/store compliance | Full 12-Lens Grill, `design.md`, `tier: formal`/`property`, go-to-market Day-0 seams (privacy, licensing, store submission), telemetry budgets (logging, crash reporting), Tier-2 MADR + Council (`DEC-0001` too, via `init --track hardened`) | Full 5-Tier Pyramid + public-seam `Governing:` comments + cold-diff domain gates + `R-NNN` closeout + `verify --strict` |
 
 *Table 2: Spend 90% of formal rigor on the 10–20% of code that carries high
 reversal, safety, security, or compliance risk.*
@@ -61,10 +62,12 @@ DEC it needs, and its `1–4` planned slices together, then code. A change that
 fits one slice gets one `code` node and no plan check or critic, and review
 happens once, on the PR.
 
-Specialist sibling skills invoked on demand: **`formal-verification`** (TLA+/
-Quint/Alloy/Z3/Lean/Kani), **`specs-gtm`** (privacy, SPDX, SLOs, store packs),
-**`specs-telemetry`** (`.noinit` rings, flash/RAM budgets, PII-safe wide events),
-and **`specs-readability`** (code comments, API docstrings, `Governing:` tags).
+Specialist sibling skills invoked on demand: **formal-verification guidance**
+(TLA+/Quint/Alloy/Z3/Lean/Kani model checking and proofs), **go-to-market
+engineering requirements** (privacy, SPDX, SLOs, store packs), **telemetry
+design guidance** (`.noinit` rings, flash/RAM budgets, PII-safe wide events),
+and **code readability and comment review guidance** (code comments, API
+docstrings, `Governing:` tags).
 
 ---
 
@@ -132,8 +135,8 @@ Match repository setup strictly to the current stage:
      (`docs/BACKLOG.md`, `docs/specs/index.md`) to `.gitignore`. Add your stack's
      build, venv, and coverage outputs, and keep `docs/` (`DECISIONS.md`,
      `specs/`, `dag.jsonl`, `gates.json`) tracked.
-  3. Commit the baseline spine on `main` before handing off to `dev-loop` (since
-     `git worktree add` requires a valid `HEAD` commit).
+  3. Commit the baseline spine on `main` before handing off to the inner loop
+     (since `git worktree add` requires a valid `HEAD` commit).
 
 ---
 
@@ -210,11 +213,12 @@ docs/
 
 Every `spec.md`, `design.md`, and Tier-2 MADR under `docs/` is a technical
 document people read to make a decision. The `specctl.py` templates already
-give a spec its structure, so for a spec run only `doc_lint.py` (from
-`writing-tech-docs`, which owns the measurable size limits). Load the full
-`writing-tech-docs` skill to fix its findings, or to write a `design.md`, a
-Tier-2 MADR, or any document without a template. Load `tech-docs-diagrams` only
-when adding a diagram. These rules apply in addition:
+give a spec its structure, so for a spec run only `doc_lint.py` (from the
+technical-writing guidance, which owns the measurable size limits). Load the
+full technical-writing guidance (plain English, doc lint rules) to fix its
+findings, or to write a `design.md`, a Tier-2 MADR, or any document without a
+template. Load the diagram guidance (Mermaid, Graphviz) only when adding a
+diagram. These rules apply in addition:
 
 * **Depth by reversal cost:** A reversible change inside one capability gets a
   compact spec edit. Mark every one-way step (destructive migration, public or
@@ -267,24 +271,24 @@ higher tier adds size and runtime cost.*
    and governing contracts** rather than reading all of `DECISIONS.md`; load
    full capability specs only for the task's `depends-on` closure and run
    `specctl.py impact` before editing any approved contract. For brownfield
-   maintenance, also load `refactoring` to extract observable behaviors and lock
-   characterization tests before anyone touches structure.
-2. **Fact-check premises & spike unknowns first:** Query `library-search` first
-   for algorithms, protocols, numerical methods, and standards, then primary
-   RFC/ACM/IEEE/NIST/arXiv sources. Verify SDK/OS/DB/repo behavior against
-   Tier-1 primary sources (`file:line`, headers, probes). When a load-bearing
-   behavior cannot be confirmed from docs/source, run a **Track 0 Spike** in
-   `spikes/<id>/` to measure it empirically before freezing
-   contracts; cap vendor self-benchmarks at `(assumed)` and turn remaining
-   uncheckable premises into `ASM-<cap>-NNNN`.
+   maintenance, also load the safe-refactoring guidance to extract observable
+   behaviors and lock characterization tests before anyone touches structure.
+2. **Fact-check premises & spike unknowns first:** Query the local reference
+   library search first for algorithms, protocols, numerical methods, and
+   standards, then primary RFC/ACM/IEEE/NIST/arXiv sources. Verify
+   SDK/OS/DB/repo behavior against Tier-1 primary sources (`file:line`,
+   headers, probes). When a load-bearing behavior cannot be confirmed from
+   docs/source, run a **Track 0 Spike** in `spikes/<id>/` to measure it
+   empirically before freezing contracts; cap vendor self-benchmarks at
+   `(assumed)` and turn remaining uncheckable premises into `ASM-<cap>-NNNN`.
 3. **Minimalism, mechanical sympathy & reviewability:** Separate functional/
    stateful core from I/O shell; prefer in-memory state or atomic OS files
-   (`data-modeling`) until disqualified; enforce closed sum types, bounded
-   queues/timeouts, `Clock`/`Rng` seams (`debug`), Speed-of-Light bounds
-   (`perf-engineering`), the lightest `Tier 0–3` Unicode/i18n tier (Table 3),
-   `specs-telemetry` budgets, `specs-gtm` Day-0 seams, and `writing-tech-docs`
-   (`doc_lint.py`) + `tech-docs-diagrams` (`diagram_lint.py`) checks before
-   human review.
+   (data-modeling and storage guidance) until disqualified; enforce closed sum
+   types, bounded queues/timeouts, `Clock`/`Rng` seams (root-cause debugging
+   guidance), Speed-of-Light bounds (performance-engineering guidance:
+   profiling, benchmarks), the lightest `Tier 0–3` Unicode/i18n tier (Table 3),
+   telemetry budgets, go-to-market Day-0 seams, and technical-writing
+   (`doc_lint.py`) + diagram (`diagram_lint.py`) checks before human review.
 4. **Pre-Code Validation & Secure-by-Default Matrix:** Apply proportionally to the
    capability's track (`Track 1: Lean` requires Invariants, Trust Boundaries,
    Strict Input Grammars, Size/Timeout Bounds, Public Seam Contracts, and

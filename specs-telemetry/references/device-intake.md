@@ -6,7 +6,8 @@ Load this file for **Tier A** (firmware, bare-metal, RTOS) and, for §2–§3, f
 
 Never prescribe a constrained-device telemetry format or backend before locking
 the three physical facts in §1–§3 (if an external decision desk is active, route
-unresolved forks per `specs/references/decision-desk.md`).
+unresolved forks per the helmdesk decision-desk adapter of the spec-driven
+development outer loop).
 
 ---
 
@@ -35,9 +36,9 @@ unresolved forks per `specs/references/decision-desk.md`).
 
 ## 3. Telemetry Backend: Reuse Existing vs. Thin Adapter vs. Project-Specific
 
-Record the choice through `specs` Decide Mode; the reuse-vs-build matrix in
-[telemetry-patterns-and-schemas.md](telemetry-patterns-and-schemas.md) §2.5
-lists each option's disqualifiers.
+Record the choice through the outer loop's decision log; the reuse-vs-build
+matrix in [telemetry-patterns-and-schemas.md](telemetry-patterns-and-schemas.md)
+§2.5 lists each option's disqualifiers.
 
 * **Default — Reuse existing backend:** Use standard collectors + existing
   metrics/logs/traces/crash stores (or an embedded fleet diagnostics platform)
@@ -49,13 +50,13 @@ lists each option's disqualifiers.
   files, anchors `(boot_id, mono_tick)` to UTC, and forwards standard OTLP /
   wide events / Parquet into your existing observability store.
 * **Build a project-specific telemetry backend ONLY when concrete constraints
-  disqualify existing stacks** (record via `specs` Decide Mode Tier 2 with
-  explicit disqualifiers: air-gapped/on-prem/classified mandate, byte-billed
-  satellite/LoRa/CAN-UDS custom transport, fleet cardinality/retention
-  economics where generic SaaS per-span pricing exceeds columnar
-  object/ClickHouse/DuckDB storage by `10–100x`, or closed-loop domain workflows
-  such as automated RMA/warranty/OTA-rollback state machines driven directly by
-  fault signatures).
+  disqualify existing stacks** (record as Tier 2 in the outer loop's decision
+  log with explicit disqualifiers: air-gapped/on-prem/classified mandate,
+  byte-billed satellite/LoRa/CAN-UDS custom transport, fleet
+  cardinality/retention economics where generic SaaS per-span pricing exceeds
+  columnar object/ClickHouse/DuckDB storage by `10–100x`, or closed-loop domain
+  workflows such as automated RMA/warranty/OTA-rollback state machines driven
+  directly by fault signatures).
 
 ---
 

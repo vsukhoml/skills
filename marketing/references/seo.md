@@ -62,9 +62,9 @@ technical rule. Every cutoff is a **starting rule**.
     approves, and the number to read in the next export.
 
 Markup, headings, canonical links, indexing and AI-snippet directives, link
-previews, structured data, and Search Favorites links are built under
-`coding-html` (its `references/search-metadata.md`); this brief only says what
-the page must contain.
+previews, structured data, and Search Favorites links are built under the
+project's HTML coding standards (their search-metadata rules); this brief only
+says what the page must contain.
 
 ---
 

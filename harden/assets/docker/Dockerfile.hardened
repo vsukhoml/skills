@@ -10,7 +10,7 @@
 # No shell, package manager, coreutils, curl or setuid binaries in the final image means:
 # nothing for an attacker to live off, no CVE noise from unused packages, and images of a few MB.
 #
-# Build with provenance + SBOM attestations (harden-supply-chain):
+# Build with provenance + SBOM attestations (see the supply-chain security guidance):
 #   docker buildx build --provenance=mode=max --sbom=true --target runtime-scratch -t ghcr.io/org/app:1.2.3 --push .
 # Lint/check: docker build --check .   (BuildKit build checks)   and/or hadolint Dockerfile
 # NOTE: Dockerfile has no trailing comments — a "# ..." after an instruction becomes arguments.
@@ -54,7 +54,7 @@ ENTRYPOINT ["/app"]
 
 ############################ (B) Dynamically linked binary → FROM scratch with exactly its libraries
 # For C/C++/Rust-gnu programs or distro-packaged tools. When compiling your own C/C++ in this
-# builder stage, enable full production hardening (see harden-build):
+# builder stage, enable full production hardening (see the release binary hardening guidance):
 #   CFLAGS="-O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fPIE -fstack-protector-strong \
 #     -fstack-clash-protection -ftrivial-auto-var-init=zero -fcf-protection=full \
 #     -flto=thin -fvisibility=hidden -fsanitize=cfi -fsanitize-trap=cfi -fno-sanitize-recover=all"

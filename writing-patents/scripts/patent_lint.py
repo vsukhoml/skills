@@ -4,7 +4,7 @@
 Validates Stage 1 Invention Disclosures ('Method and Apparatus for Patent
 Disclosures') and Stage 2 USPTO Utility Patent Applications against 37 CFR
 1.52, 1.71-1.77, 1.83-1.84, MPEP 608 / 2106 / 2173, antecedent basis rules,
-patent-profanity traps, prophetic-example tense hygiene, writing-tech-docs
+patent-profanity traps, prophetic-example tense hygiene, technical-writing
 prose/stagecraft rules, and corporate prior-art search guardrails.
 
 Structural checks (section order, numbering, abstract length, claim syntax)
@@ -1407,7 +1407,7 @@ def _check_universal(
     whole: _Region,
     style_regions: Sequence[_Region] | None = None,
 ) -> list[Finding]:
-  """Runs metadata, placeholder, tense, and writing-tech-docs style checks.
+  """Runs metadata, placeholder, tense, and technical-writing style checks.
 
   Args:
     text: Raw input text.
@@ -1444,13 +1444,13 @@ def _check_universal(
       _hit_finding(
           'STYLE-R16-PRAISE', _MARKETING_PRAISE_RE, prose_for_style,
           'Subjective marketing word(s) ({sample}); replace with bounded '
-          'quantities and units (writing-tech-docs R16).',
+          'quantities and units (technical-writing rule R16).',
           styled,
       ),
       _hit_finding(
           'STYLE-R30-STAGECRAFT', _STAGECRAFT_RE, prose_for_style,
           'Synthetic stagecraft phrase(s) ({sample}); state concrete behavior '
-          'directly with plain verbs (writing-tech-docs R30/R32).',
+          'directly with plain verbs (technical-writing rules R30/R32).',
           styled, limit=3,
       ),
       _hit_finding(

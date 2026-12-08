@@ -45,7 +45,7 @@ strategy and counsel/self-filing metadata stay isolated:
   on first use (`"TPM-sealed key"`, not bare `"seal"`), explain behavior in
   domain words before citing code symbols, and omit synthetic stagecraft
   (`"serves as"`, `"underscoring"`, `"not merely X, but Y"`).
-* **Source-backed diagrams (`tech-docs-diagrams` `D1-D8, D11`):** Include at
+* **Source-backed diagrams (diagram guidance `D1-D8, D11`):** Include at
   least two `mermaid` diagrams in `Details of Invention` (3 to 9 boxes; about
   11 down a column or 3 side by side print without wrapping, and the
   builder wraps labels and turns the layout beyond that; at

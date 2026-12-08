@@ -32,7 +32,7 @@ failure, and every baseline. Then work the labels:
 * Check now whatever is cheap and decisive: a `grep`, a commit date, the
   text of the section that a baseline claim depends on.
 * Copy every important `[inferred]` or `[assumed]` claim into the brief's
-  open questions. `writing-patents` starts its grill there.
+  open questions. The patent-drafting guidance starts its grill there.
 * A `Pursue IDF` brief with no `[verified]` claim is a guess; the linter
   reports it.
 
@@ -191,10 +191,11 @@ Use generic problem and mechanism terms in every search. Never paste
 confidential code or text into a query.
 
 * **Corporate (default).** This scope is wider than the corporate rule of
-  `writing-patents`, which records only the baselines the inventor already
-  knows. Here a non-patent baseline may be looked up; the last paragraph of
-  this section says how it reaches the inventor. Use the known-baselines
-  scope below when the owner wants the narrower rule in both skills.
+  the patent-drafting guidance, which records only the baselines the
+  inventor already knows. Here a non-patent baseline may be looked up; the
+  last paragraph of this section says how it reaches the inventor. Use the
+  known-baselines scope below when the owner wants the narrower rule in both
+  skills.
   * Not allowed: patent database searches, and any citation or description
     of a third-party patent or application.
   * Do: check the workspace, sibling repos, design docs, and history for an
@@ -220,10 +221,10 @@ confidential code or text into a query.
     difference. They seed the information disclosure statement
     (`37 CFR 1.56`).
 
-When handing off a brief to `writing-patents`, any fetched non-patent
-baseline that the inventor reviews becomes known to the inventor and carries
-into Stage 1 Related Technology and any later Information Disclosure
-Statement (`37 CFR 1.56`).
+When handing off a brief to the patent-drafting guidance, any fetched
+non-patent baseline that the inventor reviews becomes known to the inventor
+and carries into Stage 1 Related Technology and any later Information
+Disclosure Statement (`37 CFR 1.56`).
 
 ## 3. Scores and rank order
 

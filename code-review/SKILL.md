@@ -128,10 +128,11 @@ surrounding invariants:
   [references/smell-and-bug-catalog.md](references/smell-and-bug-catalog.md).
   * **Repo overrides baseline:** Documented repo conventions always win; skip
     anything linters/formatters already enforce.
-  * **Comments & contracts:** Apply the Review Checklist table at the end of
-    `specs-readability/SKILL.md` to changed comments and public docstrings
-    (contradictory comments are `BLOCKING`). Pass its path rather than pasting
-    it. This replaces a separate `specs-readability` pass.
+  * **Comments & contracts:** Apply the comment and docstring review checklist
+    from the code readability and comment review guidance, when available, to
+    changed comments and public docstrings (contradictory comments are
+    `BLOCKING`). Point the subagent at that guidance rather than pasting it.
+    This replaces a separate readability and comment review pass.
   * **Hard rule vs. judgment:** Breaches of explicit repo rules can be `WARNING`
     or `BLOCKING`; baseline smells and shallow-module observations are always
     labeled `JUDGMENT`. **Budget:** `<= 350` words.

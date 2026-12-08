@@ -50,9 +50,9 @@ long-term maintenance and security liability:
      resources — ban sequential or guessable IDs, and `UUIDv7`/`ULID` (they leak
      creation time and volume) unless creation time is already public. Internal
      primary keys may still be `BIGINT`/`UUIDv7` for index locality behind a
-     separate random public ID (see `data-modeling`). Separate immutable
-     server-assigned `id` from untrusted mutable `display_name`, and derive
-     caller scope from the verified token
+     separate random public ID (see the data-modeling and storage guidance on
+     primary keys). Separate immutable server-assigned `id` from untrusted
+     mutable `display_name`, and derive caller scope from the verified token
      (`/v1/me/...`) rather than trusting `user_id`/`tenant_id` in URLs or bodies.
    * **Explicit `optional` field presence (`proto3` / Go zero-values):** Require
      explicit field presence (`optional` / `has_*` / pointer types) whenever `0`,

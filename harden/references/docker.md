@@ -222,7 +222,8 @@ Any container holding the socket **and** facing the internet is Critical.
   mounting the path). Secrets isolation between containers ends at the
   socket.
 - Keep secret files at `chmod 600`, outside VCS. Encrypt them in git with
-  sops + age if they must be versioned (`harden-supply-chain`).
+  sops + age if they must be versioned (see the supply-chain security guidance
+  on secrets).
 
 ## 7. Images
 
@@ -289,7 +290,8 @@ Any container holding the socket **and** facing the internet is Critical.
 - **Pin by digest:** `FROM image:tag@sha256:...`, and `image: ...@sha256:`
   in compose. Tags are mutable, and a re-pushed tag is the supply-chain attack.
   Let Renovate or Dependabot bump digests via reviewed PRs.
-- **Multi-stage builds + compiler hardening (`harden-build`).** Compilers,
+- **Multi-stage builds + compiler hardening (see the release binary hardening
+  guidance: compiler and linker flags, ELF checks, fuzzing).** Compilers,
   package managers and build secrets stay in the build stage, while the binary
   copied into `scratch`/`distroless` carries full production exploit
   mitigations:
@@ -318,8 +320,8 @@ Any container holding the socket **and** facing the internet is Critical.
   Alpine images with an empty root password.
 - **Scan and sign** with an SBOM: `--sbom=true --provenance=mode=max`, grype
   or trivy, and cosign. Pin and verify the scanners themselves too; the Trivy
-  GitHub Actions and binary were compromised in March 2026. See
-  `harden-supply-chain`.
+  GitHub Actions and binary were compromised in March 2026. See the
+  supply-chain security guidance on container images and signing.
 - Lint with `docker build --check .` (BuildKit build checks) and hadolint.
 
 ## 8. Updates and lifecycle

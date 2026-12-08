@@ -61,9 +61,10 @@ with a new DEC that supersedes it.
    ```bash
    <specs-dir>/scripts/specctl.py impact <SPEC-or-REQ-IDs> --root . --json
    ```
-3. For **Tier 2**, verify repo prior art (`verified in source`) and query
-   `library-search` + primary RFC/ACM/IEEE/NIST/arXiv sources before drafting,
-   evaluating `>= 2` viable options plus `"No change"` (when viable).
+3. For **Tier 2**, verify repo prior art (`verified in source`) and query the
+   local reference library search + primary RFC/ACM/IEEE/NIST/arXiv sources
+   before drafting, evaluating `>= 2` viable options plus `"No change"` (when
+   viable).
 
 ### 2. Append `DEC-NNNN` as `proposed`
 
@@ -105,13 +106,14 @@ cascade apply at once.
 
 When `--tier 2` is selected:
 
-1. Complete `docs/decisions/DEC-NNNN-<slug>.md` per `writing-tech-docs`
-   (`--profile decision`) and `tech-docs-diagrams`: answer-first summary,
-   solution-free context with labeled numbers, framed comparison table (`<= 5`
-   columns, `<= 15` words/cell) with `"No change"`, explicit disqualifier per
-   rejected option, and measurable Confirmation + Revisit trigger. Replace the
-   stub's `Primary constraint` and `Reversal cost` lines: `resolve --status
-   accepted` refuses a DEC whose log entry or MADR still holds template text.
+1. Complete `docs/decisions/DEC-NNNN-<slug>.md` per the technical-writing
+   guidance (`--profile decision`) and the diagram guidance (Mermaid,
+   Graphviz): answer-first summary, solution-free context with labeled
+   numbers, framed comparison table (`<= 5` columns, `<= 15` words/cell) with
+   `"No change"`, explicit disqualifier per rejected option, and measurable
+   Confirmation + Revisit trigger. Replace the stub's `Primary constraint` and
+   `Reversal cost` lines: `resolve --status accepted` refuses a DEC whose log
+   entry or MADR still holds template text.
 2. Lint the MADR file directly in a standalone call:
    ```bash
    <writing-tech-docs-dir>/scripts/doc_lint.py --profile decision docs/decisions/DEC-NNNN-<slug>.md
@@ -171,12 +173,12 @@ When `--tier 2` is selected:
    `ack` checks every listed spec before it writes anything. It refuses a spec
    that still holds template text or `TBD`/`[Open: ...]` markers, or one
    governed by a DEC the user has not accepted. Re-queued nodes return to
-   `pending`, and `dev-loop` re-runs each one: `transition <id> in_progress`,
-   then `transition <id> done --run-gates`. `transition` cannot resume a
-   `suspect` node itself; only `ack` re-queues it. A re-approved spec whose
-   nodes are all still `done` or `skipped` and whose items are still covered
-   (for example after a decision that touched only an `ASM-*`) returns to
-   `implemented` in the same `ack`.
+   `pending`, and the spec-driven development inner loop re-runs each one:
+   `transition <id> in_progress`, then `transition <id> done --run-gates`.
+   `transition` cannot resume a `suspect` node itself; only `ack` re-queues it.
+   A re-approved spec whose nodes are all still `done` or `skipped` and whose
+   items are still covered (for example after a decision that touched only an
+   `ASM-*`) returns to `implemented` in the same `ack`.
 
    The cascade records on each node the DEC, the node's own items it changed,
    and the node's status at that moment. The node's handoff opens with that
@@ -194,5 +196,5 @@ When `--tier 2` is selected:
 3. If the human rejects the decision, run `specctl.py resolve DEC-NNNN --status
    rejected --root .` and revert the drafted spec edits with git. Nothing was
    marked `suspect`, so there is nothing to `ack`.
-4. Hand off to **`dev-loop`** to re-verify formal models and code until
+4. Hand off to the **inner loop** to re-verify formal models and code until
    `specctl.py verify --strict` reaches `0` findings.

@@ -52,8 +52,9 @@ deterministically (Table 1):
   `dependency-cruiser` / `depguard`).
 * **Banned domain, telemetry & GTM footguns:** Ban binary float in `tax/` or
   `ledger/`, direct wall-clock calls in pure cores, unscoped tenant queries,
-  raw PII/secret dumps (`specs-telemetry`), denied SPDX/ML-weight licenses,
-  locking SQL migrations, or unaligned mobile `.so` binaries (`specs-gtm`).
+  raw PII/secret dumps (telemetry design guidance), denied SPDX/ML-weight
+  licenses, locking SQL migrations, or unaligned mobile `.so` binaries
+  (go-to-market engineering requirements).
 * **Coverage & anti-tautology floor:** Wire branch/line coverage enforcement in
   `docs/gates.json` (e.g., `>= 85–90%` on domain modules) paired with immutable
   `tests/golden/` vectors citing external sources.
@@ -84,10 +85,10 @@ any new dev-tool installs with the user before mutating files, then execute:
 1. **Populate `docs/gates.json`** (`"enforce_on_done": true`,
    `"verify_specs": true`, `"slice_gate_profile": "fast"` so `code` slices run
    `fast` + `lint` + `typecheck` while `review` `R-NNN` runs the full suite,
-   `"worktree_setup"` — adding decision-desk hooks per
-   [decision-desk.md](../../specs/references/decision-desk.md) if active — and
-   `fast`, `lint`, `typecheck`, `test`, `coverage`, `proof_gate` commands;
-   verify `docs/gates.json` stays untouched by slice PRs via Git diff).
+   `"worktree_setup"` — adding decision-desk hooks per the outer loop's
+   helmdesk decision-desk adapter guidance if active — and `fast`, `lint`,
+   `typecheck`, `test`, `coverage`, `proof_gate` commands; verify
+   `docs/gates.json` stays untouched by slice PRs via Git diff).
 2. **Prove custom checks bite (mandatory):**
    * Run `gates.json` checks on the clean tree -> **must exit `0`**.
    * For each check you wrote or configured yourself (AST or boundary rule,

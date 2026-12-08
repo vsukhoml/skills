@@ -28,7 +28,8 @@ SKILL.md requires.
      `dag-add --kind spike` node only when other nodes must wait on its result).
 2. **Finding facts is your job; making value/trade-off choices is the user's:**
    * Never ask the user what the repo, schemas, git history, `specctl.py`,
-     `library-search`, or primary RFC/scholarly docs can answer.
+     the local reference library search, or primary RFC/scholarly docs can
+     answer.
    * Verify load-bearing SDK/OS/DB/protocol claims against primary sources
      (searching for refutation and version skew), audit capacity math across
      full input ranges, flag zero-footprint hallucinations immediately, and turn
@@ -75,14 +76,14 @@ superseded `DECISIONS.md` dumps). Scale audit depth to the capability's track:
 | --- | --- |
 | **1. Contradictions & `suspect` drift** | Claims conflicting within `spec.md`, between `spec.md` and `design.md`, against `GLOSSARY.md` / active `DEC-NNNN`, against real code (`file:line`), or flagged `suspect` (`SP004`). |
 | **2. Capability sprawl & history leaks** | Feature-ticket specs duplicating an existing capability boundary, or changelog/historical rationale embedded inside `spec.md` instead of `DECISIONS.md`. |
-| **3. Formal-modeling triage (`tier: formal`)** | State machines, async/distributed protocols, retries/leases, concurrency, RBAC/DAG rules, or fixed-point/bit math left at `tier: standard` instead of `tier: formal` (`formal-verification`) or `tier: property`. |
+| **3. Formal-modeling triage (`tier: formal`)** | State machines, async/distributed protocols, retries/leases, concurrency, RBAC/DAG rules, or fixed-point/bit math left at `tier: standard` instead of `tier: formal` (formal-verification guidance: model checking and proofs) or `tier: property`. |
 | **4. Lifecycle, fault & skew silence** | Missing behavior on restart mid-write, timeout, duplicate/reordered events, concurrent writers, partial failure, `N-1` version skew, or rollback. |
-| **5. Unmarked one-way doors & bloat** | Destructive/locking DDL, unversioned wire/Flash layouts, auth/crypto boundaries, or unnecessary DBs/daemons/dependencies where atomic OS files or existing primitives suffice (`data-modeling`). |
+| **5. Unmarked one-way doors & bloat** | Destructive/locking DDL, unversioned wire/Flash layouts, auth/crypto boundaries, or unnecessary DBs/daemons/dependencies where atomic OS files or existing primitives suffice (data-modeling and storage guidance). |
 | **6. Refuted premises & calculator fallacy** | Unverified SDK/OS/hardware claims, vendor self-benchmarks treated as fact, or clean arithmetic resting on unverified input rates or missing write/network amplification. |
 | **7. Non-EARS / untestable `REQ`s** | Ambiguous modals (`should`, `may`, `could`, `would`) inside normative `REQ`/`INV` clauses (`SP005`), actorless passives, praise words without units, or `REQ`/`INV` missing `Enforcement` + `Verification` (`SP006`, `SP012`). Use explicit `gate:<name>` / `type-system` / `config:<path>` / `ci-gate` / `linker-script` enforcement for non-code invariants (`SP008`). |
 | **8. Unicode, units & i18n (`Tier 0–3`)** | Byte-slicing UTF-8, missing `NFC`/`NFKC` normalization, float money, local wall-clock strings, or pulling heavyweight runtime i18n where `Tier 0`/`Tier 1` suffices. |
-| **9. Telemetry & GTM blind spots** | Blocking hot-path logs, flash wear, PII/secret coredump leaks (`specs-telemetry`), or missing erasure/SPDX/store-review seams (`specs-gtm` Mode A). |
-| **10. Reviewability (`doc_lint.py`)** | Missing answer-first summary, `> 5`-column tables, branching `if/else` prose instead of tables, or `writing-tech-docs` / `tech-docs-diagrams` findings. |
+| **9. Telemetry & GTM blind spots** | Blocking hot-path logs, flash wear, PII/secret coredump leaks (telemetry design guidance), or missing erasure/SPDX/store-review seams (go-to-market engineering requirements, Mode A). |
+| **10. Reviewability (`doc_lint.py`)** | Missing answer-first summary, `> 5`-column tables, branching `if/else` prose instead of tables, or technical-writing / diagram (Mermaid, Graphviz) guidance findings. |
 | **11. Trust boundaries, privilege split & input grammars** | Unmapped trust boundaries or abuse cases; monolithic process/DB privileges where untrusted parsers or workers need isolated least-privilege sandboxes/roles; custom authn/crypto/audit code instead of standardized security services; undocumented debug/admin commands; or loose parsers lacking strict input grammars (accepting duplicate keys/params or unknown fields). |
 | **12. Secure defaults & resilient update channels** | Default passwords or hardcoded keys, `0.0.0.0` admin/metrics binds, unlogged auth or config mutations, undocumented blast radius on security-weakening knobs, or silent insecure overrides without startup warnings/fail-closed refusal; self-updaters or dynamic rule/config channels missing monotonic anti-downgrade version floors, atomic Last-Known-Good (`LKG`) health-checked auto-revert, or overload load-shedding. |
 
@@ -185,14 +186,14 @@ Once the **frontier is empty**:
 
    Promote to `approved` only when `## Open questions` is empty. When only
    explicitly deferred **non-blocking** items remain, promote to `grilled`
-   instead (`--promote-status grilled`); `dev-loop` does not plan a `grilled`
-   spec until a later Grill round resolves those items and promotes it to
-   `approved`. `ack` enforces this: it refuses any promotion while template
-   text remains, and refuses `approved` while a `TBD`/`[Open: ...]` marker
-   remains or a `governed-by` DEC is not accepted. On a new repo that means the
-   user accepts `DEC-0001` (`resolve DEC-0001 --status accepted`) before
-   `SPEC-0000` can be approved.
+   instead (`--promote-status grilled`); the spec-driven development inner
+   loop does not plan a `grilled` spec until a later Grill round resolves
+   those items and promotes it to `approved`. `ack` enforces this: it refuses
+   any promotion while template text remains, and refuses `approved` while a
+   `TBD`/`[Open: ...]` marker remains or a `governed-by` DEC is not accepted.
+   On a new repo that means the user accepts `DEC-0001`
+   (`resolve DEC-0001 --status accepted`) before `SPEC-0000` can be approved.
 
 5. **Hand off:** State `"fixpoint of shared understanding reached — frontier
-   empty"` and route approved specs to **`dev-loop`**, which adds the approved
-   Track 1 slices as DAG nodes without asking again.
+   empty"` and route approved specs to the **inner loop**, which adds the
+   approved Track 1 slices as DAG nodes without asking again.

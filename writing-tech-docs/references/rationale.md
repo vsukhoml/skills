@@ -54,7 +54,7 @@ study** (workplace data or survey), **Argument** (expert analysis), or
     conditions and 2-to-3-digit column numbers with fewer errors in tables than
     in prose. Sources: Wright and Reid 1973, Huysmans and others 2011
     (experiments). Ehrenberg 1977, Vessey 1991 (reviews).
--   **R11**, diagrams from source code (`tech-docs-diagrams`, D1 to D11): Any
+-   **R11**, diagrams from source code (the diagram guidance, D1 to D11): Any
     graphic increases liking, whereas only instructive 2D topology within
     crossing, degree, and memory limits improves comprehension. Sources: Larkin
     and Simon 1987, Sung and Mayer 2012, Ware and others 2002, Huang, Eades, and

@@ -277,7 +277,7 @@ _BRIEF_SECTIONS = (
     ('arounds', 'design-arounds and adjacent views', re.compile(
         r'(?i)^design[- ]arounds\s+and\s+adjacent\s+views\b'
     )),
-    ('open', 'open questions for writing-patents', re.compile(
+    ('open', 'open questions for patent drafting', re.compile(
         r'(?i)^open\s+questions\b'
     )),
 )

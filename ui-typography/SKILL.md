@@ -37,14 +37,14 @@ set of **semantic role tokens**:
    * **Ban synthetic faux-bold / faux-italic** (sheared or double-struck glyphs
      blur stems on HiDPI and low-DPI alike) and **never use weight `< 400`** at
      `<= 16` logical px or light-on-dark polarity where stem irradiation erodes
-     strokes (`ui-colors`).
+     strokes (color-system guidance: OKLCh palettes, contrast).
    * **Normalize x-height across fallbacks & mixed families:** When loading web
      fonts over fallbacks or mixing inline monospace (`<code>`) inside proportional
      prose, mismatched x-heights distort perceived size and trigger layout shift
      (CLS). Normalize visual scale to the primary font's x-height/cap-height/
      ch-width (web: `font-size-adjust: from-font` or explicit aspect ratio, with
      matched-metric fallbacks or `@font-face` `size-adjust`/`ascent-override`).
-2. **User-scalable units & optical floors (`ui-accessibility`):**
+2. **User-scalable units & optical floors (accessibility guidance, WCAG 2.2 AA):**
    * Express sizes in **OS-scalable units** (`rem`, Android `sp`, Apple `Dynamic
      Type` styles, Qt/GTK logical point scale) so `200%` user font scaling works
      everywhere.
@@ -65,11 +65,12 @@ set of **semantic role tokens**:
      badges with **`+0.04em` to `+0.08em`** tracking.
    * **Optical text-box trimming for compact UI labels:** Font ascender/descender
      "ghost space" makes single-line badges, buttons, and icon+label rows look
-     vertically off-center even under geometric centering (`ui-layout`). Trim
-     leading to **cap-height + alphabetic baseline** on compact UI controls and
-     flush-top headings (web: `text-box: trim-both cap alphabetic` or
-     `trim-start cap alphabetic`; native baseline/cap-height guides) — **never** on
-     multi-line body prose where leading governs reading rhythm.
+     vertically off-center even under geometric centering (layout guidance:
+     grouping, alignment, responsive reflow). Trim leading to **cap-height +
+     alphabetic baseline** on compact UI controls and flush-top headings (web:
+     `text-box: trim-both cap alphabetic` or `trim-start cap alphabetic`; native
+     baseline/cap-height guides) — **never** on multi-line body prose where
+     leading governs reading rhythm.
 
 ---
 
@@ -83,9 +84,10 @@ misreading an order of magnitude:
      **every** table numeric column, live KPI counter, timer, progress percentage,
      price, latency, IP/port, and chart axis readout!
    * Proportional digits (`1` narrower than `8`) make vertical columns ragged and
-     cause `60 Hz` horizontal layout jitter (`ui-performance`) whenever a live value
-     ticks from `11.1%` to `88.8%`.
-2. **Align Numbers on Magnitude & Put Units in the Header (`ui-layout`, `ui-ergonomics`):**
+     cause `60 Hz` horizontal layout jitter (UI responsiveness guidance: live
+     updates, large data) whenever a live value ticks from `11.1%` to `88.8%`.
+2. **Align Numbers on Magnitude & Put Units in the Header (layout and
+   task-ergonomics guidance: alignment, interaction cost):**
    * **`End`-align (right-align) numeric columns** formatted to **consistent decimal
      places** (`1,240.00`, `   18.50`, `    0.05`) so decimal points form a razor-
      straight vertical rail and `1,240` visually outweighs `18` at a `100 ms` glance!
@@ -106,8 +108,9 @@ misreading an order of magnitude:
 
 1. **Cap reading measure at `60–75 ch` (`45–80 ch` max):**
    * Eyes lose track returning to the next line start when prose stretches beyond
-     `~80` characters (`ui-layout`). Constrain documentation, settings descriptions,
-     empty-state explanations, and modal body copy even inside wide panes.
+     `~80` characters (layout guidance). Constrain documentation, settings
+     descriptions, empty-state explanations, and modal body copy even inside wide
+     panes.
    * **Never full-justify UI text** (`text-align: justify` creates uneven "rivers"
      of whitespace, especially in narrow cards or at `200%` zoom).
 2. **Intentional wrapping, orphan prevention & long-token safety:**
@@ -132,8 +135,9 @@ misreading an order of magnitude:
      or `/var/log/…/auth.log`)** whenever items share a common prefix (`aws-arn-...`,
      file paths, container names) and differ at the suffix!
    * Every truncated value **must** remain reachable via keyboard focus and pointer
-     (detail inspector, row expand, or focusable tooltip per `ui-accessibility`).
-4. **Keep Data Selectable & Copyable (`ui-ergonomics`):**
+     (detail inspector, row expand, or focusable tooltip per the accessibility
+     guidance).
+4. **Keep Data Selectable & Copyable (task-ergonomics guidance):**
    * Disable text selection (`user-select: none`) *only* on chrome controls (buttons,
      tabs, drag handles, splitters). **Never** make error messages, IDs, IP
      addresses, metrics, or table cells unselectable on desktop/web/mobile — forcing
@@ -199,7 +203,7 @@ point`, or `1 monospace column`:
 | Error dialog or dashboard cell blocks text selection (`user-select: none` / raw label) | Enable text selection + add 1-click `Copy` button on IDs/errors/snippets |
 | Body or help text stretches `1,600 px` (`210 ch`) across wide window | Constrain prose container to `<= 65–75 ch` |
 | Hardcoded `px` font sizes ignore OS Dynamic Type / `200%` text zoom | Migrate to semantic role tokens in scalable units (`rem` / `sp` / Dynamic Type) |
-| Weight `300` light grey text at `12 px` on dark background | Use weight `>= 400/500` and verify APCA `\|Lc\| >= 75` (`ui-colors`) |
+| Weight `300` light grey text at `12 px` on dark background | Use weight `>= 400/500` and verify APCA `\|Lc\| >= 75` (color-system guidance) |
 | Inline `<code>` looks oversized/tiny or web-font swap shifts layout (CLS) | Normalize x-height via `font-size-adjust: from-font` (or matched fallback metrics) |
 | Icon+label button or pill looks vertically off-center, or `text-wrap: balance` applied globally | Trim compact labels with `text-box: trim-both cap alphabetic`; restrict `balance` to short headings only |
 | Dynamic filename/username scrambles punctuation in RTL/LTR mixed label | Wrap interpolated token in `U+2068`..`U+2069` (`FSI`..`PDI`) or `<bdi>` |

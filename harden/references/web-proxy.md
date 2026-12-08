@@ -128,7 +128,8 @@ server {
     `grpc_ssl_verify_depth 2`, `grpc_ssl_name`.
 - **Application-layer HTTP & parser hardening:** Reverse-proxy headers do not
   replace app-layer CSRF, hash-allowlisted CSP, BREACH-safe compression scoping,
-  pre-KDF rate limiting, or fuzzing custom request/body parsers (`harden-build`).
+  pre-KDF rate limiting, or fuzzing custom request/body parsers (see the release
+  binary hardening guidance: compiler and linker flags, ELF checks, fuzzing).
 - **Real client IP behind a CDN or load balancer.** Use `set_real_ip_from` only
   for the CDN's published ranges, with `real_ip_header CF-Connecting-IP` (or
   `X-Forwarded-For` + `real_ip_recursive on`). Trusting `X-Forwarded-For` from
@@ -167,8 +168,9 @@ server {
   loosely, `/account/settings/x.css` returns the victim's page and the cache
   stores it for everyone. Cache only responses the app marks cacheable
   (`Cache-Control: public` from the origin; `no-store` on anything
-  credentialed, `web-hardening`), never by extension, and include in the
-  cache key every header the app varies on.
+  credentialed, per the web-app security guidance on headers, CSP, CSRF and
+  sessions), never by extension, and include in the cache key every header
+  the app varies on.
 - **DNS-01 tokens and CAA.** A DNS API token mounted into the proxy for ACME
   is write access to the zone for anyone who compromises the proxy. Prefer
   HTTP-01/TLS-ALPN-01, or delegate `_acme-challenge` to a separate zone, and

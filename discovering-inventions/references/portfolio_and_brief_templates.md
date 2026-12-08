@@ -82,10 +82,10 @@ one line, as long as each is named.
 ## 2. Brief (`{slug}_invention_brief.md`)
 
 One page: at most 750 words, usually 400 to 600. Each section maps onto
-Stage 1 of `writing-patents`.
+Stage 1 of the patent-drafting guidance.
 
 ```markdown
-> Technical invention brief for triage and handoff to `writing-patents`.
+> Technical invention brief for triage and handoff to patent drafting.
 > Technical draft, not a legal, patentability, or freedom-to-operate opinion.
 
 # Invention brief: {Descriptive Technical Title}
@@ -149,7 +149,7 @@ Stage 1 of `writing-patents`.
 * **Competitor design-arounds:** {one or two, and the variant that closes each}
 * **Adjacent actor views:** {device, host, compiler, provisioning, ...}
 
-## Open questions for `writing-patents`
+## Open questions for patent drafting
 
 * `{INVENTOR_CONFIRM: the important claim that is only inferred or assumed}`
 * `[Open: the embodiment, edge case, or date to settle in the Stage 1 grill]`
@@ -159,8 +159,9 @@ Replace `[{label}]` with one of `[verified: source]`, `[reported: who]`,
 `[inferred: basis]`, or `[assumed]`. Write the four scores as a digit in
 backticks, as shown; the linter reads that form. An urgent candidate is
 written `Pursue IDF (urgent)`. The Planned disclosure line carries the date
-that `writing-patents` needs for its urgent gate; ownership, NDA status, and
-target territories are settled there, in the Stage 1 working note.
+that the patent-drafting guidance needs for its urgent gate; ownership, NDA
+status, and target territories are settled there, in the Stage 1 working
+note.
 
 ## 3. Linter rules
 

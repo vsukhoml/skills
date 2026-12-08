@@ -19,7 +19,7 @@ Table 1 maps each SDD stage to the exact repository state it requires.
 
 | Stage (`--stage`) | When Needed | Required Repository State | Why It Matters |
 | --- | --- | --- | --- |
-| **`outer`** | `specs` Grill / Decide | `git init -b main` + `docs/DECISIONS.md` + `SPEC-0000` | Version-controls decisions and capability contracts from Day 1. |
+| **`outer`** | Spec-driven development outer loop: Grill / Decide | `git init -b main` + `docs/DECISIONS.md` + `SPEC-0000` | Version-controls decisions and capability contracts from Day 1. |
 | **`formal`** | `dev-loop` `formal` (`M-NNN`) | Committed `HEAD` SHA + pinned prover config (`lean-toolchain`, etc.) | `.fv-frozen.json` must commit cleanly onto a real branch tip. |
 | **`brake`** | `dev-loop` `brake` (`B-NNN`) | `.worktrees/` in `.gitignore` (`specctl.py init` adds it) + wired `docs/gates.json` commands | Stops linters, `pytest`, `specctl.py`, and `git status` from scanning `.worktrees/`. |
 | **`worktree`** | `dev-loop` parallel `code` wave (the threshold is in `dev-loop` Step 2C) | Clean tracked tree (`git status --porcelain --untracked-files=no` empty, except `docs/dag.jsonl`) + `worktree_setup` | Prevents dirty integration edits from diverging across concurrent slice branches. Claims rewrite `dag.jsonl` on the integration branch only, so it may stay dirty. |
@@ -63,9 +63,9 @@ A new `git worktree` contains **only tracked Git files** — untracked `.venv/`,
 `node_modules/`, generated bindings, and local untracked agent hooks/settings
 (such as `.claude/settings.local.json` and `.agents/hooks.json` installed via
 `.git/info/exclude`) are absent. Configure `"worktree_setup"` in
-`docs/gates.json` (including decision-desk hook setup per
-[decision-desk.md](../../specs/references/decision-desk.md) when active) during
-the `brake` node so subagents start in `< 2 s` without network downloads:
+`docs/gates.json` (including decision-desk hook setup per the outer loop's
+helmdesk decision-desk adapter guidance when active) during the `brake` node so
+subagents start in `< 2 s` without network downloads:
 
 | Stack | Worktree Strategy (`worktree_setup` / Config) | Concurrency Caveat |
 | --- | --- | --- |

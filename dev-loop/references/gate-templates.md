@@ -155,9 +155,9 @@ blocks a slice that matches one until the user approves it (Table 1).
 
 Show the user the findings, then record their approval in their own words with
 `slice-check <ID> ... --approve-escalations "<words>"`. Under helmdesk, the
-operator answers a desk question keyed `esc:<ID>` instead
-([decision-desk.md](../../specs/references/decision-desk.md)). An approval
-covers the findings listed at that moment, and a later finding needs a new one.
+operator answers a desk question keyed `esc:<ID>` instead (see the outer loop's
+helmdesk decision-desk adapter guidance). An approval covers the findings
+listed at that moment, and a later finding needs a new one.
 The number of approvals lands on the node as `escalations` when it leaves
 `in_progress`.
 
@@ -174,10 +174,10 @@ existing build target (`make lint`) or an executable repo script when a stage
 needs shell logic.
 
 An entry may start with an alias instead of an install path: `@specctl` runs
-`specctl.py`, `@doc_lint` runs `writing-tech-docs`' `doc_lint.py`, and
-`@diagram_lint` runs `tech-docs-diagrams`' `diagram_lint.py`. Those two lint
-aliases expand file globs themselves, relative to the repo root, for example
-`"@doc_lint --strict docs/specs/*/spec.md"`:
+`specctl.py`, `@doc_lint` runs the technical-writing guidance's `doc_lint.py`,
+and `@diagram_lint` runs the diagram guidance's `diagram_lint.py`. Those two
+lint aliases expand file globs themselves, relative to the repo root, for
+example `"@doc_lint --strict docs/specs/*/spec.md"`:
 
 ```json
 {

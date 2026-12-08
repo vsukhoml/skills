@@ -11,11 +11,11 @@ for every future feature upfront. Table 1 lists the node kinds:
 | Kind (`ID`) | Role & Ordering | Completion Gate |
 | --- | --- | --- |
 | **`spike` (`K-NNN`)** | Time-boxed **Track 0** empirical probe in `spikes/<id>/` validating an `ASM-*`, SDK/hardware quirk, or perf bound (runnable while `SPEC` is still `draft`). Add the node only when other nodes wait on its result; otherwise just run the probe | `node.verify_cmd` (if set) + measured finding logged in `DEC`/`SPEC`; excluded from `gates.json` & `SP007`/`SP008` |
-| **`spec` (`S-NNN`)** | Draft and grill a follow-up low-level capability spec (`specs` `grill.md`) once parent seams settle | `SPEC-NNNN` `approved`, `doc_lint.py` clean, `ack`ed |
-| **`formal` (`M-NNN`)** | **Mandatory pre-code gate** for `tier: formal` specs (state machines, async/distributed protocols, retries/leases, concurrency, RBAC graphs, bit/fixed-point math) | `formal-verification` check + saboteur mutation + `proof_gate.py --freeze` + MBT/golden export |
+| **`spec` (`S-NNN`)** | Draft and grill a follow-up low-level capability spec (the spec-driven development outer loop's Grill Mode) once parent seams settle | `SPEC-NNNN` `approved`, `doc_lint.py` clean, `ack`ed |
+| **`formal` (`M-NNN`)** | **Mandatory pre-code gate** for `tier: formal` specs (state machines, async/distributed protocols, retries/leases, concurrency, RBAC graphs, bit/fixed-point math) | Formal-verification check (model checking or proof) + saboteur mutation + `proof_gate.py --freeze` + MBT/golden export |
 | **`brake` (`B-NNN`)** | Prepare worktree setup, `docs/gates.json`, AST/boundary/license checks, golden vectors, `docs/agents/gates/`, and `docs/agents/implementer.md` (sized to `lean` vs `hardened` track) | Passes on clean tree (`exit 0`); each **custom** check also **fails (`exit != 0`)** on a synthetic fault |
 | **`code` (`T-NNN`)** | Cohesive vertical TDD slice (`~100–400` LOC, 1 PR-sized seam increment) with explicit `--targets`, `--milestone`, `--priority`, and `--verify-cmd` | Seam tests citing their `REQ`/`INV` IDs (plus public-seam `Governing:` tags on Track 2) + `transition T-NNN done --run-gates` (`exit 0`, fast profile) |
-| **`review` (`R-NNN`)** | Track 2 capability or milestone closeout, blocked by all `code` slices in scope. Track 1 adds none: `code-review` runs once on the PR | Cold-diff `code-review` + domain gates + full gate profile + `verify --strict` (`exit 0`) |
+| **`review` (`R-NNN`)** | Track 2 capability or milestone closeout, blocked by all `code` slices in scope. Track 1 adds none: a multi-axis code review runs once on the PR | Cold-diff multi-axis code review + domain gates + full gate profile + `verify --strict` (`exit 0`) |
 
 *Table 1: `SP009` blocks any `tier: formal` `code` node until its governing
 `formal` (`M-NNN`) node reaches `done`. `next` orders ready nodes by
@@ -30,9 +30,9 @@ an older `dag.jsonl` loads as `code`.
 **Acceptance criteria live in the spec, not the DAG:** a node is accepted when
 the `Verification` clauses of its `--gov` `REQ`/`INV` IDs hold and its
 `--verify-cmd` exits `0`. When a slice needs a criterion the spec lacks, add the
-`REQ` through `specs` first. Record every one-way step (destructive migration,
-wire/format change, auth/crypto boundary, data deletion) on its node with
-`dag-add --id <ID> --update --note "One-way: <step and rollback cost>"`.
+`REQ` through the outer loop first. Record every one-way step (destructive
+migration, wire/format change, auth/crypto boundary, data deletion) on its
+node with `dag-add --id <ID> --update --note "One-way: <step and rollback cost>"`.
 
 A Track 1 change that fits one slice gets one `code` node and goes straight to
 Step 2C: no decomposition, plan check, or critic. A Track 1 slice plan the user

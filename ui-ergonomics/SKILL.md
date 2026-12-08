@@ -89,9 +89,9 @@ Measure control efficiency as **physical + cognitive time per task**, not merely
      * Support **inline cell/field editing** and **multi-select batch actions**
        instead of forcing `Open modal -> Edit -> Save -> Close` N times.
 3. **Hick–Hyman Law ($T = b \log_2(n + 1)$) — Compress Choice & Pre-Fill Defaults:**
-   * **One primary action per view** (`ui-colors` gives only that one solid
-     accent fill). Cap visible peer secondary actions at `3–4`; move rare actions
-     into an overflow menu or command palette.
+   * **One primary action per view** (the OKLCh color-system guidance gives only
+     that one solid accent fill). Cap visible peer secondary actions at `3–4`;
+     move rare actions into an overflow menu or command palette.
    * **Smart defaults:** Pre-select the safe 80% option, remember recent filter/
      sort/column state per view, and pre-fill computable fields rather than
      interrogating the user on blank forms.
@@ -109,8 +109,8 @@ Dashboards and operational views exist to drive decisions, not decorate screens:
      is uninterpretable alone. Pair every headline KPI with its **target/SLO
      threshold, delta (`+14% vs 7d`), or compact sparkline**.
    * **High data-ink ratio:** Cut decorative gauges, 3D charts, heavy gridlines,
-     and redundant legends (`ui-layout` groups with whitespace first). Use
-     pre-attentive channels (position, bar length, OKLCh lightness/semantic
+     and redundant legends (the layout guidance groups with whitespace first).
+     Use pre-attentive channels (position, bar length, OKLCh lightness/semantic
      status cue + icon) so anomalies pop out before conscious reading.
 2. **Every Anomaly Is a Control:**
    * Never build dead-end charts or status cards. Clicking or pressing `Enter` on

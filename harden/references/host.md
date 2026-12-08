@@ -104,7 +104,8 @@ reboot policy explicitly.
   `references/docker.md` for rebuild cadence.
 - **Rate the risk of auto-updates honestly.** Security-only origins from the
   distro are low-risk and high-value. Auto-updating third-party repos is a
-  supply-chain decision (see `harden-supply-chain`).
+  supply-chain decision (see the supply-chain security guidance on
+  auto-update policy).
 
 ## 3. Users, root, sudo
 
@@ -202,7 +203,8 @@ reboot policy explicitly.
     kernel's `attack_vector_controls` docs).
   - Verify with `cat /proc/cmdline`, `cat /sys/kernel/security/lockdown`
     and `grep . /sys/devices/system/cpu/vulnerabilities/*`.
-- **Hardware userspace CFI & memory tagging (`harden-build` §1):** Compiler flags
+- **Hardware userspace CFI & memory tagging (see the compiler and linker flags
+  in the release binary hardening guidance):** Compiler flags
   (`-fcf-protection=full`, `-mbranch-protection=standard`) only emit ELF notes
   and instructions; the CPU, kernel, and glibc enforce them at runtime:
   - **x86-64 CET Shadow Stack (`user_shstk`):** Active on Linux ≥ 6.6 + glibc
@@ -298,12 +300,12 @@ cgroup isolation at essentially zero runtime cost.
 4. **Resource containment** (`MemoryMax=`, `TasksMax=`, `CPUQuota=`) turns a
    compromised or runaway service from a host outage into a service restart.
    It is also the efficiency win on small boxes.
-5. **Pair with binary hardening (`harden-build`):** `MemoryDenyWriteExecute=yes`
-   and `LockPersonality=yes` enforce kernel-side W^X alongside `-Wl,-z,noexecstack`.
-   For high-risk internet-facing C/C++ daemons you cannot recompile, you can
-   also preload a hardened allocator (`Environment="LD_PRELOAD=..."` with
-   `libhardened_malloc` or `mimalloc-secure`) per unit after measuring its RAM
-   overhead.
+5. **Pair with binary hardening (see the release binary hardening guidance):**
+   `MemoryDenyWriteExecute=yes` and `LockPersonality=yes` enforce kernel-side
+   W^X alongside `-Wl,-z,noexecstack`. For high-risk internet-facing C/C++
+   daemons you cannot recompile, you can also preload a hardened allocator
+   (`Environment="LD_PRELOAD=..."` with `libhardened_malloc` or
+   `mimalloc-secure`) per unit after measuring its RAM overhead.
 
 A single app on a VPS often needs no container at all. A sandboxed systemd unit
 is lighter, and as isolated for that threat model.
@@ -421,8 +423,9 @@ is lighter, and as isolated for that threat model.
 - **Software the package manager does not track still gets CVEs.** Binaries
   in `/usr/local` and `/opt`, static Go and Rust binaries, and `FROM scratch`
   images receive no unattended upgrade and no distro advisory. For each one
-  recorded in the infra repo (`harden-supply-chain` §1), subscribe to the
-  project's release or security feed, or scan a host SBOM on a weekly timer
+  recorded in the infra repo (per the supply-chain security guidance on
+  verified binaries), subscribe to the project's release or security feed, or
+  scan a host SBOM on a weekly timer
   (`syft dir:/usr/local -o cyclonedx-json | grype`). An inventory nobody
   rechecks is a list of future findings.
 

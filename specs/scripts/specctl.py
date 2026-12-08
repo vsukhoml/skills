@@ -4739,7 +4739,7 @@ _SPINE_ENTRIES: Final = ("DECISIONS.md", "decisions", "specs", "dag.jsonl", "gat
 _HANDOFF_DONE: Final[Mapping[NodeKind, str]] = {
     NodeKind.CODE: "each item above has a test that names its ID and asserts the behavior it states",
     NodeKind.REVIEW: (
-        "`code-review` reports no BLOCKING finding on the work this node closes out, "
+        "a multi-axis code review reports no BLOCKING finding on the work this node closes out, "
         "and its spec table shows a test exercising each REQ and INV"
     ),
     NodeKind.FORMAL: "the model passes its checker and is frozen with `proof_gate.py --freeze`",
@@ -4749,9 +4749,9 @@ _HANDOFF_DONE: Final[Mapping[NodeKind, str]] = {
 }
 _IMPLEMENTER_RULES: Final = "agents/implementer.md"  # under docs/; a brake node writes it
 _HANDOFF_SKILLS: Final[Mapping[NodeKind, str]] = {
-    NodeKind.CODE: "`tdd`, plus the `coding-*` skill for this stack",
-    NodeKind.REVIEW: "`code-review`",
-    NodeKind.FORMAL: "`formal-verification`",
+    NodeKind.CODE: "`tdd`, plus the project's coding standards for this stack",
+    NodeKind.REVIEW: "multi-axis code review guidance (correctness, security, spec conformance, design)",
+    NodeKind.FORMAL: "formal-verification guidance (model checking and proofs: TLA+, Alloy, Lean, Dafny, Kani)",
     NodeKind.SPEC: "`specs` (references/grill.md)",
 }
 
@@ -4980,7 +4980,7 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
     )
     rules = ctx.docs_dir / _IMPLEMENTER_RULES
     if node.kind == NodeKind.CODE and rules.is_file():
-        # The project's short stack rules replace a whole coding-* skill in the implementer's context.
+        # The project's short stack rules replace the full coding standards in the implementer's context.
         lines.append(f"Rules: `tdd` and {ctx.docs_path(_IMPLEMENTER_RULES)}.")
     elif node.kind in _HANDOFF_SKILLS:
         lines.append(f"Skills: {_HANDOFF_SKILLS[node.kind]}.")
@@ -5243,7 +5243,7 @@ class _EscalateRules:
     def of(cls, cfg: Mapping[str, object]) -> "_EscalateRules":
         """Read the `escalate` block, raising on a malformed one so no rule is silently dropped."""
         raw = cfg.get("escalate", {})
-        fix = "Fix the escalate block in docs/gates.json (dev-loop references/gate-templates.md)."
+        fix = "Fix the escalate block in docs/gates.json (see the spec-driven development inner loop's gate templates)."
         if not isinstance(raw, dict):
             raise SpecctlError("gates.json 'escalate' must be an object", next_cmd=fix)
         unknown = sorted(set(raw) - _ESCALATE_KEYS)
@@ -7028,7 +7028,7 @@ def _collect_active_decisions(
 
 
 # ---------------------------------------------------------------------------
-# Argument Parser with Example-First Help & Fuzzy Typo Suggestions (`ui-cli`)
+# Argument Parser with Example-First Help & Fuzzy Typo Suggestions (command-line UX guidance)
 # ---------------------------------------------------------------------------
 
 _KNOWN_SUBCOMMANDS: Final[tuple[str, ...]] = (

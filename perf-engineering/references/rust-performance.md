@@ -4,7 +4,7 @@ Load this file when tuning Rust: build profiles and target CPU, PGO, reading rus
 assembly, auto-vectorization, and SIMD intrinsics. The language-neutral method (reading
 a hot loop, `llvm-mca`, per-instruction samples, the SIMD ladder) is in
 `asm-uarch-and-simd.md`; this file holds what is specific to rustc and Cargo. Allocation
-and API-shape rules live in the `coding-rust` skill.
+and API-shape rules live in the Rust coding standards.
 
 The `cargo`, `rustc`, `cargo asm`, `llvm-mca`, `llvm-profdata`, `perf`, and `valgrind`
 commands were run on rustc/cargo 1.100.1 (LLVM 23), x86-64 Linux, 2026-12-02. Tools a
@@ -47,7 +47,7 @@ debug = "line-tables-only"   # keeps profiles and listings readable; no codegen 
 * `RUSTFLAGS` applies to dependencies and build scripts too, and changing it rebuilds
   everything. Use a separate `--target-dir` per configuration to keep both.
 * Overflow checks cost a branch per arithmetic op when enabled in release
-  (`overflow-checks = true`, the `coding-rust` hardened default). Keep them on unless a
+  (`overflow-checks = true`, the hardened default in the Rust coding standards). Keep them on unless a
   measured kernel needs them off; then use `wrapping_*`/`unchecked_*` in that kernel only.
 
 ---
@@ -274,7 +274,7 @@ RUSTFLAGS="-Cprofile-use=$PGO/merged.profdata -Cllvm-args=-pgo-warn-missing-func
 | Deterministic instruction counts for CI | `valgrind --tool=cachegrind --cache-sim=no ./bin` (`I refs`), or the `iai-callgrind` harness (not run here) |
 | On-CPU profile | `perf record -e cycles:pp --call-graph dwarf`, `samply`, `cargo flamegraph` (the last two not run here); needs `debug = "line-tables-only"` or more |
 | Per-instruction events | `perf annotate` (`asm-uarch-and-simd.md` §6) |
-| Allocation counts | `dhat` heap profiler crate, or a counting `#[global_allocator]` test (`coding-rust`, `references/lints-and-profiles.md` §4) |
+| Allocation counts | `dhat` heap profiler crate, or a counting `#[global_allocator]` test (see the lints-and-profiles guidance in the Rust coding standards) |
 
 Symbols in `perf` output are mangled unless `perf` was built with Rust demangling; pipe
 through `rustfilt` when they are (not run here).

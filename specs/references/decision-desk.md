@@ -1,4 +1,4 @@
-# Optional helmdesk Adapter (`specs` / `dev-loop`)
+# Optional helmdesk Adapter (`specs` / Spec-Driven Inner Loop)
 
 In an interactive chat, ask the user directly. Load this reference only when
 `HELMDESK_AGENT` is set or the project's rules bind helmdesk. helmdesk is a desk
@@ -64,7 +64,7 @@ changing one of these rules, run `<specs-dir>/scripts/desk_contract.py --write`,
 bump `contract_version`, and copy the new file into helmdesk. `specctl_test.py`
 fails while the file is stale.
 
-## 3. Asking the Operator (`specs`, `specs-gtm`, `specs-telemetry`)
+## 3. Asking the Operator (`specs`, Go-to-Market and Telemetry Guidance)
 
 Never end a worker turn waiting on prose. Ask with a blocking call: Mode B gap
 approvals, Grill Decision Briefs (up to 5 independent one-way forks), and Phase
@@ -129,9 +129,9 @@ it:
 Only an `operator` or `relayed` answer approves. While `HELMDESK_AGENT` is set,
 `--approve-escalations` refuses to run without `--desk-item`.
 
-## 5. Claiming and Finishing Slices (`dev-loop`)
+## 5. Claiming and Finishing Slices (Inner Loop)
 
-**One coordinator (the default).** The `dev-loop` main agent runs `claim` in
+**One coordinator (the default).** The inner loop's main agent runs `claim` in
 the integration checkout:
 
 ```bash
@@ -161,7 +161,7 @@ instead:
 
 1. The worker claims on the desk: `helmdesk issue claim dag:T-005 --json`.
 2. It reads its brief with `specctl.py brief T-005 --handoff --root .` and never
-   edits `dag.jsonl` (`dev-loop` Law 3).
+   edits `dag.jsonl` (the inner loop's coordinator-only ledger law).
 3. Before handing the branch over, it runs `specctl.py slice-check T-005 --base
    <base>`. That check also blocks files that other agents' desk claims hold.
 4. The integrator merges, then runs `transition T-005 in_progress` and

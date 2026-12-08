@@ -46,7 +46,8 @@ Lessons from recent incidents (details in `references/github-actions.md`):
   personal PPAs and `curl | sh`.
 - **Per-repo trust.** deb822 `.sources` with `Signed-By:` and an origin pin,
   so the Docker repo can't replace `openssh-server`. Never `trusted=yes`,
-  never a global `trusted.gpg`. `harden` `references/audit.md` flags all of these.
+  never a global `trusted.gpg`. The read-only server audit in the Linux server
+  hardening guidance flags all of these.
 - **Verified binaries and anti-downgrade.** Download, verify (`gh attestation
   verify`, `cosign verify-blob` with **identity pinning**, minisign/GPG with an
   out-of-band fingerprint), read install scripts, install root-owned, and record
@@ -55,14 +56,14 @@ Lessons from recent incidents (details in `references/github-actions.md`):
   vulnerable release: always verify an exact `@sha256` digest, or enforce a
   monotonic `min_security_version` floor plus short-lived signed metadata expiry
   (TUF / signed release manifest) on auto-updaters.
-- **Auto-update policy:** automatic *security* updates from the distro (yes,
-  `harden` `references/host.md` §2). Automatic updates from third-party channels
-  (snap/flatpak, vendor repos, `:latest` image auto-pullers) are a decision
-  with a reviewer, not a default.
-- **Inventory.** Packages (`dpkg -l`, `rpm -qa`), unmanaged binaries
-  (`harden` `references/audit.md`), and images (`docker image ls --digests`). Optionally run
-  `syft dir:/ -o cyclonedx-json` for a host SBOM, scanned with
-  `grype sbom:...` or `osv-scanner`.
+- **Auto-update policy:** automatic *security* updates from the distro (yes;
+  see the Linux server hardening guidance on host updates and reboots).
+  Automatic updates from third-party channels (snap/flatpak, vendor repos,
+  `:latest` image auto-pullers) are a decision with a reviewer, not a default.
+- **Inventory.** Packages (`dpkg -l`, `rpm -qa`), unmanaged binaries (the
+  server audit in the Linux server hardening guidance lists them), and images
+  (`docker image ls --digests`). Optionally run `syft dir:/ -o cyclonedx-json`
+  for a host SBOM, scanned with `grype sbom:...` or `osv-scanner`.
 
 ## 2. Application dependencies
 
@@ -158,16 +159,16 @@ Follow the matrix in `references/packages-and-binaries.md`. In short:
   # (use --type openvex with a timestamp policy if you attest VEX instead)
   ```
 - **Build horizon & daily running-digest rescan:** Enforce a maximum artifact
-  age (**build horizon**, e.g., `<= 14–30d`; see `release-engineering`) at
-  promotion, so quiet services regularly rebuild onto patched bases. Re-scan
-  the stored SBOMs of **currently running digests** daily against fresh CVE/KEV
-  feeds without waiting for a code commit, and **publish each rescan as a fresh
-  signed `vuln`/`openvex` attestation** (`cosign attest --replace`, so
-  superseded scans don't trip the freshness policy) so the `< 7d` window
-  never silently expires under a rollback or reschedule. Age and scan
-  staleness alert and trigger a rebuild; they **never evict or block
-  rescheduling of running pods** or rollback to last-known-good (break-glass
-  overrides are logged).
+  age (**build horizon**, e.g., `<= 14–30d`; see the release and CI/CD
+  guidance: pipelines, versioning, rollout, rollback) at promotion, so quiet
+  services regularly rebuild onto patched bases. Re-scan the stored SBOMs of
+  **currently running digests** daily against fresh CVE/KEV feeds without
+  waiting for a code commit, and **publish each rescan as a fresh signed
+  `vuln`/`openvex` attestation** (`cosign attest --replace`, so superseded
+  scans don't trip the freshness policy) so the `< 7d` window never silently
+  expires under a rollback or reschedule. Age and scan staleness alert and
+  trigger a rebuild; they **never evict or block rescheduling of running
+  pods** or rollback to last-known-good (break-glass overrides are logged).
 - Docker Content Trust (Notary v1) is legacy. Use Sigstore/cosign or Notation.
 - **AI/ML model weights:** Treat model checkpoints as executable supply-chain
   artifacts — load `safetensors` (or ONNX without custom ops) pinned by
@@ -195,7 +196,8 @@ Use the template and rules in `references/github-actions.md`. The non-negotiable
   (`conftest`, `kyverno apply`, or SHA-pinned `trivy config`), plus
   `shellcheck` and CODEOWNERS/checksum review on `scripts/release*` and deploy
   wrappers.
-- **Pre-release binary & assurance gates (`harden-build`):** Compile in an
+- **Pre-release binary & assurance gates (see the release binary hardening
+  guidance: compiler and linker flags, ELF checks, fuzzing):** Compile in an
   unprivileged `build` job (`contents: read` only) before the isolated
   `release` job attests provenance + signed CycloneDX/SPDX SBOMs
   (`actions/attest-sbom` for non-container binaries too), gating `build` on:
@@ -228,8 +230,8 @@ branch or create a `v*` tag gets a release that is built, signed and
 attested by the genuine workflow, and `cosign verify` at deploy passes.
 Require 2FA in the organization, branch and tag rulesets (review required,
 no force-push, no admin bypass), and CODEOWNERS on `.github/`, Dockerfiles,
-lockfiles and deploy scripts. Checks and commands are in `harden`
-`references/control-plane.md` §3.
+lockfiles and deploy scripts. Checks and commands are in the Linux server
+hardening guidance's control-plane section (source repository and CI).
 
 ## 5. Secrets
 
@@ -269,7 +271,8 @@ is reported compromised":
 For server-side packages, add a step: check whether the bad version was ever
 installed. Search `/var/log/apt/history.log`, `dnf history`, and lockfile git
 history. If it ran as root (maintainer scripts), treat the host as compromised
-(`harden` `references/audit.md` Step 5).
+(see the compromise-triage step of the server audit in the Linux server
+hardening guidance).
 
 ## 7. Vulnerability Triage, OpenVEX & Security Advisories
 
@@ -306,9 +309,10 @@ history. If it ran as root (maintainer scripts), treat the host as compromised
 
 ## Verification checklist
 
-- `harden` `references/audit.md` PACKAGES section: no `trusted=yes`, no legacy keyring, every
-  third-party source has `Signed-By` and a pin. Every unmanaged binary has a
-  record of source, version and hash.
+- The PACKAGES section of the server audit (Linux server hardening guidance):
+  no `trusted=yes`, no legacy keyring, every third-party source has
+  `Signed-By` and a pin. Every unmanaged binary has a record of source,
+  version and hash.
 - Every Dockerfile `FROM` and every compose `image:` uses `@sha256:`, and
   Renovate/Dependabot opens digest PRs with a cooldown.
 - `zizmor .github/workflows` is clean. Org policy requires SHA pinning. No
@@ -328,6 +332,7 @@ history. If it ran as root (maintainer scripts), treat the host as compromised
   organization requires 2FA, and workflow files have code owners
   (`gh api repos/ORG/REPO/rulesets`).
 - Every unmanaged binary and scratch image has an owner for its advisories:
-  a release-feed subscription or a scheduled SBOM scan (`harden` `references/host.md` §9).
+  a release-feed subscription or a scheduled SBOM scan (see the Linux server
+  hardening guidance on host logging, detection and integrity).
 - Lockfiles are committed, CI uses frozen installs, install scripts are off,
   and cooldowns are configured.

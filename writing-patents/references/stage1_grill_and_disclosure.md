@@ -34,17 +34,17 @@ alternatives for granted, reverse-engineer the candidate core first:
    target territories), and external detectability. Ask the urgent-gate
    questions in one short message. An event older than 12 months, or a bar
    that is days away, changes the path (branch 1 below).
-   * **Entering from an Invention Brief (`discovering-inventions`):** read
-     the brief first and start the grill from its open questions. Its premise
-     labels carry over: treat `[verified: ...]` and `[reported: ...]` claims
-     as grounded, and put every `[inferred: ...]` or `[assumed]` claim on
-     the Round 1 frontier. The brief does not hold everything the working
-     note needs, so still ask for planned publication or launch dates, the
-     audience and NDA status of each past event, ownership or assignment,
-     and target territories. The brief's `Corporate` search scope may
-     include non-patent baselines that the agent looked up; in a corporate
-     disclosure, record such a baseline only after the inventor has reviewed
-     and adopted it.
+   * **Entering from an Invention Brief (from the invention-discovery
+     workflow):** read the brief first and start the grill from its open
+     questions. Its premise labels carry over: treat `[verified: ...]` and
+     `[reported: ...]` claims as grounded, and put every `[inferred: ...]`
+     or `[assumed]` claim on the Round 1 frontier. The brief does not hold
+     everything the working note needs, so still ask for planned publication
+     or launch dates, the audience and NDA status of each past event,
+     ownership or assignment, and target territories. The brief's
+     `Corporate` search scope may include non-patent baselines that the
+     agent looked up; in a corporate disclosure, record such a baseline only
+     after the inventor has reviewed and adopted it.
 2. **Read the artifacts already on disk:** Before the first technical
    question, read referenced code, pull requests, commits, design docs, PRDs, or
    benchmarks. Extract data layouts, state machines, wire or bus protocols,

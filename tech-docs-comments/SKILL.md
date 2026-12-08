@@ -15,9 +15,10 @@ thread focused on one point, move durable answers into the document body, and
 respect collaborator notification load.
 
 Each rule below has a stable ID (C1 to C14). In `{skill_dir}`, `comment_lint.py`
-checks staged batches before upload. Pair this skill with `writing-tech-docs`
-for prose edits and `tech-docs-diagrams` for diagrams. Use the Google Drive
-Comments API (v3), Google Docs API (v1), or a Workspace tool for live calls.
+checks staged batches before upload. Pair this skill with the technical-writing
+guidance (plain English, doc lint rules) for prose edits and the diagram
+guidance (Mermaid, Graphviz) for diagrams. Use the Google Drive Comments API
+(v3), Google Docs API (v1), or a Workspace tool for live calls.
 
 ## Workflow
 

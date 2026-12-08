@@ -20,8 +20,10 @@ or groups.
 Each rule below has a stable ID (RR1 to RR10). Run
 `<skill-dir>/scripts/review_round_collect.py` to execute discovery, Workspace
 collection, cumulative diffs, staleness math, and linters in one call. Delegate
-prose and diagram rules to `writing-tech-docs` and `tech-docs-diagrams`. Use
-`tech-docs-comments` for all outgoing comments, replies, and resolutions.
+prose and diagram rules to the technical-writing guidance (plain English, doc
+lint rules) and the diagram guidance (Mermaid, Graphviz). Use the Google Docs
+comment and suggestion guidance for all outgoing comments, replies, and
+resolutions.
 
 ## Target discovery and cumulative checkpoint ledger
 

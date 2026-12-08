@@ -38,9 +38,9 @@ drifted codebase.*
    * Inspect real code seams (`file:line`, `verified in source`); delegate wide
      searches to a `research` subagent so exploration context stays lean.
    * For non-trivial algorithms, state machines, concurrency, numerical methods,
-     or domain math, query `library-search` first and primary scholarly/standards
-     literature second — pitting proven published bounds against simpler
-     in-memory or OS-file baselines.
+     or domain math, query the local reference library search first and
+     primary scholarly/standards literature second — pitting proven published
+     bounds against simpler in-memory or OS-file baselines.
 3. **Model domain & compare real alternatives:**
    * Challenge overloaded nouns against `GLOSSARY.md` and test boundaries with
      concrete edge-case scenarios.
@@ -133,9 +133,9 @@ capturing them.
 | Ubiquitous domain term & `Avoid:` synonyms | `docs/GLOSSARY.md` | Inline (with user consent) |
 | Requirement pivot or 3-gate architecture choice | `docs/DECISIONS.md` (+ `decisions/DEC-NNNN-*.md`) | [decide.md](decide.md) |
 | Empirical unknown (SDK/hardware/perf/UX) needing measurement | `spikes/<id>/` -> measured facts in `DEC`/`SPEC` | Track 0 spike (a `dag-add --kind spike` node only when other work waits on it) |
-| Commercial, privacy, license, or store constraint | `docs/specs/gtm-constraints/spec.md` | `specs-gtm` (Mode A Day-0 seams) |
+| Commercial, privacy, license, or store constraint | `docs/specs/gtm-constraints/spec.md` | Go-to-market engineering requirements (Mode A Day-0 seams) |
 | Capability contract ready to nail down or re-align | `docs/specs/<capability>/spec.md` | [grill.md](grill.md) |
-| Approved spec(s) ready for repo prep, WBS DAG & coding | `docs/dag.jsonl` | `dev-loop` |
+| Approved spec(s) ready for repo prep, WBS DAG & coding | `docs/dag.jsonl` | Spec-driven development inner loop (gated code waves, DAG slices) |
 
 *Table 2: Every insight has one canonical home; historical rationale stays in
 `DECISIONS.md`.*
