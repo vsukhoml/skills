@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -P -B
-"""Checks Markdown, Mermaid, and DOT diagrams against tech-docs-diagrams rules.
+"""Checks Markdown, Mermaid, and DOT diagrams against measurable D rules.
 
 Usage:
   diagram_lint.py FILE [FILE ...]   Check Markdown (.md) or diagram (.mmd/.dot)

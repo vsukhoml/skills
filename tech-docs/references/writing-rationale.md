@@ -1,6 +1,6 @@
 # Rationale and evidence for the rules
 
-Each rule in `writing-tech-docs` removes a measured or observed reader cost.
+Each writing rule (R1 to R32) removes a measured or observed reader cost.
 Consult this reference when an author disputes a rule or asks for primary
 citations. Sources carry 4 labels: **Experiment** (controlled study), **Field
 study** (workplace data or survey), **Argument** (expert analysis), or
@@ -54,7 +54,7 @@ study** (workplace data or survey), **Argument** (expert analysis), or
     conditions and 2-to-3-digit column numbers with fewer errors in tables than
     in prose. Sources: Wright and Reid 1973, Huysmans and others 2011
     (experiments). Ehrenberg 1977, Vessey 1991 (reviews).
--   **R11**, diagrams from source code (the diagram guidance, D1 to D11): Any
+-   **R11**, diagrams from source code ([diagrams](diagrams.md), D1 to D11): Any
     graphic increases liking, whereas only instructive 2D topology within
     crossing, degree, and memory limits improves comprehension. Sources: Larkin
     and Simon 1987, Sung and Mayer 2012, Ware and others 2002, Huang, Eades, and

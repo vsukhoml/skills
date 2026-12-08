@@ -2,13 +2,13 @@
 
 This reference provides the collector CLI commands, `watchlist.json` schema,
 scheduled cron configuration, and worked digest templates for
-`tech-docs-review-round`.
+[review rounds](review-round.md).
 
 ## Collector CLI recipes (`review_round_collect.py`)
 
-Execute collection and watchlist updates **directly via the literal resolved
-script path** (`<skill-dir>/scripts/review_round_collect.py` — zero `VAR=val` or
-shell variables, zero `python3` prefix, zero `&&`/`;`/`|`/`cd &&` chaining):
+Execute collection and watchlist updates directly by the literal resolved
+script path (`<skill-dir>/scripts/review_round_collect.py`), per the script
+rules in [SKILL.md](../SKILL.md) (Step 3):
 
 ```bash
 <skill-dir>/scripts/review_round_collect.py collect --lookback-days 3 --output /tmp/round_report.json
@@ -82,7 +82,7 @@ Drive, Docs, and Calendar scopes) on your machine:
 ```bash
 # crontab -e
 CRON_TZ=America/Los_Angeles
-7 8 * * 1-5 /home/USER/.gemini/config/skills/tech-docs-review-round/scripts/review_round_collect.py collect --token-cmd "/home/USER/google-cloud-sdk/bin/gcloud auth application-default print-access-token" --output /home/USER/.cache/tech-docs-review-round/latest_report.json
+7 8 * * 1-5 /home/USER/.gemini/config/skills/tech-docs/scripts/review_round_collect.py collect --token-cmd "/home/USER/google-cloud-sdk/bin/gcloud auth application-default print-access-token" --output /home/USER/.cache/tech-docs-review-round/latest_report.json
 ```
 
 Pair the JSON report with your coding agent CLI in non-interactive read-only

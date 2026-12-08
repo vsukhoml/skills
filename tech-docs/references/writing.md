@@ -1,13 +1,6 @@
----
-name: writing-tech-docs
-description: >-
-  Writes and reviews technical documents: design docs, proposals, specs, ADRs,
-  RFCs, READMEs, runbooks, release notes. Use when drafting, shortening, or
-  reviewing one. Not for code or marketing copy.
-last_updated: 2026-12-06
----
-
 # Writing technical documents for human readers
+
+_Last updated: 2026-12-07._
 
 Optimize structure, content selection, and style first for your readers' job:
 reviewing, deciding, or executing a task. Reader review and decision time is the
@@ -15,8 +8,7 @@ tightest bottleneck, so spending up to 4 times the drafting tokens on polish is
 worth the cost. Write in plain, direct language for busy readers and non-native
 English readers, with zero filler, praise, stagecraft, or repetition.
 
-Each rule below has a stable ID (R1 to R32) cited by `doc_lint.py` in
-`{skill_dir}`.
+Each rule below has a stable ID (R1 to R32) cited by `scripts/doc_lint.py`.
 
 ## Workflow
 
@@ -48,12 +40,12 @@ Match how strictly you apply the rules to the task and document ownership:
     intact. Leave untouched sections alone, verify preservation with
     `--compare`, and report structural defects instead of reorganizing
     unprompted.
--   **Review and comment:** Follow [Reports](#reports), loading the Google
-    Docs comment guidance (`Review` mode) for Google Docs comments and
+-   **Review and comment:** Follow [Reports](#reports), loading
+    [comments](comments.md) (Review mode) for Google Docs comments and
     suggestions.
--   **Incoming comment triage:** Load the Google Docs comment guidance in
-    Triage mode to address open threads, protect anchors, and resolve
-    selectively. Contribute design context on `@person` threads when helpful.
+-   **Incoming comment triage:** Load [comments](comments.md) in Triage mode to
+    address open threads, protect anchors, and resolve selectively. Contribute
+    design context on `@person` threads when helpful.
 
 ### Steps
 
@@ -69,7 +61,7 @@ Match how strictly you apply the rules to the task and document ownership:
 2.  **Select profile and size:** Pick the profile in Table 2, inspect any
     open-questions section (see [Open items](#open-items)), and size decision
     docs by reversal cost (R21). For developer docs, load the
-    [developer documentation guide](references/developer_docs.md) to pick the
+    [developer documentation guide](writing-developer-docs.md) to pick the
     page type.
 3.  **Draft or audit the outline:** In Write mode or requested restructuring,
     build or fix the opening summary, 3-layer order, and section sizes (R1 to
@@ -77,16 +69,15 @@ Match how strictly you apply the rules to the task and document ownership:
     alone conveys the result (R4, R17). On existing documents without a
     restructuring request, keep existing headings and section order and note
     structural defects for the report.
-4.  **Write or revise sections:** Route each block via Table 3, load the
-    diagram guidance (Mermaid, Graphviz) when boundaries or multi-actor flows
-    appear (R11), and apply R1 to R24 and [Open items](#open-items). In Write
-    mode or requested restructuring, convert misfit blocks to the right
-    container and move raw data to an appendix. Load
-    [examples](references/examples.md) when calibrating `[Open: ...]`, DRY
-    (R4), or option-table (R24) rewrites.
+4.  **Write or revise sections:** Route each block via Table 3, load
+    [diagrams](diagrams.md) when boundaries or multi-actor flows appear (R11),
+    and apply R1 to R24 and [Open items](#open-items). In Write mode or
+    requested restructuring, convert misfit blocks to the right container and
+    move raw data to an appendix. Load [examples](writing-examples.md) when
+    calibrating `[Open: ...]`, DRY (R4), or option-table (R24) rewrites.
 5.  **Polish language and clarity:** Apply R25 to R32 across extra editing
     passes so every sentence is plain, literal, and effortless to scan. Load the
-    [plain English guide](references/plain_english.md) when simplifying dense
+    [plain English guide](writing-plain-english.md) when simplifying dense
     prose, disambiguating overloaded jargon, or resolving R25 to R32 findings.
 6.  **Lint and check:** Run `doc_lint.py` (plus `diagram_lint.py` on diagrams)
     and complete the [Manual checks](#manual-checks). In Revise mode, pass
@@ -94,7 +85,7 @@ Match how strictly you apply the rules to the task and document ownership:
     requested. Fix all findings in Write and Revise modes, or filter to key
     findings in Review mode.
 7.  **Report or comment:** Deliver the report or Google Docs comments per
-    [Reports](#reports).
+    [Reports](#reports), posting comments per [comments](comments.md).
 
 ## Profiles
 
@@ -118,35 +109,20 @@ the reader.*
 
 ## Limits for all modes
 
-These 6 limits protect technical accuracy across every mode:
+Apply the 7 shared limits in [SKILL.md](../SKILL.md) (Step 2) in every mode.
+In documents, 3 of them carry these details:
 
--   **Facts stay exact:** Never alter a number, unit, identifier, quoted
-    message, or requirement meaning. Quote source text verbatim or paraphrase
-    without quotes, and compute totals by script rather than by hand. If a
-    source contradicts the draft, keep the draft and record an open item.
--   **No invented facts:** Separate current behavior from proposed behavior, and
-    never describe a proposal or untested recovery step as working. Ground facts
-    in code, specs, or design docs, or record an open item. Direct deductions
-    from stated facts take the status "derived" and appear in the report.
--   **No guessed meaning:** Use a single probable meaning and list it in the
-    report. If 2 meanings are plausible, keep the author's words and record an
-    open item. Outside specs with normative "should", rewrite predictive
-    "should" as "we expect" and team "should" as a proposal step or conditional
-    imperative. Keep component "should" with an open item.
--   **Code semantics stay untouched:** Never alter code logic, commands, paths,
-    or symbol names during revision. Add missing language tags, replace smart
-    quotes with straight ASCII, and replace tabs with spaces outside `Makefile`
-    recipes. Keep wide lines whose wrapping might alter syntax and report them.
--   **Structure, templates, and anchors:** Build clean structure from the start
-    on new documents (R1 to R4, R9 to R11, R17). Keep required template headings
-    and order, placing the summary below the title if the template has no
-    summary slot. On existing documents, preserve section order and heading
-    words (adjusting case only) and report structural defects. Reorganize
-    sections or rename headings only when the user explicitly requests
-    restructuring.
--   **Targeted edits, no synthetic voice:** Keep sentences that already satisfy
-    the rules, touch only target sections on narrow edits, and never add
-    dramatic hooks, fragments, or invented opinions.
+-   **No guessed meaning:** Outside specs with normative "should", rewrite
+    predictive "should" as "we expect" and team "should" as a proposal step or
+    conditional imperative. Keep component "should" with an open item.
+-   **Code semantics stay untouched:** Add missing language tags, replace
+    smart quotes with straight ASCII, and replace tabs with spaces outside
+    `Makefile` recipes. Keep wide lines whose wrapping might alter syntax and
+    report them.
+-   **Structure and templates:** Build clean structure from the start on new
+    documents (R1 to R4, R9 to R11, R17). Keep required template headings and
+    order, placing the summary below the title if the template has no summary
+    slot.
 
 ## Open items
 
@@ -201,9 +177,9 @@ asked for a full copy-edit, order contract and decision defects before
 structure, and report repeated patterns once.
 
 For offline Markdown or chat reviews, cite rule IDs, quote the text, and propose
-a fix or question. For Google Docs reviews, follow the Google Docs comment
-guidance (`Review` mode: 1-to-2-sentence Suggesting edits with reason notes, or
-compact prefixed comments without repeating quotes or internal rule IDs).
+a fix or question. For Google Docs reviews, follow [comments](comments.md)
+(Review mode: 1-to-2-sentence Suggesting edits with reason notes, or compact
+prefixed comments without repeating quotes or internal rule IDs).
 
 ## Format selection
 
@@ -293,10 +269,10 @@ variety.*
     summary trade-offs to 2 or 3 effective digits, and sort rows
     deterministically. Never build `(optional ID, name, prose explanation)`
     tables: use lists or sections instead.
--   **R11. Diagrams from source code:** Load the diagram guidance when a
+-   **R11. Diagrams from source code:** Load [diagrams](diagrams.md) when a
     section covers component or trust boundaries, branching or cyclic flows, or
     3 or more interacting actors. Insert, format, and embed source-backed
-    diagrams in Markdown and Google Docs per the diagram guidance (D1 to D11).
+    diagrams in Markdown and Google Docs per D1 to D11.
 -   **R12. A frame for each block:** Introduce each list, table, diagram, and
     code block with a complete sentence stating its purpose. Omit frames that
     merely repeat the heading above and note the lint finding in the report.
@@ -476,18 +452,15 @@ Resolve tensions between rules in 4 tiers. Put (1) **reader comprehension and
 review ease** first (keep complete grammar and exact contracts over low word
 count). Follow with (2) **layered depth** (peer-level main path, deep context in
 appendices), (3) **task-matched container** (Table 3), and (4) **reversal risk**
-(R21). See [rationale and evidence](references/rationale.md) when an author
+(R21). See [rationale and evidence](writing-rationale.md) when an author
 disputes a rule.
 
 ## Check before review
 
 ### Automated lint and preservation check
 
-Run `doc_lint.py` (at most 3 fix passes) **directly via its literal resolved
-path** (`#!/usr/bin/env -S python3 -P -B` — one command per tool call, zero
-`VAR=val` or shell variables, zero `python3` prefix, zero `cd &&`/`&&`/`;`/`|`
-chaining). Wrap intentional counterexamples between `<!-- doc-lint: off -->` and
-`<!-- doc-lint: on -->`:
+Run `doc_lint.py` (at most 3 fix passes) directly by its literal resolved path,
+per the script rules in [SKILL.md](../SKILL.md) (Step 3):
 
 ```bash
 <skill-dir>/scripts/doc_lint.py draft.md
@@ -532,8 +505,8 @@ Verify these 7 semantic checks after running `doc_lint.py`:
     scenarios are covered, option tables include criteria favoring competitors
     without bias, and open items stay undecided in body prose.
 5.  **Diagrams and containers (R9 to R11):** Parallel items, conditional logic,
-    and source-backed diagrams (checked with the diagram guidance, D1 to D11)
-    use their lowest-effort container.
+    and source-backed diagrams (checked per [diagrams](diagrams.md), D1 to
+    D11) use their lowest-effort container.
 6.  **Active obligation owners (R7, R14, R30, R32):** Every obligation names its
     actor without stagecraft, negative contrasts, or solution-framed problems.
 7.  **Plain words and overloaded jargon (R25 to R28):** Concepts use one term
@@ -542,13 +515,13 @@ Verify these 7 semantic checks after running `doc_lint.py`:
 
 ## References
 
--   Load [developer documentation](references/developer_docs.md) when selecting
+-   Load [developer documentation](writing-developer-docs.md) when selecting
     page types or structuring procedures, references, troubleshooting, or
     runbooks (`--profile docs`).
--   Load [plain English](references/plain_english.md) when simplifying prose for
+-   Load [plain English](writing-plain-english.md) when simplifying prose for
     international readers, disambiguating overloaded jargon, or fixing R25 to
     R32 findings.
--   Load [examples](references/examples.md) when calibrating before-and-after
+-   Load [examples](writing-examples.md) when calibrating before-and-after
     rewrites for `[Open: ...]`, DRY references, option tables, or READMEs.
--   Load [rationale](references/rationale.md) when an author disputes a rule or
+-   Load [rationale](writing-rationale.md) when an author disputes a rule or
     asks for empirical citations.

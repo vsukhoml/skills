@@ -15,4 +15,4 @@ Follow these command-hygiene and script-authoring rules whenever editing or veri
    - Prefer built-in `read_file` over shell `cat`/`head`/`tail`/`ls`, and never read protected CLI configuration files outside the workspace (such as `~/.gemini/antigravity-cli/settings.json`).
 
 3. **Verification before finishing edits:**
-   - Run `<repo>/tech-docs-diagrams/scripts/diagram_lint.py` directly on modified Markdown files and run the relevant `*_test.py` suite(s) directly via their `+x` shebangs.
+   - Run `<repo>/tech-docs/scripts/diagram_lint.py` directly on modified Markdown files and run the relevant `*_test.py` suite(s) directly via their `+x` shebangs.

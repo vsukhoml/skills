@@ -53,8 +53,8 @@ so context precedes action:
 2.  **Action second:** Start with an imperative verb, giving one action per step
     (and prefixing optional steps with "Optional:").
 3.  **Result third:** State the expected output that confirms success before the
-    next step, following the copyable-command rules in `writing-tech-docs` and
-    placing hazard warnings before destructive steps (R20).
+    next step, following the copyable-command rules in [writing](writing.md)
+    and placing hazard warnings before destructive steps (R20).
 
 Test installation, migration, and recovery procedures on a clean environment. A
 pass only on an already configured developer workstation has status `assumed` in

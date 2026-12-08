@@ -3857,8 +3857,8 @@ _SKILLS_DIR: Final = pathlib.Path(_SCRIPT_PATH).parents[2]
 # Gate commands may start with one of these aliases, so gates.json names no install path.
 _GATE_ALIASES: Final[Mapping[str, pathlib.Path]] = {
     "@specctl": pathlib.Path(_SCRIPT_PATH),
-    "@doc_lint": _SKILLS_DIR / "writing-tech-docs" / "scripts" / "doc_lint.py",
-    "@diagram_lint": _SKILLS_DIR / "tech-docs-diagrams" / "scripts" / "diagram_lint.py",
+    "@doc_lint": _SKILLS_DIR / "tech-docs" / "scripts" / "doc_lint.py",
+    "@diagram_lint": _SKILLS_DIR / "tech-docs" / "scripts" / "diagram_lint.py",
 }
 
 
@@ -3875,9 +3875,8 @@ def _gate_argv(raw_argv: Sequence[str], root: pathlib.Path) -> list[str]:
     if not alias.is_file():
         raise SpecctlError(
             f"gate alias {raw_argv[0]} needs {alias}, which is not installed",
-            why="@doc_lint and @diagram_lint run scripts of the writing-tech-docs and tech-docs-diagrams "
-            "skills, installed next to specs.",
-            next_cmd="Install those skills beside specs, or name the linter's full path in gates.json.",
+            why="@doc_lint and @diagram_lint run scripts of the tech-docs skill, installed next to specs.",
+            next_cmd="Install that skill beside specs, or name the linter's full path in gates.json.",
         )
     argv = [str(alias)]
     for tok in raw_argv[1:]:

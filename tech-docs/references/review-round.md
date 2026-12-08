@@ -1,13 +1,6 @@
----
-name: tech-docs-review-round
-description: >-
-  Daily or on-demand review round over shared Google Docs: new comments,
-  suggestions, text diffs, idle commenters. Use for scheduled or interactive
-  doc review rounds.
-last_updated: 2026-12-06
----
-
 # Daily and iterative review rounds for technical Google Docs
+
+_Last updated: 2026-12-07._
 
 Run a structured review round across your active Google Docs. Clear new
 comments, collaborator suggestions, direct prose edits, idle threads, and
@@ -19,11 +12,12 @@ or groups.
 
 Each rule below has a stable ID (RR1 to RR10). Run
 `<skill-dir>/scripts/review_round_collect.py` to execute discovery, Workspace
-collection, cumulative diffs, staleness math, and linters in one call. Delegate
-prose and diagram rules to the technical-writing guidance (plain English, doc
-lint rules) and the diagram guidance (Mermaid, Graphviz). Use the Google Docs
-comment and suggestion guidance for all outgoing comments, replies, and
-resolutions.
+collection, cumulative diffs, staleness math, and linters in one call. Action
+IDs `[R1]` to `[RN]` below are separate from the writing rules R1 to R32.
+
+Apply the shared limits in [SKILL.md](../SKILL.md) (Step 2). Delegate prose
+and diagram rules to [writing](writing.md) and [diagrams](diagrams.md). Use
+[comments](comments.md) for all outgoing comments, replies, and resolutions.
 
 ## Target discovery and cumulative checkpoint ledger
 
@@ -78,10 +72,10 @@ run step 5 when the user approves action IDs in chat:
     authored sections and tabs for mismatched limits, timeouts, state names, or
     settled-prose drift on open items (RR4, RR5).
 4.  **Assign atomic IDs, score, and emit per-doc digest:** Keep action items
-    strictly separated by document (RR6, RR7). Assign a unique atomic ID (`R1`
-    to `RN`) to every individual edit, comment reply, resolution, or suggestion
-    action. Score Importance, Change Size, and Certainty (Table 1), then sort
-    into the 3 execution buckets (Table 2).
+    strictly separated by document (RR6, RR7). Assign a unique atomic ID
+    (`[R1]` to `[RN]`) to every individual edit, comment reply, resolution, or
+    suggestion action. Score Importance, Change Size, and Certainty (Table 1),
+    then sort into the 3 execution buckets (Table 2).
 5.  **Apply approved IDs and advance `ack`:** Wait for the user to approve
     specific `[R#]` IDs or groups. Verify AST styling before formatting edits,
     apply anchor-safe updates, lint staged replies with `comment_lint.py`, post
@@ -192,7 +186,7 @@ Ready to resolve (agree) | Immediate   | Not applicable | Not applicable | `>= 0
     separate IDs (`[R5a]`, `[R5b]`) to the edit and each thread-specific reply.
 -   **RR7. Scannable per-document digest structure:** Keep each active document
     in its own dedicated section (see
-    `references/digest_format_and_automation.md`):
+    [digest format](review-round-digest-and-automation.md)):
     1.  **Header and delta strip:** Document link (`webViewLink`), discovery or
         watchlist tag, cumulative window since `last_ack_utc`, delta counts, and
         collapsed legacy or deferred thread counts.
@@ -231,9 +225,8 @@ Pass `--token-cmd` one command (split with `shlex`, run without a shell) that
 prints a read-only OAuth 2.0 access token covering Google Drive, Docs, and
 Calendar; without it the collector falls back to `gcloud auth
 application-default print-access-token`, then `gcloud auth
-print-access-token`. Execute the script **directly by its literal resolved
-path** (zero inline `VAR=val` env assignments, zero `python3` prefix, zero
-chaining):
+print-access-token`. Execute the script directly by its literal resolved path,
+per the script rules in [SKILL.md](../SKILL.md) (Step 3):
 
 ```bash
 <skill-dir>/scripts/review_round_collect.py collect --token-cmd "<token-helper-command>" --output /tmp/review_round_report.json
@@ -262,6 +255,6 @@ chaining):
 ## References
 
 Read
-[Digest format, watchlist, and automation setup](references/digest_format_and_automation.md)
+[Digest format, watchlist, and automation setup](review-round-digest-and-automation.md)
 for the worked digest template, `watchlist.json` schema, collector CLI commands,
 and scheduled cron setup.
