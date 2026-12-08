@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Formal 37 CFR 1.84 drawings PDF builder and Patent Center PDF validator.
 
 Supports two workflows using only the Python standard library and local

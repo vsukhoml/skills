@@ -17,7 +17,7 @@ attack-specific reasons for them.
 | `references/postgresql.md` | PostgreSQL (+ PgBouncer) | Runtime-tested with `postgres:18-alpine` |
 | `references/mongodb.md` | MongoDB | — |
 | `references/mysql.md` | MySQL / MariaDB | — |
-| `references/other-services.md` | Elasticsearch, OpenSearch, memcached, etcd, RabbitMQ, Kafka, ClickHouse, Qdrant & vector DBs, Ollama, MinIO, Prometheus/exporters, Grafana, Docker registry, admin UIs, Postfix, DNS, NTP | — |
+| `references/other-services.md` | Elasticsearch, OpenSearch, memcached, etcd, RabbitMQ, Kafka, ClickHouse, Qdrant & vector DBs, Ollama, MinIO/S3, NFS/Samba/rsyncd/iSCSI/NVMe-oF, SNMP, backup vaults, Prometheus/exporters, Grafana, Docker registry, admin UIs, Postfix, DNS, NTP | — |
 | `references/web-proxy.md` | nginx, Caddy, TLS, headers, limits, CDN origins | `nginx -t` and `caddy validate` pass |
 
 ## Universal rules (apply to every service, in this order)
@@ -65,12 +65,25 @@ attack-specific reasons for them.
    host installs (`references/host.md` §6), or the container flags (`references/docker.md` §5).
 10. **Log authentication and ship it off-host.** Failed-auth spikes against a
     DB are an early warning.
-11. **Backups are encrypted, off-host, immutable or append-only, and
-    restore-tested.** A backup the host can delete is not a ransomware
-    control.
+11. **Backups, replicas, and snapshots match primary security and write-order
+    consistency:**
+    - Encrypt backups off-host in immutable/append-only storage (`references/host.md`
+      §7) and restore-test on a schedule. Use **engine-native hot-backup tools**
+      (`pgBackRest`/`pg_basebackup`, `mariabackup`, `mongodump --oplog`, Redis
+      `BGSAVE`/AOF, `SQLite` `VACUUM INTO`) — **never** raw `cp`/`rsync`/`tar` on
+      a live DB directory (causes torn pages and WAL/data skew).
+    - Enforce **primary-equivalent network isolation, TLS, encryption, and authz
+      on every read replica and snapshot**; **never** copy unmasked production
+      snapshots into dev/staging, and unlink temporary `.sql`/`.bak` dump files
+      (`0600` while staging) immediately after streaming.
 12. **Secrets come from files or a secret store,** never from command lines
     (visible in `ps`), env vars in compose files, or VCS. Rotate on any
     suspicion.
+13. **Service-discovery registries** (Consul, etcd, Eureka): require mTLS /
+    `SPIFFE` workload identity to register endpoints (blocking rogue upstream
+    injection), separate read-only lookup credentials from registration
+    credentials, scope catalog visibility per namespace/ACL, and enforce short
+    healthcheck TTL eviction so stale IPs cannot be hijacked.
 
 ## Official Docker image traps (verified)
 

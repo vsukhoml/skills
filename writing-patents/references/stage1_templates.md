@@ -15,11 +15,11 @@ numbers.
 Always produce two separate Markdown files so the disclosure is concise while
 strategy and counsel/self-filing metadata stay isolated:
 
-1. **Deliverable 1, Invention Disclosure (`{slug}_disclosure.md`):** Contains
+1. **Deliverable 1, Invention Disclosure (`<slug>_disclosure.md`):** Contains
    **only** the seven sections of *Method and Apparatus for Patent
    Disclosures*. Sub-headings inside `Details of Invention` are allowed; do
    not add any other top-level sections.
-2. **Deliverable 2, Working Note (`{slug}_working_note.md`):** Holds
+2. **Deliverable 2, Working Note (`<slug>_working_note.md`):** Holds
    inventors, ownership and disposition status (corporate counsel triage vs.
    cleared for self-filing), per-event disclosure dates, related disclosures,
    the eight-field claim strategy blueprint (including core vs. optional

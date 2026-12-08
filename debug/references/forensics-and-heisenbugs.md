@@ -9,13 +9,18 @@ read commit logs guessing** — `git bisect` isolates 1 culprit in `1,000` commi
 automated runs:
 
 ```bash
+cat > ./repro.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+# Exit 125 tells git bisect to SKIP commits that fail to compile for unrelated reasons!
+cargo build --quiet --test repro_test || exit 125
+# Exit 0 = good, Exit 1..124 = bad (bug reproduced!)
+cargo test --quiet --test repro_test exact_case_name
+EOF
+chmod +x ./repro.sh
+
 git bisect start BAD_REF GOOD_REF
-git bisect run bash -c '
-  # Exit 125 tells git bisect to SKIP commits that fail to compile for unrelated reasons!
-  cargo build --quiet --test repro_test || exit 125
-  # Exit 0 = good, Exit 1..124 = bad (bug reproduced!)
-  cargo test --quiet --test repro_test exact_case_name
-'
+git bisect run ./repro.sh
 git bisect reset
 ```
 

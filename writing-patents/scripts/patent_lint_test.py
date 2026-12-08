@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Regression tests for patent_lint.py.
 
 Run from any working directory:
-  python3 <path>/patent_lint_test.py -v
+  <path>/patent_lint_test.py -v
 """
 
 from __future__ import annotations

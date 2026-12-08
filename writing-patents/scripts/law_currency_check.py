@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Mechanical checker for the law currency log of the writing-patents skill.
 
 The log records which legal rules the skill relies on, when each was checked

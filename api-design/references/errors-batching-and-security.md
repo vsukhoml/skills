@@ -137,21 +137,41 @@ When an API doubles as an OpenAPI / MCP / function-calling tool surface for agen
 3. **Echo canonical state after mutations:** Return the updated representation
    (including server-computed `version`/`etag` and normalized fields) from `POST`/
    `PATCH` so callers do not burn an extra `GET` round-trip.
+4. **Project explicit outbound response DTOs & redact sensitive fields:** Never
+   serialize raw DB/ORM structs, internal columns, or unredacted upstream/GenAI
+   outputs directly to responses (cuts agent token waste and prevents `API3` excessive
+   data exposure). Annotate secrets and PII (`debug_redact = true` / `x-sensitive:
+   true`) so logs and debug traces scrub them by construction.
 
 ---
 
 ## 4. Security & Abuse-Hardening Checklist
 
-* **Authentication & Authorization:**
-  * Enforce object-level **and** function-level authorization (`BOLA`/`BFLA`) on
-    every item ID inside single **and batch** requests (`items[]` containing `99`
-    owned IDs + `1` foreign tenant ID must reject the unauthorized item!).
-  * Pin JWT `alg`, verify `iss` + `aud` + `exp` + `nbf`, bound token lifetime, and
-    avoid `Bearer` tokens in URL query parameters.
-* **Rate Limiting & Cost Accounting:**
-  * Charge **batch endpoints proportionally to item count** (`1` batch of `100`
-    items consumes `100` item-tokens, not `1` request-token, so attackers cannot
-    bypass rate limits `100x` via batching!).
+* **Authentication, Dual Identity & Delegated Tokens:**
+  * Gate Horizon A `400`/`409`/`422` schema and conflict errors strictly *after*
+    `401` Authn and `403` route/scope Authz (pre-auth enforces only stateless wire and
+    rate caps), and enforce `BOLA`/`BFLA` on every item ID inside single **and batch**
+    requests (`items[]` with `99` owned IDs + `1` foreign ID must reject the foreign
+    item as `404`).
+  * Exchange opaque external tokens at the edge; pin JWT `alg`, verify `iss` +
+    **narrow per-service `aud`** + `exp` + `nbf`, bind high-privilege tokens via
+    **RFC 8705 mTLS** or **RFC 9449 DPoP**, and forbid `Bearer` tokens in URLs.
+  * Verify **dual identity** (`SPIFFE` workload mTLS SVID + end-user/NPE principal) on
+    east-west calls and exchange tokens per hop via **RFC 8693 (`act` claim)** rather
+    than forwarding upstream tokens — **especially for AI agents**, which must use
+    short-lived, task-scoped delegated user tokens (never broad agent service tokens)
+    paired with server-side cross-call business-logic invariants.
+* **Rate Limiting (`!=` Quotas) & Fan-Out Cost Accounting:**
+  * **Separate short-window rate limits from billing quotas:** A `100,000/day` quota
+    with no short-window cap allows `100,000 req/10s` capacity exhaustion or wallet
+    drain. Pair daily/monthly quotas with `10s–5m` per-caller burst and concurrency
+    caps, plus hard spend/cooldown circuit breakers on SMS/OTP, payment, and metered
+    GenAI/LLM endpoints.
+  * **Charge proportionally to work & fan-out:** Debit batch endpoints by
+    `len(items)` (`1` batch of `100` items = `100` item-tokens, not `1`), and debit
+    GraphQL/facade endpoints by static query complexity + **outbound backend fan-out
+    RPC count** (enforcing persisted queries or depth/alias ceilings and a hard
+    per-request fan-out RPC cap).
   * Always emit `Retry-After` on `429` and `503` so well-behaved clients and agents
     back off deterministically instead of thundering-herding.
 * **Webhook Delivery:**

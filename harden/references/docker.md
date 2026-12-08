@@ -147,8 +147,8 @@ See the `x-hardening` anchor in `compose-hardened.yml`.
 | Default seccomp + AppArmor/SELinux | ~44 dangerous syscalls; LSM confinement | Never set `unconfined`. Custom profiles only if measured. |
 | `deploy.resources.limits` `{memory, cpus, pids}` | Fork bombs and memory exhaustion taking down the host | Efficiency too: predictable packing on small VPSes. Don't also set `pids_limit`; compose rejects the conflict. |
 | `init: true` | Zombie accumulation; signal handling | Tiny tini as PID 1 |
-| No `privileged`, no `pid/ipc: host`, no `devices` unless required | Full device access, host process visibility | `privileged` = root on host for practical purposes |
-| No host mounts of `/`, `/etc`, `/root`, `/home`, `/proc`, `/sys`, `/var/lib/docker` | Host takeover via the filesystem | Bind mounts: `:ro` unless writes are needed |
+| No `privileged`, no `pid/ipc: host`, no raw `devices` | Full device access, host disk/BMC takeover, host process visibility | `privileged` = host root; block `/dev/sd*`, `/dev/nvme*`, `/dev/dm-*`, `/dev/fuse`, `/dev/ipmi*`, and wildcard `device_cgroup_rules` |
+| No host mounts of `/`, `/etc`, `/root`, `/home`, `/proc`, `/sys`, `/var/lib/docker` | Host takeover via the filesystem | Bind mounts: `:ro` unless writes are needed, and keep mount propagation `rprivate` |
 
 ### docker.sock: the most common real-world escalation
 
@@ -164,6 +164,36 @@ container mounting `/`, which means **root on the host**. A `:ro` mount does
 3. Run the tool in rootless Docker or a separate VM.
 
 Any container holding the socket **and** facing the internet is Critical.
+
+### Storage mounts, volumes, and CSI plugins
+
+- **Block raw block, FUSE, and BMC device passthrough:** Never pass `--device
+  /dev/sd*`, `/dev/nvme*`, `/dev/dm-*`, `/dev/loop*`, `/dev/fuse`, `/dev/ipmi*`,
+  or wildcard `device_cgroup_rules` (`b *:* rwm`). Raw block access bypasses all
+  filesystem permissions even without `--privileged`, and `/dev/fuse` or
+  `/dev/ipmi*` exposes kernel FUSE and bare-metal BMC surfaces.
+- **Keep mount propagation `rprivate` (the default):** Never set
+  `bind-propagation: shared` or `rshared` outside vetted CSI node plugins — a
+  container with mount privileges inside a `shared` subtree can propagate mounts
+  back into the host filesystem.
+- **Root-entrypoint `chown -R` symlink races on host bind mounts:** Official
+  images that start as `root`, run `chown -R app:app /var/lib/data`, and drop via
+  `gosu`/`su-exec` follow symlinks planted on a host-writable bind mount —
+  handing ownership of arbitrary host paths to the container UID. Run directly as
+  a numeric `user:` over pre-owned directories or isolated named volumes.
+- **Never pass CIFS/NFS credentials in Compose `driver_opts`:** Volume
+  `driver_opts` (`o: "username=...,password=..."`) write cleartext passwords to
+  `/var/lib/docker/volumes/<vol>/opts.json` and expose them via `docker volume
+  inspect`. Mount network shares on the host with a `0600` credentials file and
+  `nosuid,nodev,noexec` (`references/host.md` §5), then bind-mount the
+  subdirectory.
+- **Scope CSI and volume-plugin credentials:** Restrict storage-plugin
+  credentials strictly to the node or cluster's dedicated volume pool/prefix
+  (never storage-array admin or snapshot-purge privileges).
+- **Separate immutable code from mutable data volumes:** Ship all executables and
+  scripts inside the `read_only: true` image rootfs (never executed from writable
+  data volumes), and mount shared data volumes `:ro` on reader/sidecar
+  containers.
 
 ## 6. Secrets
 

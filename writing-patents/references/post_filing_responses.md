@@ -327,7 +327,7 @@ order within a block follows `allowance_and_prosecution.md`:
   form with all limitations of the base and intervening claims (`MPEP §
   707.07(j)`, form paragraph 7.43).
 
-Worked example (toy invention; output file `{slug}_reply.md`; each `#` section
+Worked example (toy invention; output file `<slug>_reply.md`; each `#` section
 begins on a separate sheet in the exported DOCX):
 ```markdown
 IN THE UNITED STATES PATENT AND TRADEMARK OFFICE

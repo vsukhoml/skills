@@ -4,7 +4,7 @@ description: >-
   Product management: idea validation, positioning, PRDs, roadmaps, ICP and
   go-to-market, launches, adoption, sunsetting. Use for product strategy or
   product docs. Not for engineering specs.
-
+last_updated: 2026-12-06
 ---
 
 # Product Management (Principal PM Lifecycle Partner)
@@ -166,8 +166,8 @@ invented number that looks decisive is worse than a stated gap.
   and competitor facts to `marketing` for page and ad copy, SEO, paid plans,
   referral and viral loops, promotions, and events.
 - **Engineering specs & architecture:** Keep PRDs implementation-agnostic; hand
-  off *how*, interfaces, and invariants to `specs` (`specs-explore`,
-  `specs-grill`, `specs-adr`, `specs-plan`).
+  off *how*, interfaces, and invariants to `specs` (Explore, Grill, and Decide
+  modes) and `dev-loop`.
 - **Commercial, privacy & store gates:** Run `specs-gtm` for external SaaS,
   mobile app stores, SPDX licensing, and GDPR/SOC 2 architecture constraints.
   It audits store-listing and policy claims against the code; the claims

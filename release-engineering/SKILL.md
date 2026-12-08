@@ -4,7 +4,7 @@ description: >-
   Release and CI/CD design: build pipelines, reproducible builds, versioning,
   packaging, canary rollout, rollback, firmware OTA. Use when designing or
   reviewing a build, release, or deploy pipeline.
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Hermetic Builds, Minimal Artifacts & First-Principles CI/CD (`release-engineering`)
@@ -21,7 +21,8 @@ firmware OTA images.
 * Consult [references/cicd-topologies-and-actuation.md](references/cicd-topologies-and-actuation.md)
   for first-principles CI/CD topology selection (Manual vs. Push vs. Host-Timer Pull
   vs. Cluster GitOps / TUF Fleet Pull), closing the "GitOps auto-commit illusion",
-  outcome-based expectations, release blocks, and AI-agent CI/CD schemas.
+  immutable release bundle archival, build horizons, continuous runtime drift
+  detection, outcome-based expectations, release blocks, and AI-agent CI/CD schemas.
 * Consult [references/progressive-delivery-and-rollback.md](references/progressive-delivery-and-rollback.md)
   for build-once digest promotion, canary/ring rollout schedules, feature-flag
   lifecycles, `SIGTERM` zero-drop drain, and brick-proof firmware `A/B` OTA handshakes.
@@ -109,6 +110,16 @@ pulls, inflates OTA/CDN bandwidth and flash wear, and ships extra attack surface
    * **Gate PRs on size regressions:** Measure compressed image/binary/Flash-ROM/RAM
      delta in CI (e.g., `bloaty`, `cargo-bloat`, `twiggy`, ELF `size`) and fail
      builds that breach Flash limits or jump unexpectedly (`> 5–10%`).
+4. **Archive an Immutable Release Bundle (Separate Verification Metadata from Mirrors):**
+   * For every promoted production release, retain a complete **Release Bundle** —
+     artifact `@sha256`, frozen lockfile, detached `.debug`/`dSYM`/`.pdb` symbols
+     (keyed by deterministic `Build-ID`), signed CycloneDX/SPDX SBOM, SLSA provenance
+     attestation, and rendered config/schema metadata — in **append-only,
+     retention-locked storage** (e.g., S3/GCS Object Lock) across the support and
+     incident-forensics window.
+   * Host detached checksums, signatures, and provenance/TUF metadata on a
+     **separate origin/trust domain from CDN/download mirrors** so a mirror
+     compromise cannot rewrite both the payload and its verification hashes.
 
 ---
 
@@ -154,6 +165,13 @@ monolith:
      (`Flux`/`Argo CD` with signed-commit verification and separate app vs. state
      repos) or **TUF/Uptane** client OTA pollers with offline root keys, short-lived
      timestamp anti-freeze metadata, and deterministic cohort bucketing.
+   * **Continuous Runtime Drift Detection & Alerting (Close the Actuation Loop):**
+     On **both** `Rung 1` (`systemd.timer` ticks, even when `prod.json` returns `304
+     Not Modified`) and `Rung 3` (`Flux`/`Argo CD` live-vs-desired state checks),
+     continuously compare the running `@sha256` digest, unit/pod spec hash, and
+     rendered config hash against signed desired state — alerting immediately (and
+     reconciling or quarantining) on out-of-band SSH edits, `kubectl edit`
+     mutations, or stalled sync loops.
 
 ---
 
@@ -166,9 +184,18 @@ monolith:
      cut release candidates strictly from the **newest postsubmit-green,
      non-quarantined commit**, snapshotting the release pipeline config with the
      candidate so in-flight rollouts never mutate mid-flight.
-2. **Never Rebuild Per Environment ("Build Once, Promote Digest"):**
+2. **Never Rebuild Per Environment ("Build Once, Promote Digest") — Within a Bounded Build Horizon:**
    * Build **one environment-agnostic artifact** once, sign its `SHA-256` digest, and
      promote that exact digest (`autopush/dev -> staging -> canary -> prod`).
+   * **Enforce a Build Horizon (`artifact_age_days <= 14–30`):** The promotion gate
+     rejects promoting a new digest, or downgrading to one that was never the recorded
+     last-known-good, once it is older than the service's build horizon; fleet
+     monitors alert (triggering an automated fresh rebuild candidate) whenever any
+     currently running production digest exceeds the horizon — preventing low-commit
+     services from rotting on unpatched base images or rolling back to ancient
+     vulnerable builds. **Never** gate pod-create / reschedule / scale-out of the
+     running digest or rollback to last-known-good on age (a node drain becomes an
+     outage); overrides go through a logged break-glass.
 3. **Separate Fast Data-Config Pushes from Binary Pushes — Keep Canary Physics:**
    * Package pure-data configs separately from binaries so urgent tuning/kill-switches
      build in seconds rather than hours, and **serialize concurrent config pushes**.
@@ -270,3 +297,5 @@ Treat deployment (placing bytes) as distinct from release (exposing traffic):
 | AI agent burns tokens parsing `50 MB` CI logs or chasing flaky tests | Emit compact JSON failure + 1-line `repro_cmd` (`--seed`), run `< 30 s` local affected checks, quarantine flakes |
 | Rolling deploy drops `0.5%` of active HTTP/RPC requests with `502` | Fail readiness probe on `SIGTERM`, sleep `2–5 s` LB drain window, then finish in-flight requests |
 | Firmware OTA overwrites single flash partition in place (power cut bricks unit!) | Use signed dual `A/B` slots (or recovery loader) + watchdog trial-boot confirmation |
+| Quiet service runs a 180-day-old unpatched digest, or manual SSH / `kubectl edit` drifts silently | Enforce a Build Horizon (`artifact_age_days <= 14–30`) + continuous `Rung 1`/`Rung 3` runtime drift alerting |
+| Forensics lacks `.debug` symbols/SBOM for an older release, or mirror serves both binary and checksums | Archive immutable Release Bundles in retention-locked storage, with checksums/provenance on a separate origin from mirrors |

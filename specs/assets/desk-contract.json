@@ -1,0 +1,433 @@
+{
+  "contract_version": 2,
+  "source": "specs/scripts/desk_contract.py in the skills repository; do not edit by hand.",
+  "target_rule": "Targets are relative globs split on '/'; a leading './', a trailing '/', and empty or '.' segments are dropped. '*' matches within one segment and '**' matches zero or more segments. Every target also claims the subtree of each path it matches, as if it ended in '/**'. An untargeted code or review node claims '**'; an untargeted spec node claims docs/specs, docs/DECISIONS.md, and docs/decisions; an untargeted formal node claims docs/specs/*/models; an untargeted brake node claims docs/gates.json; an untargeted spike claims nothing. A node holds its claim only while in_progress.",
+  "target_overlap": [
+    {
+      "a": "src/auth",
+      "b": "src/auth/token.go",
+      "overlap": true,
+      "why": "A target claims its whole subtree."
+    },
+    {
+      "a": "services/*/handlers",
+      "b": "services/api/handlers/user.go",
+      "overlap": true,
+      "why": "A starred target also claims the subtrees it matches."
+    },
+    {
+      "a": "./src/",
+      "b": "src/x.go",
+      "overlap": true,
+      "why": "A leading ./ and a trailing / are dropped."
+    },
+    {
+      "a": "src/./a",
+      "b": "src/a/x.go",
+      "overlap": true,
+      "why": "A . segment in a legacy target is dropped."
+    },
+    {
+      "a": "a/**/**/b",
+      "b": "a/b",
+      "overlap": true,
+      "why": "Repeated ** segments still match zero segments."
+    },
+    {
+      "a": "src/a**b",
+      "b": "src/axyb",
+      "overlap": true,
+      "why": "** inside a longer segment acts as *."
+    },
+    {
+      "a": "src/auth",
+      "b": "src/authz",
+      "overlap": false,
+      "why": "Segments compare whole, so a shared name prefix is no overlap."
+    },
+    {
+      "a": "src/auth",
+      "b": "src/auth",
+      "overlap": true,
+      "why": "Equal targets overlap."
+    },
+    {
+      "a": "src/a.go",
+      "b": "src/a.go.orig",
+      "overlap": false,
+      "why": "A file target does not claim a sibling with a longer name."
+    },
+    {
+      "a": "internal/**",
+      "b": "internal/wire/*.go",
+      "overlap": true,
+      "why": "** spans any number of segments."
+    },
+    {
+      "a": "cmd/*/main.go",
+      "b": "internal/*/main.go",
+      "overlap": false,
+      "why": "A literal segment that differs keeps globs apart."
+    },
+    {
+      "a": "internal/*_test.go",
+      "b": "internal/views_*.go",
+      "overlap": true,
+      "why": "Two stars in one segment can match one name."
+    },
+    {
+      "a": "src/a*c",
+      "b": "src/b*",
+      "overlap": false,
+      "why": "Star segments with different literal starts never match one name."
+    },
+    {
+      "a": "src/*.py",
+      "b": "src/sub/a.py",
+      "overlap": false,
+      "why": "* stays within one segment."
+    },
+    {
+      "a": "**/*.md",
+      "b": "README.md",
+      "overlap": true,
+      "why": "** matches zero segments."
+    },
+    {
+      "a": "src/**/x.go",
+      "b": "src/x.go",
+      "overlap": true,
+      "why": "** in the middle matches zero segments."
+    },
+    {
+      "a": "a/*/c",
+      "b": "a/b",
+      "overlap": true,
+      "why": "A starred glob reaches into the subtree a plain target claims."
+    },
+    {
+      "a": "a/*",
+      "b": "a",
+      "overlap": true,
+      "why": "A plain target claims the paths a child glob names."
+    },
+    {
+      "a": "**",
+      "b": "docs/specs/auth/spec.md",
+      "overlap": true,
+      "why": "** claims every path."
+    }
+  ],
+  "claim_globs": [
+    {
+      "kind": "code",
+      "targets": [],
+      "globs": [
+        "**"
+      ]
+    },
+    {
+      "kind": "review",
+      "targets": [],
+      "globs": [
+        "**"
+      ]
+    },
+    {
+      "kind": "spec",
+      "targets": [],
+      "globs": [
+        "docs/specs",
+        "docs/DECISIONS.md",
+        "docs/decisions"
+      ]
+    },
+    {
+      "kind": "spike",
+      "targets": [],
+      "globs": []
+    },
+    {
+      "kind": "formal",
+      "targets": [],
+      "globs": [
+        "docs/specs/*/models"
+      ]
+    },
+    {
+      "kind": "brake",
+      "targets": [],
+      "globs": [
+        "docs/gates.json"
+      ]
+    },
+    {
+      "kind": "code",
+      "targets": [
+        "src/auth",
+        "src/**/*_test.go"
+      ],
+      "globs": [
+        "src/auth",
+        "src/**/*_test.go"
+      ]
+    },
+    {
+      "kind": "spec",
+      "targets": [
+        "docs/specs/auth"
+      ],
+      "globs": [
+        "docs/specs/auth"
+      ]
+    }
+  ],
+  "workspaces": [
+    {
+      "name": "greenfield",
+      "why": "No docs yet: the stage is uninitialized.",
+      "files": {
+        "README.md": "# New project\n"
+      },
+      "expect": {
+        "lifecycle_stage": "uninitialized",
+        "ready": [],
+        "active_wave": [],
+        "dag_counts": {
+          "total": 0,
+          "pending": 0,
+          "in_progress": 0,
+          "done": 0,
+          "blocked": 0,
+          "skipped": 0,
+          "suspect": 0
+        },
+        "specs": [],
+        "uncovered": {},
+        "in_progress": [],
+        "disputed": {}
+      }
+    },
+    {
+      "name": "coverage-by-track",
+      "why": "Lean items need a citing test or declarative Verification; hardened items also need a Governing comment or declarative Enforcement. IDs outside test files cover nothing.",
+      "files": {
+        "docs/specs/foundation/spec.md": "---\nid: SPEC-0000\ncapability: foundation\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Foundation\n\nThe repository conventions every capability builds on.\n",
+        "docs/specs/auth/spec.md": "---\nid: SPEC-0001\ncapability: auth\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Session tokens\n\nTokens that prove a login.\n\n## Requirements\n\n### REQ-auth-0001: Issue signed tokens\n\nThe service must sign every token it issues.\n\n- **Verification:** `tests/test_auth.py` checks the signature.\n\n### REQ-auth-0002: Expire tokens\n\nTokens must expire after 15 minutes.\n\n- **Verification:** gate:token-expiry runs in CI.\n\n### REQ-auth-0003: Revoke tokens\n\nThe service must reject a revoked token.\n\n- **Enforcement:** `src/auth/revoke.py` checks the deny list.\n",
+        "docs/specs/billing/spec.md": "---\nid: SPEC-0002\ncapability: billing\nstatus: approved\ntier: standard\n---\n\n# Spec: Invoices\n\nInvoices for metered use.\n\n## Requirements\n\n### REQ-billing-0001: Total invoice lines\n\nAn invoice total must equal the sum of its lines.\n\n### REQ-billing-0002: Round once\n\nAn invoice must round only its total.\n\n### REQ-billing-0003: Typed amounts\n\nAmounts must never mix currencies.\n\n- **Enforcement:** type-system rejects mixed currencies.\n- **Verification:** ci-gate runs the type checker.\n\n## Invariants\n\n### INV-billing-0001: Lines are immutable\n\nAn issued invoice never changes its lines.\n",
+        "tests/test_auth.py": "\"\"\"Cites REQ-auth-0001, REQ-billing-0001, and INV-billing-0001.\"\"\"\n\n\ndef test_tokens_are_signed() -> None:\n    assert True\n",
+        "internal/billing/round_test.go": "package billing\n\n// Covers REQ-billing-0002 by test only; hardened needs a source trace too.\n",
+        "src/billing/ledger.py": "# Governing: REQ-billing-0001, INV-billing-0001\n",
+        "src/auth/revoke.py": "\"\"\"Cites REQ-auth-0003 outside any test, which covers nothing.\"\"\"\n"
+      },
+      "expect": {
+        "lifecycle_stage": "planning",
+        "ready": [],
+        "active_wave": [],
+        "dag_counts": {
+          "total": 0,
+          "pending": 0,
+          "in_progress": 0,
+          "done": 0,
+          "blocked": 0,
+          "skipped": 0,
+          "suspect": 0
+        },
+        "specs": [
+          {
+            "id": "SPEC-0000",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 0,
+            "covered_reqs": 0,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0001",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 3,
+            "covered_reqs": 2,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0002",
+            "status": "approved",
+            "track": "hardened",
+            "req_count": 3,
+            "covered_reqs": 2,
+            "inv_count": 1
+          }
+        ],
+        "uncovered": {
+          "REQ-auth-0003": [
+            "test"
+          ],
+          "REQ-billing-0002": [
+            "source"
+          ]
+        },
+        "in_progress": [],
+        "disputed": {}
+      }
+    },
+    {
+      "name": "wave-and-claims",
+      "why": "In-progress nodes hold their claim globs; ready nodes that overlap them, an earlier wave pick, or that follow a suspect node stay out of the wave.",
+      "files": {
+        "docs/specs/foundation/spec.md": "---\nid: SPEC-0000\ncapability: foundation\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Foundation\n\nThe repository conventions every capability builds on.\n",
+        "docs/specs/auth/spec.md": "---\nid: SPEC-0001\ncapability: auth\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Session tokens\n\nTokens that prove a login.\n\n## Requirements\n\n### REQ-auth-0001: Issue signed tokens\n\nThe service must sign every token it issues.\n\n- **Verification:** `tests/test_auth.py` checks the signature.\n\n### REQ-auth-0002: Expire tokens\n\nTokens must expire after 15 minutes.\n\n- **Verification:** gate:token-expiry runs in CI.\n\n### REQ-auth-0003: Revoke tokens\n\nThe service must reject a revoked token.\n\n- **Enforcement:** `src/auth/revoke.py` checks the deny list.\n",
+        "docs/dag.jsonl": "{\"id\": \"S-001\", \"kind\": \"spec\", \"title\": \"S-001 work\", \"status\": \"done\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-001\", \"kind\": \"code\", \"title\": \"T-001 work\", \"status\": \"done\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [\"S-001\"], \"targets\": [\"src/auth\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-002\", \"kind\": \"code\", \"title\": \"T-002 work\", \"status\": \"in_progress\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/auth\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\", \"claimed_by\": \"dev-1\", \"claimed_at\": \"2026-01-05T09:30Z\"}\n{\"id\": \"K-001\", \"kind\": \"spike\", \"title\": \"K-001 work\", \"status\": \"in_progress\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\", \"claimed_by\": \"dev-2\", \"claimed_at\": \"2026-01-05T09:30Z\"}\n{\"id\": \"T-003\", \"kind\": \"code\", \"title\": \"T-003 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [\"T-001\"], \"targets\": [\"src/auth/token.go\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-004\", \"kind\": \"code\", \"title\": \"T-004 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/billing\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\", \"priority\": 0}\n{\"id\": \"T-005\", \"kind\": \"code\", \"title\": \"T-005 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/billing/*.go\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-006\", \"kind\": \"code\", \"title\": \"T-006 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-007\", \"kind\": \"code\", \"title\": \"T-007 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/authz\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"S-002\", \"kind\": \"spec\", \"title\": \"S-002 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-008\", \"kind\": \"code\", \"title\": \"T-008 work\", \"status\": \"suspect\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/legacy\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-009\", \"kind\": \"code\", \"title\": \"T-009 work\", \"status\": \"done\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [\"T-008\"], \"targets\": [\"src/legacy\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-010\", \"kind\": \"code\", \"title\": \"T-010 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [\"T-009\"], \"targets\": [\"src/report\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-011\", \"kind\": \"code\", \"title\": \"T-011 work\", \"status\": \"blocked\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [\"src/export\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\", \"disputed\": [\"REQ-auth-0002\"]}\n"
+      },
+      "expect": {
+        "lifecycle_stage": "suspect",
+        "ready": [
+          "T-004",
+          "T-003",
+          "T-005",
+          "T-006",
+          "T-007",
+          "S-002"
+        ],
+        "active_wave": [
+          "T-004",
+          "T-007",
+          "S-002"
+        ],
+        "dag_counts": {
+          "total": 14,
+          "pending": 7,
+          "in_progress": 2,
+          "done": 3,
+          "blocked": 1,
+          "skipped": 0,
+          "suspect": 1
+        },
+        "specs": [
+          {
+            "id": "SPEC-0000",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 0,
+            "covered_reqs": 0,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0001",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 3,
+            "covered_reqs": 1,
+            "inv_count": 0
+          }
+        ],
+        "uncovered": {
+          "REQ-auth-0001": [
+            "test"
+          ],
+          "REQ-auth-0003": [
+            "test"
+          ]
+        },
+        "in_progress": [
+          {
+            "key": "dag:T-002",
+            "claimed_by": "dev-1",
+            "globs": [
+              "src/auth"
+            ]
+          },
+          {
+            "key": "dag:K-001",
+            "claimed_by": "dev-2",
+            "globs": []
+          }
+        ],
+        "disputed": {
+          "T-011": [
+            "REQ-auth-0002"
+          ]
+        }
+      }
+    },
+    {
+      "name": "spec-gates",
+      "why": "A node waits while a spec it governs is not approved or implemented (here: suspect), and a code node of a formal-tier spec waits until a formal node of that spec is done. An untargeted spec node holds the docs it edits.",
+      "files": {
+        "docs/specs/foundation/spec.md": "---\nid: SPEC-0000\ncapability: foundation\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Foundation\n\nThe repository conventions every capability builds on.\n",
+        "docs/specs/auth/spec.md": "---\nid: SPEC-0001\ncapability: auth\nstatus: suspect\ntier: standard\ntrack: lean\n---\n\n# Spec: Auth\n\nThe auth capability.\n\n## Requirements\n\n### REQ-auth-0001: Keep records\n\nThe auth service must keep every record.\n\n- **Verification:** gate:records runs in CI.\n",
+        "docs/specs/ledger/spec.md": "---\nid: SPEC-0002\ncapability: ledger\nstatus: approved\ntier: formal\ntrack: lean\n---\n\n# Spec: Ledger\n\nThe ledger capability.\n\n## Requirements\n\n### REQ-ledger-0001: Keep records\n\nThe ledger service must keep every record.\n\n- **Verification:** gate:records runs in CI.\n",
+        "docs/specs/queue/spec.md": "---\nid: SPEC-0003\ncapability: queue\nstatus: approved\ntier: formal\ntrack: lean\n---\n\n# Spec: Queue\n\nThe queue capability.\n\n## Requirements\n\n### REQ-queue-0001: Keep records\n\nThe queue service must keep every record.\n\n- **Verification:** gate:records runs in CI.\n",
+        "docs/dag.jsonl": "{\"id\": \"S-001\", \"kind\": \"spec\", \"title\": \"S-001 work\", \"status\": \"in_progress\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\", \"claimed_by\": \"dev-1\", \"claimed_at\": \"2026-01-05T09:30Z\"}\n{\"id\": \"T-001\", \"kind\": \"code\", \"title\": \"T-001 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [\"SPEC-0001\"], \"blocked_by\": [], \"targets\": [\"src/auth\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"M-001\", \"kind\": \"formal\", \"title\": \"M-001 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [\"SPEC-0002\"], \"blocked_by\": [], \"targets\": [\"docs/specs/ledger/models\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-002\", \"kind\": \"code\", \"title\": \"T-002 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [\"SPEC-0002\"], \"blocked_by\": [], \"targets\": [\"src/ledger\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"M-002\", \"kind\": \"formal\", \"title\": \"M-002 work\", \"status\": \"done\", \"tier\": \"standard\", \"governing\": [\"SPEC-0003\"], \"blocked_by\": [], \"targets\": [\"docs/specs/queue/models\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"T-003\", \"kind\": \"code\", \"title\": \"T-003 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [\"SPEC-0003\"], \"blocked_by\": [], \"targets\": [\"src/queue\"], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n{\"id\": \"B-001\", \"kind\": \"brake\", \"title\": \"B-001 work\", \"status\": \"pending\", \"tier\": \"standard\", \"governing\": [], \"blocked_by\": [], \"targets\": [], \"verify_cmd\": \"\", \"notes\": [], \"updated\": \"2026-01-05\"}\n"
+      },
+      "expect": {
+        "lifecycle_stage": "suspect",
+        "ready": [
+          "M-001",
+          "T-003",
+          "B-001"
+        ],
+        "active_wave": [
+          "T-003",
+          "B-001"
+        ],
+        "dag_counts": {
+          "total": 7,
+          "pending": 5,
+          "in_progress": 1,
+          "done": 1,
+          "blocked": 0,
+          "skipped": 0,
+          "suspect": 0
+        },
+        "specs": [
+          {
+            "id": "SPEC-0000",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 0,
+            "covered_reqs": 0,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0001",
+            "status": "suspect",
+            "track": "lean",
+            "req_count": 1,
+            "covered_reqs": 1,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0002",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 1,
+            "covered_reqs": 1,
+            "inv_count": 0
+          },
+          {
+            "id": "SPEC-0003",
+            "status": "approved",
+            "track": "lean",
+            "req_count": 1,
+            "covered_reqs": 1,
+            "inv_count": 0
+          }
+        ],
+        "uncovered": {},
+        "in_progress": [
+          {
+            "key": "dag:S-001",
+            "claimed_by": "dev-1",
+            "globs": [
+              "docs/specs",
+              "docs/DECISIONS.md",
+              "docs/decisions"
+            ]
+          }
+        ],
+        "disputed": {}
+      }
+    }
+  ]
+}

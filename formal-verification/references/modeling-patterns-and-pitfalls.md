@@ -9,7 +9,7 @@ solver times out, or when analyzing a counterexample trace.
 1. [Codebase Intake: Bug Archaeology, What to Hide & Correspondence Maps](#1-codebase-intake-bug-archaeology-what-to-hide--correspondence-maps)
 2. [Idiomatic Abstractions for Messy Systems](#2-idiomatic-abstractions-for-messy-systems)
 3. [Defeating State-Space Explosion & Solver Timeouts](#3-defeating-state-space-explosion--solver-timeouts)
-4. [Counterexample Forensics & Proof-Guided Simplification](#4-counterexample-forensics--proof-guided-simplification)
+4. [Counterexample Forensics & Proof-Guided Optimization / Simplification](#4-counterexample-forensics--proof-guided-simplification)
 5. [Why "Verified" Systems Still Break: Real-World Seam Checklist](#5-why-verified-systems-still-break-real-world-seam-checklist)
 
 ---
@@ -100,15 +100,34 @@ When extracting a formal model from an existing repository (`Intake Mode 2` or `
   - Only operations protected by a single held lock or a single `SERIALIZABLE` /
     atomic CAS step belong inside one atomic transition.
 
-### E. Linearizability & Refinement Mappings
-- To verify a concurrent data structure or replicated KV store behaves like a
-  single-copy atomic map:
-  - Maintain a `ghost` variable `linearState` (the ideal sequential state) or
-    record invocation/response events `(Invoke(op), Respond(res))`.
-  - Identify the exact **linearization point** (the single atomic step between
-    `Invoke` and `Respond` where the operation takes visible effect) and prove
-    that updating `linearState` at that step satisfies the sequential spec
-    (`Refinement`: `ConcreteSpec => AbstractSpec` under substitution).
+### E. Linearizability, Executable Refinement (`INSTANCE ... WITH`) & Composition
+- **Executable refinement in TLC (`ConcreteSpec => AbstractSpec`):** Verify that
+  a multi-step concurrent/replicated implementation (or an optimized protocol)
+  satisfies a simpler high-level specification directly in TLC:
+  ```tla
+  ---- MODULE ConcreteKV ----
+  ...
+  \* Map each abstract variable/constant to an expression over concrete state:
+  Abs == INSTANCE AbstractKV WITH store <- ConcreteLinearizedView
+  RefinesAbstract == Abs!Spec   \* Check via `PROPERTY RefinesAbstract` in .cfg!
+  ====
+  ```
+  Because `Abs!Spec` (`Abs!Init /\ [][Abs!Next]_absVars`) is **stuttering-invariant**,
+  internal implementation steps (WAL append, lock acquire, retry) that leave
+  `ConcreteLinearizedView` unchanged satisfy `[Abs!Next]_absVars` automatically,
+  while the single **linearization step** must match a legal `Abs!Next` transition!
+- **When refinement requires auxiliary `ghost` variables:**
+  - *History variable* (appends past inputs/events, never read by real guards):
+    needed when the concrete commit depends on causal history no longer kept in
+    current RAM.
+  - *Prophecy variable* (nondeterministically predicts a future outcome in advance,
+    constrained when decided): needed only when the concrete linearization point
+    occurs *before* the implementation externally reveals which outcome won.
+- **Open-system composition (`M1 /\ M2`):** Closed-world specs list every variable
+  in `UNCHANGED vars`; when composing independent modules via conjunction
+  (`ClientSpec /\ ServerSpec`), each component constrains only its own private +
+  shared interface variables so steps of the peer module are permitted as
+  environment transitions.
 
 ---
 
@@ -134,16 +153,36 @@ exhaustive models small and abstract:
    - Reset or clear dead local variables (`tmp := default`) when a process
      returns to `idle` — leaving stale local values from old requests multiplies
      distinct states without affecting future behavior!
-4. **Scale in Two Tiers (and Size Random-Walk Depth Adequately):**
-   - **Tier 1 (PR CI, `< 10 s`):** Exhaustive BFS on minimal bounds (`Nodes = 3, MaxEpoch = 3`).
-   - **Tier 2 (Nightly / Pre-release, `1–10 min`):** Larger configurations via
+4. **Cap `SYMMETRY` Sets Before the $|S|!$ Wall:** TLC canonicalizes *every*
+   generated successor across all permutations in `Permutations(S)` ($|S|!$, or
+   $|S_1|! \times |S_2|!$ across multiple sets). `SYMMETRY` shines at `2–4`
+   model values (`24` permutations), starts stalling TLC at `5–6` (`120–720`),
+   and hangs startup above `7`.
+5. **Bounding State Spaces Under Liveness (*"Restrict Perturbations, Leave Recovery Liberal"*):**
+   - **Never use `.cfg` `CONSTRAINT` on a liveness run:** TLC evaluates liveness
+     only over *infinite* behaviors (relying on terminal stuttering once work
+     finishes). A `.cfg` `CONSTRAINT` (e.g., `generation[n] < 3`) **truncates**
+     child exploration mid-flight instead of stuttering, starving liveness checks
+     or triggering bogus counterexamples!
+   - *Fix:* Put finite budgets (`faults < MaxFaults`, `epoch < MaxEpoch`) inside
+     the **enabling guards of perturbation/fault/client actions** while leaving
+     **recovery, gossip, and drain actions unbounded** — once perturbations hit
+     their cap, recovery still runs to completion, converges, and stutters cleanly.
+6. **Scale in Two Tiers (and Size Random-Walk Depth Adequately):**
+   - **Tier 1 (PR CI, `< 10 s`):** Exhaustive BFS on minimal bounds (`Nodes = 3, MaxEpoch = 3`)
+     verified in reference Java `TLC` (confirming exact distinct-state parity if
+     `warpspec` is also used).
+   - **Tier 2 (Nightly / Pre-release, `1–10 min`):** Push **exhaustive** BFS into
+     the `10^8`–`10^9` state regime first with `warpspec check --tlc-ints`
+     (Cranelift CPU JIT or CUDA/Metal GPU, auto-spilling compact visited sets),
+     then probe still-larger state spaces via `warpspec check --simulate`,
      `TLC -simulate`, `quint run`, `shuttle`, or Python `Hypothesis`
-     `run_state_machine_as_test(Machine)` or a module-level
+     `run_state_machine_as_test(Machine)` / module-level
      `TestMachine = Machine.TestCase` (a machine class alone is never collected
      by the test runner, so it runs zero steps). Set simulation step depth
-     (`stateful_step_count` / `--max-steps`) to **`>= 5–10×`** the minimum bug
-     trace length (`>= 50` steps): shallow 15–20-step random walks across 4+
-     guarded actions routinely miss 7-step protocol bugs!
+     (`stateful_step_count` / `--depth` / `--max-steps`) to **`>= 5–10×`** the
+     minimum bug trace length (`>= 50` steps): shallow 15–20-step random walks
+     across 4+ guarded actions routinely miss 7-step protocol bugs!
 
 ### Diagnosing & Fixing SMT `unknown` / Timeouts (`Z3`, `Dafny`, `Verus`, `Frama-C`)
 When an SMT-backed proof hangs or fluctuates wildly on minor edits:
@@ -165,7 +204,7 @@ When an SMT-backed proof hangs or fluctuates wildly on minor edits:
 ---
 
 <a id="4-counterexample-forensics--proof-guided-simplification"></a>
-## 4. Counterexample Forensics & Proof-Guided Simplification
+## 4. Counterexample Forensics & Proof-Guided Optimization / Simplification
 
 When a model checker or solver returns a counterexample $s_0 \to s_1 \to \dots \to s_k$:
 
@@ -197,21 +236,24 @@ When a model checker or solver returns a counterexample $s_0 \to s_1 \to \dots \
        If unreachable, strengthen `InductiveInv` to rule out the impossible
        intermediate state while keeping `SafetyProperty` unchanged.
 
-### Proof-Guided Simplification (Deleting Redundant Defensive Code Safely)
-Code written without formal models accumulates defensive locks, duplicate state
-checks, and retry guards against states that **cannot occur**. Once a model and
-its sanity gates pass, simplify one candidate at a time:
-1. **Prove the defense redundant:** Show in the model/prover either that the
+### Proof-Guided Optimization & Simplification
+Formal models unlock aggressive performance wins (cutting a commit protocol from
+`2` to `1.5` RTTs, relaxing a quorum, adding a lock-free/SIMD fastpath) and safe
+removal of redundant defensive locks/checks against states that **cannot occur**.
+Validate one change at a time:
+1. **Prove refinement or guard implication:** Show either that the optimized /
+   simplified protocol refines the baseline (`OptimizedSpec => BaselineSpec` via
+   `INSTANCE ... WITH` in TLC, or equivalence via `bv_decide`/`Z3`) or that the
    reaching state invariant implies the defensive guard (`Inv(s) => Guard(s)`,
-   making the `else` branch dead) or that the simplified transition system
-   refines the original (`SimplifiedSpec => OriginalSpec`) — **re-checking
-   liveness separately**, since safety refinement does not preserve liveness!
-2. **Audit assumptions before deleting:**
-   - If the defense protects an **external trust boundary** (wire input, user API
+   making the `else` branch dead) — **always re-checking liveness separately**,
+   because safety refinement (`[]P`) never automatically preserves liveness!
+2. **Audit boundary assumptions before shipping:**
+   - If a check protects an **external trust boundary** (wire input, user API
      params, disk corruption, unverified FFI caller), **keep the runtime check**!
-   - If the defense relies only on proven internal invariants across verified
-     callers, delete the dead branch (or downgrade to `debug_assert!`) and keep a
-     saboteur test confirming the remaining mechanism still blocks the bug.
+   - If an optimization or deleted branch relies only on proven internal
+     invariants across verified callers, ship it (keeping `debug_assert!` where
+     cheap) and run the saboteur gate to confirm the remaining protocol still
+     catches violations.
 
 ---
 

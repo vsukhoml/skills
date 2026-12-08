@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Deterministic OKLCh / OKLab palette generator, contrast auditor & multi-language emitter.
 
 Zero external dependencies. Implements Bjorn Ottosson's OKLab/OKLCh transforms,

@@ -35,9 +35,24 @@ skill lookups.
      `dangerouslySetInnerHTML` / `javascript:` URLs), and Android mutable
      `PendingIntent`s (`FLAG_MUTABLE` without explicit component) or unvalidated
      exported-component `Intent` extras / deep-link `Uri`s.
+   * **Insecure out-of-the-box defaults & silent overrides:** `0.0.0.0` default
+     admin/debug/metrics binds, default passwords or fallback signing keys,
+     disabled auth/TLS defaults, or security-weakening config toggles
+     (`insecure_skip_verify`, `disable_auth`) that activate silently without
+     startup warning logs + audit events (or production fail-closed refusal).
+   * **Update-channel & third-party/lockfile supply-chain hazards:** Self-updaters
+     or dynamic config/rule loaders missing signature verification, monotonic
+     anti-downgrade version floors (allowing rollback to old signed vulnerable
+     versions), or atomic Last-Known-Good (`LKG`) auto-revert on health failure;
+     vendor/lockfile diffs showing suspicious install hooks, obfuscated payloads,
+     unvetted ownership transfers, or **context-of-use escalation** (exposing an
+     internal-only library directly to untrusted network/file inputs).
 4. **Test Integrity (`BLOCKING` / `WARNING`):**
    * New non-trivial branches or bug fixes shipped with zero behavioral seam
-     test.
+     test, config/auth defaults tested only under permissive test overrides
+     (never exercising the unmodified shipped default config), or 3rd-party
+     library/SDK integrations lacking malformed-input, timeout, and failure-path
+     tests.
    * **Tautological assertions:** test recomputes `expected` with the same
      formula/helper as the implementation instead of asserting independent
      worked literals, golden fixtures, or invariants.

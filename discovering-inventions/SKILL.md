@@ -4,7 +4,7 @@ description: >-
   Finds patentable inventions in code, commits, and design docs, or runs an
   invention workshop, and ranks them. Use to mine for patent ideas. Not for
   drafting applications (use writing-patents).
-
+last_updated: 2026-12-06
 ---
 
 # Invention discovery and harvesting (`discovering-inventions`)
@@ -46,8 +46,14 @@ target number of candidates.
        as the productive path.
      * *Public for more than 12 months:* that material is prior art against
        everyone. Mine only what was first published in the last 12 months
-       (find the boundary from release tags before reading closely) and
-       treat the rest as baselines.
+       and treat the rest as baselines. Find the boundary before reading
+       closely: list the release tags that contain a candidate commit,
+       earliest first, with their dates (a tag date is a proxy; the actual
+       release or publication date controls):
+
+       ```bash
+       git tag --list --contains <sha> --sort=creatordate '--format=%(creatordate:short) %(refname:short)'
+       ```
    * **Search scope**, one of three:
      * *Corporate (default):* no patent search and no statement about a
        third-party patent. Non-patent baselines (standards, RFCs, textbooks,
@@ -186,45 +192,50 @@ may be confidential or attorney-client privileged.
 ## Validation and mining commands (the only copy)
 
 `BLOCKING` findings must be zero. Fix each `CHECK`, or explain it under the
-candidate's entry in the portfolio.
+candidate's entry in the portfolio. Execute every bundled script **directly via
+its literal resolved path** (`#!/usr/bin/env -S python3 -P -B` — one command per
+tool call, zero `VAR=val` or shell variables, zero `python3` prefix, zero
+`cd &&`/`&&`/`;`/`|` chaining):
 
 ```bash
-# Phase 1 (Mode A): sample a directory or git repo for places to read
-python3 {skill_dir}/scripts/mine_signals.py {target_path} --top 30
-# Run --git twice: once since 12 months ago (what can still be filed), once
-# wider for baselines. The report says when --max-commits cut the range.
-python3 {skill_dir}/scripts/mine_signals.py {target_path} \
-  --git --since {YYYY-MM-DD} --max-commits 200 --top 30
-# First public date of a commit: the oldest release tag that contains it
-git -C {target_path} tag --contains {sha} | sort -V | head -1
+<skill-dir>/scripts/mine_signals.py <target-path> --top 30
+```
 
+```bash
+# Run --git twice: once since 12 months ago, once wider for baselines
+<skill-dir>/scripts/mine_signals.py <target-path> --git --since <YYYY-MM-DD> --max-commits 200 --top 30
+```
+
+```bash
 # Positive control: does a file that holds a known invention score at all?
-python3 {skill_dir}/scripts/mine_signals.py {known_invention_file}
+<skill-dir>/scripts/mine_signals.py <known-invention-file>
+```
 
-# Phase 4: lint the portfolio (checks each Pursue IDF brief exists and matches
-# verdict) and each brief
-python3 {skill_dir}/scripts/portfolio_lint.py \
-  {project}_invention_portfolio.md --mode portfolio
-python3 {skill_dir}/scripts/portfolio_lint.py \
-  {slug}_invention_brief.md --mode brief
+```bash
+# Phase 4: lint the portfolio and each brief (add --independent or --known-baselines-only per scope)
+<skill-dir>/scripts/portfolio_lint.py <project>_invention_portfolio.md --mode portfolio
+```
 
-# Other search scopes (pass --independent on the portfolio too if it cites patents)
-python3 {skill_dir}/scripts/portfolio_lint.py \
-  {project}_invention_portfolio.md --mode portfolio --independent
-python3 {skill_dir}/scripts/portfolio_lint.py \
-  {slug}_invention_brief.md --mode brief --independent
-python3 {skill_dir}/scripts/portfolio_lint.py \
-  {slug}_invention_brief.md --mode brief --known-baselines-only
+```bash
+<skill-dir>/scripts/portfolio_lint.py <slug>_invention_brief.md --mode brief
+```
 
-# Law currency, before delivering a portfolio (needs writing-patents)
-python3 {writing_patents_dir}/scripts/law_currency_check.py \
-  {writing_patents_dir}/references/law_currency.md \
-  {writing_patents_dir}/references/law_currency_post_filing.md
+```bash
+# Law currency check before delivering a portfolio (needs writing-patents)
+<writing-patents-dir>/scripts/law_currency_check.py <writing-patents-dir>/references/law_currency.md <writing-patents-dir>/references/law_currency_post_filing.md
+```
 
-# Rule catalog and unit tests (run whenever scripts/ changes)
-python3 {skill_dir}/scripts/portfolio_lint.py --list-rules
-python3 {skill_dir}/scripts/mine_signals_test.py
-python3 {skill_dir}/scripts/portfolio_lint_test.py
+```bash
+# Rule catalog and unit tests (run standalone whenever scripts/ changes)
+<skill-dir>/scripts/portfolio_lint.py --list-rules
+```
+
+```bash
+<skill-dir>/scripts/mine_signals_test.py
+```
+
+```bash
+<skill-dir>/scripts/portfolio_lint_test.py
 ```
 
 * `mine_signals.py` matches words in source and plain-text files. Its lead
@@ -286,7 +297,7 @@ day instead of routing the item.
 
 * **`writing-patents` (downstream):** takes a selected brief into its Stage 1
   grill and produces the seven-section disclosure or the filing package.
-* **`specs-explore`:** maps system architecture, boundaries, and trade-offs
+* **`specs` (Explore Mode):** maps system architecture, boundaries, and trade-offs
   before running a Mode B workshop.
 * **A local library search skill, when one is installed (for example
   `library-search`):** checks local books, papers, standards, and manuals

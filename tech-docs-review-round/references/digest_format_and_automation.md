@@ -6,45 +6,39 @@ scheduled cron configuration, and worked digest templates for
 
 ## Collector CLI recipes (`review_round_collect.py`)
 
-Run collection and watchlist updates through the bundled script in
-`{skill_dir}/scripts/review_round_collect.py`:
+Execute collection and watchlist updates **directly via the literal resolved
+script path** (`<skill-dir>/scripts/review_round_collect.py` — zero `VAR=val` or
+shell variables, zero `python3` prefix, zero `&&`/`;`/`|`/`cd &&` chaining):
 
 ```bash
-# Collect across watchlist.json + 3-day Drive auto-discovery:
-python3 {skill_dir}/scripts/review_round_collect.py collect \
-  --lookback-days 3 \
-  --output /tmp/round_report.json
+<skill-dir>/scripts/review_round_collect.py collect --lookback-days 3 --output /tmp/round_report.json
+```
 
-# Collect on explicit Google Doc URLs without Drive auto-discovery:
-python3 {skill_dir}/scripts/review_round_collect.py collect \
-  --doc "https://docs.google.com/document/d/DOC_ID/edit?resourcekey=KEY" \
-  --no-auto-discover \
-  --output /tmp/round_report.json
+```bash
+<skill-dir>/scripts/review_round_collect.py collect --doc "https://docs.google.com/document/d/DOC_ID/edit?resourcekey=KEY" --no-auto-discover --output /tmp/round_report.json
+```
 
-# Manage ~/.cache/tech-docs-review-round/watchlist.json:
-python3 {skill_dir}/scripts/review_round_collect.py watchlist \
-  --add "https://docs.google.com/document/d/DOC_ID/edit?resourcekey=KEY" \
-  --deadline 2026-11-30
-python3 {skill_dir}/scripts/review_round_collect.py watchlist --mute DOC_ID
-python3 {skill_dir}/scripts/review_round_collect.py watchlist --list
+```bash
+<skill-dir>/scripts/review_round_collect.py watchlist --add "https://docs.google.com/document/d/DOC_ID/edit?resourcekey=KEY" --deadline 2026-11-30
+```
+
+```bash
+<skill-dir>/scripts/review_round_collect.py watchlist --mute DOC_ID
+```
+
+```bash
+<skill-dir>/scripts/review_round_collect.py watchlist --list
 ```
 
 Advance the `ack` baseline locally after reviewing or applying a round (or pass
 `--refresh-live` after editing document prose yourself):
 
 ```bash
-# Promote local digest_<tab_id>.md -> ack_<tab_id>.md (keeps collaborator
-# replies posted after last_digest_utc un-acked for the next round):
-python3 {skill_dir}/scripts/review_round_collect.py ack \
-  --doc DOC_ID \
-  --set-thread AAA1=complex_fix \
-  --set-thread AAA2=ready_to_resolve \
-  --defer-thread AAA3 --defer-days 7
+<skill-dir>/scripts/review_round_collect.py ack --doc DOC_ID --set-thread AAA1=complex_fix --set-thread AAA2=ready_to_resolve --defer-thread AAA3 --defer-days 7
+```
 
-# Re-pull live tabs into ack_<tab_id>.md after direct prose edits:
-python3 {skill_dir}/scripts/review_round_collect.py ack \
-  --doc DOC_ID \
-  --refresh-live
+```bash
+<skill-dir>/scripts/review_round_collect.py ack --doc DOC_ID --refresh-live
 ```
 
 ## Watchlist schema (`~/.cache/tech-docs-review-round/watchlist.json`)
@@ -79,15 +73,16 @@ emails, and title exclusion patterns in `watchlist.json`:
 ## Scheduled daily automation (`cron`)
 
 Schedule unattended read-only collection on an off-hour weekday minute
-(`7 8 * * 1-5`) to avoid top-of-the-hour API quota spikes:
+(`7 8 * * 1-5`) to avoid top-of-the-hour API quota spikes. Cron expands
+neither `~` nor `$VAR` in its environment lines and runs with a minimal
+`PATH`, so write every path literally: replace `/home/USER/...` with the
+absolute skill install path, cache path, and token helper (with its read-only
+Drive, Docs, and Calendar scopes) on your machine:
 
 ```bash
 # crontab -e
 CRON_TZ=America/Los_Angeles
-SKILLS=~/.gemini/config/skills/tech-docs-review-round
-COLLECT="$SKILLS/scripts/review_round_collect.py"
-OUT=~/.cache/tech-docs-review-round/latest_report.json
-7 8 * * 1-5 python3 "$COLLECT" collect --output "$OUT"
+7 8 * * 1-5 /home/USER/.gemini/config/skills/tech-docs-review-round/scripts/review_round_collect.py collect --token-cmd "/home/USER/google-cloud-sdk/bin/gcloud auth application-default print-access-token" --output /home/USER/.cache/tech-docs-review-round/latest_report.json
 ```
 
 Pair the JSON report with your coding agent CLI in non-interactive read-only

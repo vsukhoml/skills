@@ -11,6 +11,7 @@
 #
 # Options:
 #   --strict       Exit 1 on hard defects: executable stack (RWE), RWX segment,
+#                  TEXTREL text relocations, unsafe/hijackable RPATH/RUNPATH,
 #                  dynamically linked non-PIE executable, missing/partial RELRO
 #                  on dynamically linked or static-pie ELF files, or linked dev
 #                  sanitizer runtimes (ASan/TSan/MSan/UBSan).
@@ -60,10 +61,10 @@ is_elf() {
 FAILS=0
 COUNT=0
 
-printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-12s %s\n' \
+printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-16s %s\n' \
   "BINARY" "KIND" "PIE" "RELRO" "NX" "CANARY" "HW-CFI" "META" "ISSUES"
-printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-12s %s\n' \
-  "----------------------------------" "----------" "----------" "--------" "------" "--------" "-----------" "------------" "------"
+printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-16s %s\n' \
+  "----------------------------------" "----------" "----------" "--------" "------" "--------" "-----------" "----------------" "------"
 
 check_one() {
   local f="$1"
@@ -131,14 +132,39 @@ check_one() {
     fi
   fi
 
-  # NX stack & W+X segments
-  local nx="NX" rwx=0
+  # NX stack, W+X segments & TEXTREL
+  local nx="NX" rwx=0 textrel=0
   if printf '%s\n' "$phdrs" | awk '$1=="GNU_STACK"{print}' | grep -q 'E'; then
     nx="EXEC!"
   fi
   if printf '%s\n' "$phdrs" | awk '$1=="LOAD"{print}' | grep -qE 'RWE|W E'; then
     rwx=1
     nx="RWX!"
+  fi
+  if [ "$has_dyn" -eq 1 ] && printf '%s\n' "$dyn" | grep -qE '\(TEXTREL\)|\(FLAGS\).*\bTEXTREL\b'; then
+    textrel=1
+    [ "$nx" = "NX" ] && nx="TEXTREL!"
+  fi
+
+  # DT_RPATH / DT_RUNPATH hijack check (empty '' or ':', relative non-$ORIGIN, /tmp, /var/tmp, /dev/shm, /home, /root, /build)
+  local bad_rpath="" rpath_line
+  if [ "$has_dyn" -eq 1 ]; then
+    while IFS= read -r rpath_line; do
+      local rem="$rpath_line:" seg
+      while [ -n "$rem" ]; do
+        seg="${rem%%:*}"
+        rem="${rem#*:}"
+        case "$seg" in
+          '') bad_rpath="<empty>" ; break ;;
+          '$ORIGIN' | '$ORIGIN/'* | '${ORIGIN}' | '${ORIGIN}/'*) ;;
+          /tmp | /tmp/* | /var/tmp | /var/tmp/* | /dev/shm | /dev/shm/* | /home/* | /root/* | /build/*)
+            bad_rpath="$seg" ; break ;;
+          /*) ;;
+          *) bad_rpath="$seg" ; break ;;
+        esac
+      done
+      [ -n "$bad_rpath" ] && break
+    done < <(printf '%s\n' "$dyn" | sed -n 's/.*(\(RPATH\|RUNPATH\)).*\[\(.*\)\].*/\2/p')
   fi
 
   # Canary & Fortify
@@ -153,7 +179,9 @@ check_one() {
 
   local mlist=()
   printf '%s\n' "$syms" | grep -qE '__[a-z0-9_]+_chk(@|$| )' && mlist+=("fortify")
+  # Note: -fsanitize=cfi -fsanitize-trap=cfi inline-traps via ud2/brk without __cfi_* symbols.
   printf '%s\n' "$syms" | grep -qE '__cfi_check|__cfi_slowpath|\.cfi($| )' && mlist+=("clang-cfi")
+  printf '%s\n' "$notes" | grep -qE 'NT_GNU_BUILD_ID|Build ID:' && mlist+=("buildid")
   [ "$is_go" -eq 1 ] && printf '%s\n' "$secs" | grep -q '\.go\.buildinfo' && mlist+=("buildinfo")
   [ "$has_auditable" -eq 1 ] && mlist+=("auditable")
   if printf '%s\n' "$syms" | grep -qE '__asan_|__tsan_|__msan_|__ubsan_handle_'; then
@@ -188,6 +216,8 @@ check_one() {
   local issues=()
   [ "$nx" = "EXEC!" ] && issues+=("executable-stack")
   [ "$rwx" -eq 1 ] && issues+=("rwx-segment")
+  [ "$textrel" -eq 1 ] && issues+=("textrel")
+  [ -n "$bad_rpath" ] && issues+=("unsafe-rpath($bad_rpath)")
   [ "$pie" = "NO-PIE" ] && issues+=("no-pie")
   if [ "$kind" = "dyn-exe" ] || [ "$kind" = "go-cgo" ] || [ "$kind" = "shared-lib" ] || [ "$kind" = "static-pie" ]; then
     [ "$relro" = "NONE" ] && issues+=("no-relro")
@@ -211,7 +241,7 @@ check_one() {
 
   local disp="$f"
   [ "${#disp}" -gt 34 ] && disp="...${disp: -31}"
-  printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-12s %s\n' \
+  printf '%-34s %-10s %-10s %-8s %-6s %-8s %-11s %-16s %s\n' \
     "$disp" "$kind" "$pie" "$relro" "$nx" "$canary" "$hwcfi" "$meta" "$issue_str"
 }
 

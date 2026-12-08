@@ -52,7 +52,7 @@ Other APT rules:
   install. Prefer HTTPS.
 - Personal PPAs are a single maintainer's laptop with root on your server.
   Prefer official vendor repos or distro packages.
-- Check packaged files with `dpkg --verify` (`audit.sh --deep`) and
+- Check packaged files with `dpkg --verify` (`<harden-dir>/scripts/audit.sh --deep`) and
   `debsums -c`.
 
 RPM: keep `gpgcheck=1` and `repo_gpgcheck=1` where supported. Import vendor keys
@@ -95,6 +95,10 @@ What verification proves, and what it doesn't:
   token from publishing a validly signed artifact from somewhere else.
 - It cannot stop a compromise *of the release pipeline itself*, as in the
   Trivy case. That is what **cooldowns** are for (below).
+- A signature + `refs/tags/v` pattern alone does **not** stop a **downgrade /
+  rollback** to an older, genuinely vendor-signed vulnerable version: pair
+  signature checks with an exact SHA-256 digest or a monotonic
+  `min_security_version` floor + short-lived signed metadata expiry (TUF).
 - A checksum published next to the binary only proves the download wasn't
   corrupted.
 
@@ -130,10 +134,45 @@ More rules:
     `--extra-index-url` (pip picks the highest version across indexes). uv's
     default `index-strategy` (first index wins) mitigates this.
   - Review new dependencies by name before the first install.
-- **A private proxy or mirror** (Artifactory, Nexus, Verdaccio, devpi, Athens)
-  gives one choke point for cooldown, quarantine, audit logs and offline
-  builds.
-- **Vulnerability scanning:** `osv-scanner` (multi-ecosystem lockfiles),
-  `govulncheck` (reachability-aware), `cargo audit`, `pip-audit`, `npm audit`.
-  Gate on Critical/High that are reachable or known-exploited (CISA KEV),
-  not on raw counts.
+- **Registry-to-git-source provenance:** Stolen publish tokens let attackers
+  push backdoored tarballs/wheels to npm or PyPI that never existed in git.
+  - Verify registry Sigstore/OIDC attestations linking published artifacts back
+    to their source repo, commit, and CI workflow (`npm audit signatures`, PyPI
+    **PEP 740** provenance bundles via Trusted Publishing, `gh attestation
+    verify`).
+  - When binary/registry provenance is absent on a high-consequence dependency,
+    build from a verified git tag/commit inside an isolated, network-off CI
+    builder rather than trusting an unattested binary archive.
+- **Ownership-transfer, maintainer-churn & EOL gates on lockfile PRs:**
+  - Gate lockfile diffs with `actions/dependency-review-action`, `cargo vet`
+    (auditing diffs and publisher trust), `cargo deny`, and `ossf/scorecard`.
+  - Flag **repository or package ownership transfers** (classic account/package
+    takeover), sudden single-maintainer churn, archived/abandoned upstream
+    repos, and **EOL runtimes or libraries** (Python/Node/distro/OpenSSL lines
+    past security-support end dates).
+- **Internal proxy continuous rescan & download circuit-breaker:**
+  - Configure your private proxy/mirror (Artifactory, Nexus, Cloudsmith, Pulp,
+    Verdaccio, devpi, Athens) not only for ingress cooldown/quarantine, audit
+    logs, and offline builds, but also for **continuous re-scanning of already
+    cached artifacts** with an **automated download circuit-breaker** that
+    quarantines pulls and alerts owners immediately when a cached version is
+    yanked upstream or hit by a newly disclosed critical CVE or malware report.
+- **Vulnerability scanning, OpenVEX & expiring waivers:**
+  - Run `osv-scanner` (multi-ecosystem lockfiles + call analysis),
+    `govulncheck ./...` (symbol reachability), `cargo audit`, `pip-audit`, and
+    `npm audit`; gate on Critical/High findings that are reachable or
+    known-exploited (CISA KEV), not raw counts.
+  - Suppress verified non-exploitable transitive findings with committed
+    **OpenVEX / CycloneDX VEX** documents or expiring `osv-scanner.toml`
+    waivers — never permanent blanket ignores:
+    ```toml
+    # osv-scanner.toml — breaks CI automatically once ignoreUntil passes
+    [[IgnoredVulns]]
+    id = "GHSA-xxxx-yyyy-zzzz"
+    ignoreUntil = 2027-03-01
+    reason = "not_affected: vulnerable_code_not_in_execute_path (DTD parsing disabled)"
+    ```
+    ```sh
+    osv-scanner scan source --config=osv-scanner.toml --call-analysis=go,rust -r .
+    grype sbom:sbom.cdx.json --vex app.openvex.json --fail-on high
+    ```

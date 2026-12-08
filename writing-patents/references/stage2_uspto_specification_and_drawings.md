@@ -30,7 +30,7 @@ to:
    genus).
 
 Write the matrix as the **Claim Support Traceability List** of the cover note
-`{slug}_cover_note.md` (template in `filing_package_and_checklists.md`), never
+`<slug>_cover_note.md` (template in `filing_package_and_checklists.md`), never
 in the application body: each claim limitation with its `[00NN]` paragraphs
 and `FIG.` numerals, so the applicant or counsel can verify `§ 112(a)` and
 `1.83(a)` support quickly.
@@ -90,7 +90,7 @@ USPTO patent electronic filing system or on read-only optical discs; when
 the section is used for anything but "Not Applicable.", name the files,
 their creation dates, and their sizes in bytes as that paragraph requires.
 
-Write the application source as `{slug}_application.md`. Fill each placeholder
+Write the application source as `<slug>_application.md`. Fill each placeholder
 using the notes that follow the template.
 
 ````markdown

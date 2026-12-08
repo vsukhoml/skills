@@ -6,7 +6,7 @@ tool-specific soundness traps.
 
 ## Contents
 
-1. [TLA+ (`TLC` & `Apalache`) and `Quint`](#1-tla-tlc--apalache-and-quint)
+1. [TLA+ (`TLC`, `warpspec` & `Apalache`) and `Quint`](#1-tla-tlc--apalache-and-quint)
 2. [Alloy 6 (Relational + Temporal)](#2-alloy-6-relational--temporal)
 3. [Z3 (`Python`) & Lean 4 (`bv_decide` & Executable Oracles)](#3-z3-python--lean-4-bv_decide--executable-oracles)
 4. [Dafny, Verus, Kani, CBMC & Frama-C WP](#4-dafny-verus-kani-cbmc--frama-c-wp)
@@ -14,7 +14,7 @@ tool-specific soundness traps.
 ---
 
 <a id="1-tla-tlc--apalache-and-quint"></a>
-## 1. TLA+ (`TLC` & `Apalache`) and `Quint`
+## 1. TLA+ (`TLC`, `warpspec` & `Apalache`) and `Quint`
 
 Use for asynchronous, concurrent, and distributed state machines with message
 loss, duplication, reordering, retries, and node crash-recovery.
@@ -39,6 +39,8 @@ vars == <<leaseOwner, currentEpoch, nodeEpoch, storageEpoch, inFlightWrites>>
 None == "None"
 
 \* `\in SUBSET` (not `\subseteq`) lets TLC enumerate TypeOK as an initial predicate.
+\* TLA+ is untyped ZFC: out-of-domain `f[x]` or empty `CHOOSE` yields an unspecified math
+\* value rather than a static error, so keep `TypeOK` active in `INVARIANT` on every run!
 TypeOK ==
   /\ leaseOwner \in Nodes \cup {None}
   /\ currentEpoch \in 0..MaxEpoch
@@ -151,40 +153,174 @@ violated"*). With TLC 1.7.4, the normal and inductiveness runs pass (365 and
 13,683 distinct states), the bait run fails with exit `12`, and the saboteur
 fails with exit `13`.
 
+**`MCSpec.tla` companion-wrapper pattern (pairs cleanly with `--freeze`):** The
+single-file example above inlines `MaxEpoch` and `CanFenceStaleWorker` for
+brevity. In production repos, keep `Spec.tla` pure and place finite model
+constants (`Max*`), `StateConstraint`, `ActionConstraint`, `Permutations(Nodes)`
+(`EXTENDS TLC`), `ALIAS`, and bait witnesses in a companion `MCSpec.tla`
+(`EXTENDS Spec`) + `MCSpec.cfg`. Freezing `Spec.tla` (`proof_gate.py --freeze`)
+then locks the protocol rules and safety theorems while letting engineers tune
+bounds, trace aliases, and smoke witnesses in `MCSpec.tla` without tripping
+`FV013`.
+
 ### Sharp TLA+ / TLC / Apalache / Quint Traps
 
-- **`CONSTRAINT` vs. `INVARIANT`:** Bound state spaces (`currentEpoch <= MaxEpoch`
-  or `CONSTRAINT StateBound` in `.cfg`), **never** by putting bounds inside
-  `INVARIANT` (which fails as soon as the bound is exceeded) and **never** by
-  turning off `CHECK_DEADLOCK` without knowing why a state terminated! If a
-  bound cap causes intentional termination at `MaxEpoch`, add an explicit
-  stuttering action (`CapReached == currentEpoch = MaxEpoch /\ UNCHANGED vars`)
+- **`CONSTRAINT` & `ACTION_CONSTRAINT` vs. `INVARIANT`:** Bound state spaces via
+  `CONSTRAINT StateBound` (state predicate) or `ACTION_CONSTRAINT ActionBound`
+  (primed step predicate, e.g., `Cardinality(inFlightWrites') <= 4`, which prunes
+  huge successor fan-out *before* fingerprinting) in `.cfg` — **never** by
+  putting bounds inside `INVARIANT` (which fails as soon as the bound is
+  exceeded) and **never** by turning off `CHECK_DEADLOCK` without knowing why a
+  state terminated! If a bound cap causes intentional termination at `MaxEpoch`,
+  add an explicit stuttering action (`CapReached == currentEpoch = MaxEpoch /\ UNCHANGED vars`)
   rather than blanket `CHECK_DEADLOCK FALSE`, which hides real protocol deadlocks
-  at epoch `1`!
-- **Primed variable traps in TLA+:** TLC evaluates conjuncts left to right, so
-  `x' > 0 /\ x' = x + 1` fails (`x'` is read before it is bound); write
-  `x' = x + 1 /\ x' > 0`, and never reference `x'` inside a helper before TLC
-  binds it. Bind
-  next-state values once per action (`LET nextX == ... IN x' = nextX`), and list
-  every untouched variable in `UNCHANGED <<...>>`.
-- **`SYMMETRY` soundness limits:** Declare `Nodes = {n1, n2}` as a `SYMMETRY`
-  permutation set in `.cfg` **only** for safety checking without `CHOOSE`:
-  combining `SYMMETRY` with `CHOOSE x \in Nodes : TRUE` or temporal liveness
-  (`~>`, `[]<>`) is **unsound** in TLC and silently misses counterexamples!
+  at epoch `1`! **Never use `.cfg` `CONSTRAINT` when checking liveness** — see
+  `modeling-patterns-and-pitfalls.md` §3 for bounding perturbations in action
+  guards instead.
+- **`CHOOSE` is deterministic ($\varepsilon$), NEVER nondeterministic (`\E`) (`FV016`):**
+  Writing `LET n == CHOOSE x \in Ready : TRUE IN ...` inside an action does
+  **not** branch across `Ready`: `CHOOSE` is a pure function that picks the
+  **exact same element** every time `Ready` has the same value, silently pruning
+  race interleavings while `-coverage` still reports `> 0` hits! Always write
+  `\E n \in Ready : ...` for nondeterministic selection; reserve `CHOOSE` for
+  genuinely unique witnesses (`Min(S) == CHOOSE x \in S : \A y \in S : x <= y`)
+  or uninterpreted sentinels (`None == CHOOSE v : v \notin Nodes`, overridden as
+  a model value in `.cfg`).
+- **Primed variable & branching traps in TLA+:**
+  1. *Left-to-right binding:* TLC evaluates conjuncts left to right, so
+     `x' > 0 /\ x' = x + 1` fails (`x'` is read before it is bound); write
+     `x' = x + 1 /\ x' > 0`, and never reference `x'` inside a helper before TLC
+     binds it.
+  2. *Double-priming tests equality, never overwrites:* The first `x' = e1` binds
+     `x'` in the next state; a second `x' = e2` on the same conjunction path
+     evaluates `next[x] = e2` — translating sequential code (`x = a; x = b`) as
+     `x' = a /\ x' = b` silently disables the action (`FALSE` whenever `a /= b`)!
+     Chain intermediate steps with `LET x1 == ... x2 == ... IN x' = x2`.
+  3. *Non-short-circuiting `\/` & `\E`, and `IF/THEN/ELSE` completeness:* Unlike
+     `||` in imperative code, `A \/ B` and `\E x \in S : A(x)` fork *all* enabled
+     successor states without short-circuiting. Every branch of `\/` or
+     `IF cond THEN ... ELSE ...` must bind the exact same set of primed variables
+     (`cond` itself must stay unprimed when branching over primed updates, or
+     write `x' = IF cond THEN e1 ELSE e2`), and every untouched variable must
+     appear in `UNCHANGED <<...>>`, or TLC aborts with *"Successor state is not
+     completely specified"*.
+- **Fairness granularity & machine closure (`FV016`):**
+  - **Never rely on `WF_vars(Next)` alone:** `WF_vars(A \/ B)` and
+    `WF_vars(A) /\ WF_vars(B)` are **incomparable**; neither implies the other.
+    One chatty action (`Heartbeat`) firing forever satisfies `WF_vars(Next)`
+    while starving `Recover(n)` forever. Conversely, if `A` and `B` take turns
+    being enabled, neither is *continuously* enabled, so per-action `WF` allows
+    neither to ever fire, which `WF_vars(A \/ B)` forbids. Quantify per actor
+    and per action (`\A n \in Nodes : WF_vars(Recover(n))`); also conjoin
+    `WF_vars(A \/ B)` when progress needs *some* of several alternately enabled
+    actions, and use `SF_vars` whenever one action's enabling guard flickers
+    `FALSE` and `TRUE` repeatedly (retries over lossy channels, contended
+    locks). `WF_vars(A)` checks `<<A>>_vars` (`A /\ vars' /= vars`), so no-op
+    steps leaving `vars` unchanged never count as progress.
+  - **Keep `Spec` machine-closed:** In `Spec == Init /\ [][Next]_vars /\ Fairness`,
+    `Fairness` may conjoin *only* `WF_vars(A)` / `SF_vars(A)` over sub-actions
+    `A` of `Next`. Conjoining raw temporal goals (`~>`, `[]<>`) into `Spec`
+    turns a proof goal into an assumption and masks deadlocks — put liveness
+    claims exclusively under `PROPERTY` (`FV016`).
+- **`SYMMETRY`, `VIEW` & `ALIAS` soundness limits (`FV015`):**
+  - Instantiate symmetric sets with unquoted **TLC model values**
+    (`Nodes = {n1, n2}`, never `1..N`, whose `<` and `+` invite symmetry-breaking
+    arithmetic; combine disjoint sets via `Permutations(Nodes) \cup Permutations(Keys)`).
+  - Declare `SYMMETRY NodePerms` in `.cfg` **only** when `Init`, actions, and
+    `INVARIANT`s treat all members identically, without `CHOOSE` or temporal
+    liveness (`~>`, `[]<>`, `WF_`, `SF_`). Hidden asymmetry (`leader = n1` in
+    `Init` or an invariant naming `n1`) makes `SYMMETRY` **unsound** even for
+    pure safety!
+  - **Never use `VIEW` just to pretty-print traces:** `VIEW` overwrites TLC's
+    state fingerprint — omitting *any* variable that influences future
+    transitions **silently collapses distinct reachable states and misses safety
+    bugs** (and `VIEW` is unsound with liveness). For readable CLI traces
+    (projecting action labels, derived expressions, or state diffs without a GUI
+    debugger), use **`ALIAS TraceAlias`** in `.cfg`, which formats error traces
+    with **zero** effect on state fingerprints. Always document any `VIEW` or
+    `SYMMETRY` line in `.cfg` with an inline `\*` soundness rationale (`FV015`).
 - **Action coverage, exit codes & witnesses:** Run `timeout 120s java -XX:+UseParallelGC -jar tla2tools.jar -coverage 1 -dumpTrace json trace.json FencedLease.tla`.
-  Check TLC's specific exit codes (`0` = pass, `10` = `ASSUME` false, `11` =
-  deadlock, `12` = invariant violation, `13` = temporal `PROPERTY` violation,
-  liveness or an action property like `[][A]_v`, `14` =
-  `Assert` failure, `75` or `150+` = parse, config, or system error). Any action
+  Check TLC's specific exit codes (`0` = pass, `10` = `ASSUME` or
+  `POSTCONDITION` false, `11` = deadlock, `12` = invariant violation, `13` =
+  temporal `PROPERTY` violation, liveness or an action property like
+  `[][A]_v`, `14` = `Assert` failure, `75`/`76`/`77` = error evaluating the
+  spec, an invariant, or a property, `150`/`151` = parse or config error,
+  `255` = other failure). Any action
   reporting `0` distinct states generated is dead code (usually an
   unsatisfiable guard). Prove key scenarios actually occur by inverting a
   witness invariant like `CanFenceStaleWorker` in a separate smoke `.cfg`:
   that run must **fail** with a trace.
-- **`Apalache` & `Quint`:** Start `Quint` workflows with fast concrete simulation
-  (`quint typecheck && quint run --invariant=...` on a concrete instance module
-  `module spec_small { import spec(Nodes = Set("n1", "n2")).* from "./spec" }`, since bare
-  `const` without instantiation cannot execute!) before reaching for slow
-  exhaustive `quint verify` / `apalache-mc check --length=12`.
+- **Two-tier `warpspec` acceleration + `TLC` differential sign-off:**
+  - *Inner-loop & deep-bound commands (zero JVM):* `warpspec` compiles `.tla` +
+    `.cfg` to native code in-process via Cranelift CPU JIT (`50–100×` faster
+    than multi-worker Java `TLC`) or to NVIDIA PTX / Apple Metal GPU kernels
+    (`3,000×+` faster on `10^8`–`10^9` states) with `CommunityModules`,
+    `TLCExt`, and `Randomization` built in:
+    ```sh
+    warpspec sany --json FencedLease.tla                                    # millisecond SANY parse + level check
+    warpspec pcal -wf Spec.tla                                              # byte-identical PlusCal translation (no Java)
+    timeout 60s warpspec check FencedLease.tla --tlc-ints --coverage --json # structured check-v1.json + action coverage
+    ```
+  - *Finite-encoding & `--tlc-ints` trap:* `warpspec` bit-packs finite types from
+    `TypeOK` (or `Init`/`Next`) into a narrow default integer width, and packs
+    unbounded `Seq(S)` into a fixed number of words (`--seq-words N`). A value
+    that does not fit stops the run as `encoding_overflow`; by default
+    `warpspec` then re-checks with wider integers or sequences, unless
+    `--no-auto-widen` is passed. Values outside the declared type surface as
+    evaluation errors (exit `75`/`76`). Always keep `TypeOK` explicit and pass
+    **`--tlc-ints`** (TLC's 32-bit integer semantics) or `--int-bits N` (up to
+    `32`) whenever integers are not tightly range-typed, and bound sequences
+    (`Len(s) <= K`) so the packing stays small.
+  - *Sound `SYMMETRY` + liveness & banned CLI shortcuts (`FV010`/`FV014`):*
+    Unlike Java `TLC` (which unsafely evaluates temporal properties on the
+    symmetry-quotiented graph), `warpspec check` checks temporal properties over
+    the unquotiented orbit states by default. **Never** pass
+    `--unsafe-symmetry-liveness` or `conform --no-invariants` (`FV010`), and
+    never pass `--no-deadlock` or exhaustive `--skip-liveness` on the CLI
+    (`FV014`; document intentional `CHECK_DEADLOCK FALSE \* <rationale>` in
+    `.cfg` instead).
+  - *Mandatory `TLC` differential sign-off & pinned install:* Because `warpspec`
+    (`v0.2.x`) is still pre-1.0 alpha, treat its counterexamples as
+    self-validating (once reproduced on real code) **but** always cross-check a
+    passing `ok` verdict at baseline small bounds in Java `TLC`, confirming
+    **identical distinct-state counts** before closing the proof gate. Install
+    strictly from SHA-256-verified release archives or
+    `cargo install --locked --git https://github.com/praveenperera/warpspec --rev <full-sha> warpspec tla-gpu-gen`
+    (Rust `>= 1.97`) — **never** via `curl | sh` or unpinned `install-nvrtc`.
+- **PlusCal (`pcal.trans` / `warpspec pcal`), `Apalache` & `Quint`:**
+  - *When to use PlusCal:* Pick PlusCal (`(* --algorithm Name ... *)`) for
+    sequential per-process control flow (`pc` phases, loops, `await`) where
+    hand-writing `pc[p]` + `UNCHANGED` boilerplate is noisy; keep raw TLA+
+    actions for reactive, message-driven protocols.
+  - *Sharp PlusCal traps (`FV007`):* *(1)* **Labels = atomicity grain:** every
+    statement between two labels executes in **one atomic step** — omitting a
+    label between a shared read and write hides the race (while assigning a
+    variable twice without a label fails translation). *(2)* **Always re-run
+    `java -cp tla2tools.jar pcal.trans -nocfg Spec.tla` (or `warpspec pcal -nocfg Spec.tla`) before checking:** never
+    hand-edit inside `\* BEGIN/END TRANSLATION` (overwritten on next translate;
+    place invariants and temporal properties *below* `\* END TRANSLATION`), and
+    never leave an untranslated `--algorithm` comment. `FV007` requires one
+    algorithm per module, followed inside the module by a top-level
+    `\* BEGIN TRANSLATION` ... `\* END TRANSLATION` block that defines `Init`,
+    `Next`, and `Spec`. It also flags any earlier line that mentions
+    `--algorithm` or `--fair`, even in a string or comment, because
+    `pcal.trans` translates the first such line. The gate cannot tell a stale
+    or hand-written translation from a fresh one, so re-translate anyway.
+    *(3)*
+    `--fair algorithm` only adds coarse process-level `WF_vars(Proc(self))`;
+    use `lbl:+` labels or explicit `SF_vars` below `END TRANSLATION` when
+    branches/guards flicker.
+  - *TLA+ prover escalation (`warpspec` / `TLC` -> `Apalache` -> `TLAPS`):* Exhaust
+    small-scope BFS (`warpspec check --tlc-ints` + baseline `TLC` sign-off) and
+    medium/large explicit bounds (`10^8`–`10^9` states in `warpspec`) +
+    `-simulate` first; escalate to symbolic `Apalache`
+    (`apalache-mc check --length=12`) only when wide integer/parameter domains
+    blow up explicit states, and to `TLAPS` (`Lean 4`/`Verus`) only when finite
+    node bounds cannot witness unbounded quorum or arithmetic laws.
+  - *`Quint`:* Start with fast concrete simulation
+    (`quint typecheck`, then `quint run --invariant=...` on a concrete instance module
+    `module spec_small { import spec(Nodes = Set("n1", "n2")).* from "./spec" }`, since bare
+    `const` without instantiation cannot execute!) before exhaustive `quint verify`.
 - **Mechanical TLA+ Refactoring Checklists:**
   - *Adding a state variable `v`:* Update all **five** places. A miss in `Init`
     or an `UNCHANGED` makes TLC stop with an error; a miss in `vars` or `TypeOK`
@@ -198,6 +334,73 @@ fails with exit `13`.
     (`pc[p] = "idle" /\ pc' = [pc EXCEPT ![p] = "mid_A"]`) and `A_Finish(p)`
     (`pc[p] = "mid_A" ...`), and add `pc` + local state to all other actions'
     `UNCHANGED` lists.
+
+### Execution Trace Validation (`warpspec conform` & `SpecTrace.tla`)
+
+Validate NDJSON logs emitted by integration, chaos, or deterministic-simulation
+tests (`SKILL.md` §5 Bridge #3) against `Init` and `[Next]_vars`:
+
+1. **Zero-boilerplate partial-state NDJSON / Apalache-ITF check (`warpspec conform`):**
+   Each line of `trace.jsonl` logs observed state fields (`{"leaseOwner": "n1", "storageEpoch": 1, "action": "GrantLease"}`
+   or `{"state": {...}, "action": "..."}`; omitted variables match any value, and
+   `{"#set": [...]}` / `{"#tup": [...]}` / `{"#map": [[k, v], ...]}` match
+   sets/tuples/functions unambiguously). `--hidden N` reconstructs up to `N`
+   unlogged internal steps between logged events, checking all `INVARIANT`s and
+   `[][A]_v` action `PROPERTY`s along every candidate path:
+   ```sh
+   timeout 60s warpspec conform FencedLease.tla FencedLease.cfg trace.jsonl --hidden 2 --tlc-ints --json
+   ```
+   Exit codes: `0` = conforms; `20` = first line matches no `Init` state; `21` =
+   transition mismatch (prints `--nearest` candidate spec states and per-variable
+   diffs); `22` = invariant or `[][A]_v` action property violated along the log.
+
+2. **Pure Java-TLC constrained trace check (`SpecTrace.tla` + `CommunityModules`):**
+   Use when `warpspec` is unavailable, when composing fused events via TLC's
+   `A \cdot B` (`-Dtlc2.tool.impl.Tool.cdot=true`), or as a reference TCB
+   cross-check (`timeout 60s java -cp tla2tools.jar:CommunityModules-deps.jar tlc2.TLC -config SpecTrace.cfg SpecTrace.tla`):
+
+```tla
+---- MODULE SpecTrace ----
+EXTENDS FencedLease, Json, Sequences, TLC
+
+CONSTANT TracePath
+Trace == ndJsonDeserialize(TracePath) \* 1-indexed Seq of logged JSON events
+VARIABLE l                            \* Cursor: 1 .. Len(Trace) + 1
+
+TraceInit == l = 1 /\ Init
+
+\* Constrain only logged fields; TLC nondeterministically reconstructs omitted state!
+MatchesEvent(ev) ==
+  /\ ("leaseOwner" \in DOMAIN ev) => leaseOwner' = ev.leaseOwner
+  /\ ("storageEpoch" \in DOMAIN ev) => storageEpoch' = ev.storageEpoch
+
+\* If one impl event fuses two spec steps, compose with `A \cdot B` (-Dtlc2.tool.impl.Tool.cdot=true).
+\* If impl logs no-op heartbeats/resends, allow `[Next]_vars` stuttering on those event kinds.
+TraceNext ==
+  /\ l <= Len(Trace)
+  /\ Next
+  /\ MatchesEvent(Trace[l])
+  /\ l' = l + 1
+
+\* Event log takes Len(Trace) transitions -> diameter = Len(Trace) + 1
+\* (use `diameter = Len(Trace)` if Trace[1] records Init rather than the first transition):
+TraceAccepted == TLCGet("stats").diameter - 1 = Len(Trace)
+====
+```
+
+Companion `SpecTrace.cfg` (TLC exits `10` if the `POSTCONDITION`
+`TraceAccepted` is false because TLC rejected the trace before `Len(Trace)`):
+```text
+CONSTANTS
+  Nodes = {"n1", "n2"}
+  MaxEpoch = 10
+  TracePath = "trace.ndjson"
+INIT TraceInit
+NEXT TraceNext
+INVARIANT TypeOK
+POSTCONDITION TraceAccepted
+CHECK_DEADLOCK FALSE \* trace intentionally halts at l = Len(Trace) + 1
+```
 
 ---
 
@@ -399,6 +602,20 @@ theorem cancel_preserves_valid (o o' : Order)
     `<thm>._native.native_decide.ax_*` axiom (`Lean.ofReduceBool` on older
     toolchains) that trusts native codegen and the C runtime; prefer `decide`
     (`decide +kernel`), `omega`, `grind`, or `bv_decide`.
+  - **Transitive statement closure (`Specs/` vs. `Proofs/` & fresh-kernel replay):**
+    A theorem statement is only as trustworthy as every non-`Prop` `def` and type
+    in its **transitive declaration closure**. `proof_gate.py --freeze` freezes
+    that closure (Rule 5) across every Lean file in the same run, together with
+    the instances, notations, and macros it uses and every `open`, `variable`,
+    `include`, `omit`, `import`, `attribute [instance]`, `macro_rules`, `elab`,
+    and `elab_rules` command. Pass `Specs/` and `Proofs/` to one run: importing
+    a local module the run does not scan fails the gate (`FV013`), and
+    `--freeze` refuses it. On multi-agent or security-critical Lean projects,
+    place trusted definitions and target theorem signatures (`Challenge`) in
+    read-only `Specs/` modules, put agent-authored proofs (`Solution`) in
+    `Proofs/` modules, and replay exported kernel terms via `lean4export` +
+    `leanprover/comparator` (or `lean4checker --fresh`, optionally sandboxed) so
+    verification never trusts `.olean` caches or Lake build plugins.
 
 ---
 

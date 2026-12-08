@@ -4,7 +4,7 @@ description: >-
   Test-driven development: red-green-refactor in vertical slices with
   behavioral tests at public seams. Use when building a feature or fixing a
   bug test-first.
-last_updated: 2026-11-15
+last_updated: 2026-12-06
 ---
 
 # Test-Driven Development (`tdd`)
@@ -24,11 +24,11 @@ oracles, and system-boundary fakes vs. banned internal mocks.
 Before writing the first test:
 
 1. **Align with repo vocabulary & decisions:** Read `GLOSSARY.md` /
-   `GLOSSARY-MAP.md` (in `docs/` or repo root, if present) and any governing
-   ADRs or spec sections touching the module. Test names, fixture builders, and
-   public interfaces must use canonical domain terms (never `Avoid:` synonyms)
-   and cite requirement/invariant IDs (`REQ-NNNN`, `INV-NNNN`) when the repo
-   tracks them.
+   `GLOSSARY-MAP.md` (in `docs/` or repo root, if present), `docs/DECISIONS.md`
+   (or ADRs), and governing capability spec sections touching the module. Test
+   names, fixture builders, and public interfaces must use canonical domain terms
+   (never `Avoid:` synonyms) and cite requirement/invariant IDs (`REQ-<cap>-NNNN`,
+   `INV-<cap>-NNNN`) when the repo tracks them.
 2. **Pin the fast single-slice command:** Check `AGENTS.md` or the project's
    build/test configuration for its single-file / single-case test filter
    command (e.g., `go test -run`, `cargo test`, `pytest -k`, `ctest -R`, `gradle

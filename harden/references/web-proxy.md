@@ -68,8 +68,25 @@ server {
 
     limit_conn perip 50;
     proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $remote_addr;   # overwrite, don't append client-supplied values
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Forwarded "";                   # strip RFC 7239 header unless minted here
+    # Strip spoofable identity, auth-subrequest, rewrite & mesh headers unconditionally:
+    proxy_set_header X-Forwarded-Client-Cert "";
+    proxy_set_header XFCC "";
+    proxy_set_header X-SSL-Client-Verify "";
+    proxy_set_header X-SSL-Client-S-DN "";
+    proxy_set_header X-SSL-Client-Cert "";
+    proxy_set_header X-Original-URL "";
+    proxy_set_header X-Rewrite-URL "";
+    proxy_set_header X-Auth-Request-User "";
+    proxy_set_header X-Auth-Request-Email "";
+    proxy_set_header X-Auth-Request-Groups "";
+    proxy_set_header X-User-Id "";
+    proxy_set_header X-Tenant-Id "";
+    proxy_set_header X-Envoy-Internal "";
+    proxy_set_header X-Envoy-External-Address "";
 
     location ~ /\.(?!well-known/) { deny all; }   # .git, .env, .htpasswd, editor swap files
     location ~* \.(bak|old|orig|sql|tar|gz|zip)$ { deny all; }
@@ -81,6 +98,15 @@ server {
 }
 ```
 
+- **Strip/overwrite spoofable identity & internal headers unconditionally:** Any
+  external client can send `X-Forwarded-Client-Cert`/`XFCC`, `X-SSL-Client-*`,
+  `X-Original-URL` / `X-Rewrite-URL` (framework route-override bypass!),
+  `X-Auth-Request-*`, `X-User-Id`, `X-Tenant-Id`, `X-Envoy-*`, `Forwarded`, or
+  `X-Real-IP`. Overwrite headers the proxy genuinely mints and blank the rest
+  (`proxy_set_header <Name> ""`). Because nginx `proxy_set_header` does not take
+  wildcards, keep this scrub list in `/etc/nginx/snippets/proxy-clean-headers.conf`,
+  `include` it in every proxied `location`, and reject any unminted
+  `X-SSL-Client-*` / `X-Auth-Request-*` / `X-Envoy-*` family in the backend.
 - **nginx `add_header` & `proxy_set_header` inheritance footgun:** Any child
   `location {}` block that defines even a single `add_header` (such as
   `add_header Cache-Control ...`) **silently drops all `server`-level
@@ -89,6 +115,17 @@ server {
   `proxy_set_header`! Put shared security/proxy headers in
   `/etc/nginx/snippets/` and `include` them in every `location` that adds custom
   headers — or enforce security headers centrally in the application middleware.
+- **Upstream mTLS off loopback/unix sockets:** Plain `http://` to an upstream is
+  acceptable **only** over `127.0.0.1`/`::1` or a permissioned Unix socket on the
+  same host. Whenever a backend lives across a network hop (LAN, VPC, container
+  overlay), authenticate both ends. Each nginx module has its own directives,
+  and both verify flags default to `off`:
+  - `proxy_pass https://`: `proxy_ssl_certificate`,
+    `proxy_ssl_certificate_key`, `proxy_ssl_trusted_certificate`,
+    `proxy_ssl_verify on`, `proxy_ssl_verify_depth 2`, `proxy_ssl_name`.
+  - `grpc_pass grpcs://`: `grpc_ssl_certificate`, `grpc_ssl_certificate_key`,
+    `grpc_ssl_trusted_certificate`, `grpc_ssl_verify on`,
+    `grpc_ssl_verify_depth 2`, `grpc_ssl_name`.
 - **Application-layer HTTP & parser hardening:** Reverse-proxy headers do not
   replace app-layer CSRF, hash-allowlisted CSP, BREACH-safe compression scoping,
   pre-KDF rate limiting, or fuzzing custom request/body parsers (`harden-build`).
@@ -110,10 +147,21 @@ server {
   requests with both `Content-Length` and `Transfer-Encoding`. Access
   control enforced only by a proxy `location` rule is one parser difference
   away from a bypass: enforce it in the app too.
-- **HTTP/2 and HTTP/3 floods.** Rapid Reset (CVE-2023-44487), CONTINUATION
-  floods (2024) and MadeYouReset (2025) all exhaust servers through stream
-  bookkeeping. Patching is the fix. Keep `http2_max_concurrent_streams` at
-  its default or lower and `keepalive_requests` finite.
+- **HTTP/2-to-HTTP/1.1 downgrade & gateway JSON-to-XML transcoding hazards:**
+  Translating edge `h2`/`h3` to upstream HTTP/1.1 introduces desync and bypass risks
+  when `:authority` differs from `Host`, lowercased HTTP/2 header names hit
+  case-sensitive legacy HTTP/1.1 checks, or folded headers parse differently — enforce
+  `:authority == Host`, keep strict header validation enabled, and speak end-to-end
+  `h2` where supported. Avoid gateway body transcoding (especially **JSON-to-XML**,
+  which turns JSON strings into XXE, entity-expansion bombs, or XPath injection on XML
+  backends; if unavoidable, disable DTDs/external entities and validate post-transcode).
+- **HTTP/2, HTTP/3 & gRPC/streaming timeouts:** Rapid Reset (CVE-2023-44487),
+  CONTINUATION floods (2024) and MadeYouReset (2025) all exhaust servers through stream
+  bookkeeping. Patching is the fix. Keep `http2_max_concurrent_streams` at its default
+  or lower and `keepalive_requests` finite. For gRPC/SSE/streaming routes, scope
+  bounded `grpc_read_timeout` and `grpc_send_timeout` (or `proxy_read_timeout`) per
+  `location` rather than raising global timeouts, cap `client_max_body_size` alongside
+  backend gRPC `MaxRecvMsgSize`, and propagate `grpc-timeout` deadlines.
 - **Cache deception and poisoning,** when a CDN or `proxy_cache` sits in
   front. If the cache decides by file extension or path while the app routes
   loosely, `/account/settings/x.css` returns the victim's page and the cache
@@ -173,9 +221,30 @@ server {
       request_body {
           max_size 10MB
       }
-      reverse_proxy 127.0.0.1:8080
+      reverse_proxy 127.0.0.1:8080 {
+          header_up X-Real-IP {remote_host}
+          header_up -Forwarded
+          header_up -X-Forwarded-Client-Cert
+          header_up -XFCC
+          header_up -X-SSL-Client-*
+          header_up -X-Original-URL
+          header_up -X-Rewrite-URL
+          header_up -X-Auth-Request-*
+          header_up -X-User-Id
+          header_up -X-Tenant-Id
+          header_up -X-Envoy-*
+      }
   }
   ```
+- **Identity-header scrubbing & upstream mTLS in Caddy:** Caddy 2.5+ ignores incoming
+  `X-Forwarded-For`/`Proto`/`Host` from untrusted peers (configure
+  `servers { trusted_proxies ... }` only behind a known CDN/LB), **but forwards every
+  other client header untouched** — strip `Forwarded`, `X-Forwarded-Client-Cert`/`XFCC`,
+  `X-SSL-Client-*`, `X-Original-URL`, `X-Rewrite-URL`, `X-Auth-Request-*`, `X-User-Id`,
+  `X-Tenant-Id`, and `X-Envoy-*` with `header_up -...` (prefix `*` wildcards work in
+  Caddy). Whenever the backend lives off loopback/unix sockets, proxy to `https://` with
+  `transport http` (`tls`, `tls_client_auth <cert> <key>`, `tls_trust_pool file <ca.pem>`,
+  and `tls_server_name <sni>`).
 - Rate limiting needs a plugin (`caddy-ratelimit`). Plugins mean a custom build,
   which is a supply-chain decision: pin it via `xcaddy` versions and checksums.
 

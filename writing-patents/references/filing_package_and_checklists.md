@@ -13,7 +13,7 @@ unconsidered prior art, or avoidable surcharges.
 - [2. Selecting the Filing Vehicle](#2-selecting-the-filing-vehicle)
 - [3. Provisional Application Procedure](#3-provisional-application-procedure)
 - [4. USPTO Filing Readiness Worksheet (`37 CFR 1.77(a)`)](#4-uspto-filing-readiness-worksheet-37-cfr-177a)
-- [5. Cover Note Template (`{slug}_cover_note.md`)](#5-cover-note-template-slug_cover_notemd)
+- [5. Cover Note Template (`<slug>_cover_note.md`)](#5-cover-note-template-slug_cover_notemd)
 - [6. Local Patent Center DOCX & `37 CFR 1.84` PDF Generation](#6-local-patent-center-docx--37-cfr-184-pdf-generation)
 
 ## 1. Stage 2 Deliverables
@@ -21,15 +21,15 @@ unconsidered prior art, or avoidable surcharges.
 Write every file to the session's private scratch or output directory or to a local path
 the user names (confidentiality gate in `SKILL.md`). A Stage 2 package is:
 
-* `{slug}_application.md`: the linted Markdown source of the application
+* `<slug>_application.md`: the linted Markdown source of the application
   (specification, claims, abstract, and the `# DRAWINGS` figure blocks).
-* `{slug}_cover_note.md`: review notes for the applicant or a practitioner
+* `<slug>_cover_note.md`: review notes for the applicant or a practitioner
   (template in section 5). It is never filed.
-* `{slug}_filing_worksheet.md`: filing data and docket (skeleton in
+* `<slug>_filing_worksheet.md`: filing data and docket (skeleton in
   section 4).
-* `{out_dir}/application.docx` and `{out_dir}/sections/*.docx`: the Patent
+* `<out-dir>/application.docx` and `<out-dir>/sections/*.docx`: the Patent
   Center upload files built by `export_uspto_docx.py`.
-* `{out_dir}/drawings.pdf`: the formal drawing sheets built by
+* `<out-dir>/drawings.pdf`: the formal drawing sheets built by
   `build_drawings_pdf.py`.
 
 ## 2. Selecting the Filing Vehicle
@@ -151,7 +151,7 @@ matters more than form.
    mechanism or that is about to be disclosed: a Stage 1 disclosure, design
    doc, manuscript, slide text, and existing figures. Do not interview for
    new content.
-3. **Assemble `{slug}_application.md`:** a level-1 title heading, then
+3. **Assemble `<slug>_application.md`:** a level-1 title heading, then
    `# DETAILED DESCRIPTION` holding the full text of the write-up. Add
    another section only when its content already exists.
 4. **Make only these edits:**
@@ -197,7 +197,7 @@ matters more than form.
    scope. An abstract is optional.
 3. Finish with the common steps below.
 4. **When a non-provisional follows:** keep the provisional's files under
-   `{slug}_prov_*` and `{out_dir}_prov/` so the later package does not
+   `<slug>_prov_*` and `<out-dir>_prov/` so the later package does not
    overwrite them. The non-provisional starts from the same text and
    changes: the cross-reference paragraph (it now claims the provisional's
    benefit), the prior-disclosure statement if anything was disclosed in
@@ -234,15 +234,15 @@ matters more than form.
    a common inventor and a reference to the provisional; and each later claim
    gets the provisional date only for what the provisional text as filed
    supports under `§ 112(a)`.
-7. **Deliver:** `{slug}_application.md`, `{out_dir}/application.docx` with
-   `{out_dir}/sections/`, `{out_dir}/drawings.pdf` when there are figures,
-   `{slug}_filing_worksheet.md`, and `{slug}_cover_note.md`. In the emergency
+7. **Deliver:** `<slug>_application.md`, `<out-dir>/application.docx` with
+   `<out-dir>/sections/`, `<out-dir>/drawings.pdf` when there are figures,
+   `<slug>_filing_worksheet.md`, and `<slug>_cover_note.md`. In the emergency
    variant, the cover note also lists the source documents used, the edits
    made, and what the follow-on filing should add.
 
 ## 4. USPTO Filing Readiness Worksheet (`37 CFR 1.77(a)`)
 
-Deliver `{slug}_filing_worksheet.md` from the skeleton below, filled by the
+Deliver `<slug>_filing_worksheet.md` from the skeleton below, filled by the
 rules in parts A to E. Never fabricate personal, corporate, or citation data;
 mark each unknown entry `{APPLICANT_FILL: ...}`. For a provisional, fill
 parts A (as cover sheet data), D, and E, list the inventors in part B, and
@@ -406,7 +406,7 @@ write "Not required for a provisional" under part C.
   `37 CFR 1.17(w)`; provisional and foreign priority dates do not count).
 * Calendar `3.5`, `7.5`, and `11.5`-year US maintenance fees after grant.
 
-## 5. Cover Note Template (`{slug}_cover_note.md`)
+## 5. Cover Note Template (`<slug>_cover_note.md`)
 
 The cover note carries everything a reviewer needs that cannot go in the filed
 documents. Keep every heading; write "None." under a heading with no entries.
@@ -467,7 +467,7 @@ Do **not** upload `assets/uspto_initial_filing_template_2025_08.docx` directly:
 the raw template contains `customXml/`, `<w:sdt>` drop-down content controls,
 and hidden non-allowlisted theme fonts (`Aptos`, `Helvetica`, etc.) that Patent
 Center rejects. Instead, build clean filing files from the linted
-`{slug}_application.md`: run the validation commands in `SKILL.md` in their
+`<slug>_application.md`: run the validation commands in `SKILL.md` in their
 order (lint, export, drawings), with `--mode provisional` and `--provisional`
 for a provisional. Before delivery, also run the law currency checker
 (command block of `SKILL.md`) and follow the "Law currency log" router

@@ -302,9 +302,7 @@ other receiving Office and any one-off USPTO closure by hand: the date
 printed on a USPTO or WIPO paper controls.
 
 ```bash
-python3 {skill_dir}/scripts/patent_docket.py \
-  --provisional-date {YYYY-MM-DD} --pct-date {YYYY-MM-DD} \
-  --today {YYYY-MM-DD}
+<skill-dir>/scripts/patent_docket.py --provisional-date <YYYY-MM-DD> --pct-date <YYYY-MM-DD> --today <YYYY-MM-DD>
 ```
 
 Other inputs are `--nonprovisional-date`, `--earliest-priority-date` (default:

@@ -4,7 +4,7 @@ description: >-
   Writes and triages Google Docs comments and suggested edits on technical
   documents. Use when reviewing a Google Doc or answering and resolving its
   comments. Not for code review.
-last_updated: 2026-11-24
+last_updated: 2026-12-06
 ---
 
 # Google Docs comments and review triage for technical documents
@@ -190,13 +190,17 @@ and overlapping points to existing threads.*
 
 ### Automated comment lint
 
-Run the bundled linter on staged JSON or Markdown batches before uploading (pass
-`--markdown-converted` when an upload helper converts Markdown inline syntax):
+Run the bundled linter **directly via its literal resolved path** (`#!/usr/bin/env
+-S python3 -P -B` — zero `VAR=val` or shell variables, zero `python3` prefix, zero
+`&&`/`;`/`|`/`cd &&` chaining; pass `--markdown-converted` when an upload helper
+converts Markdown inline syntax):
 
 ```bash
-python3 {skill_dir}/scripts/comment_lint.py staged_comments.json
-python3 {skill_dir}/scripts/comment_lint.py --mode triage \
-  --markdown-converted replies.json
+<skill-dir>/scripts/comment_lint.py staged_comments.json
+```
+
+```bash
+<skill-dir>/scripts/comment_lint.py --mode triage --markdown-converted replies.json
 ```
 
 Fix all reported errors and inspect advisory length (`> 60` words) or paragraph

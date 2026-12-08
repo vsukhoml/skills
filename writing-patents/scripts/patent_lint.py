@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Linter for Invention Disclosures and USPTO Patent Applications.
 
 Validates Stage 1 Invention Disclosures ('Method and Apparatus for Patent

@@ -1,11 +1,11 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """Collects Google Docs review-round deltas, staleness stages, and lint checks.
 
 Usage:
-  python3 review_round_collect.py collect [--lookback-days 3] [--output OUT]
-  python3 review_round_collect.py ack --doc URL_OR_ID [--refresh-live]
+  ./review_round_collect.py collect [--lookback-days 3] [--output OUT]
+  ./review_round_collect.py ack --doc URL_OR_ID [--refresh-live]
   [--defer-thread ID]
-  python3 review_round_collect.py watchlist --add URL_OR_ID [--deadline DATE]
+  ./review_round_collect.py watchlist --add URL_OR_ID [--deadline DATE]
 
 Authentication (read-only Google Drive v3, Docs v1, and Calendar v3 REST APIs):
   1. GOOGLE_OAUTH_ACCESS_TOKEN (or GOOGLE_ACCESS_TOKEN) environment variable
@@ -1787,7 +1787,7 @@ def _run_bundled_linters(
   for tab_id, md_path in tab_files.items():
     if doc_lint is not None:
       proc = subprocess.run(
-          [sys.executable, str(doc_lint), str(md_path)],
+          [sys.executable, '-P', '-B', str(doc_lint), str(md_path)],
           check=False,
           capture_output=True,
           text=True,
@@ -1802,7 +1802,7 @@ def _run_bundled_linters(
       }
     if diag_lint is not None:
       proc = subprocess.run(
-          [sys.executable, str(diag_lint), str(md_path)],
+          [sys.executable, '-P', '-B', str(diag_lint), str(md_path)],
           check=False,
           capture_output=True,
           text=True,

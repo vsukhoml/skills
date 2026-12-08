@@ -3,21 +3,25 @@ name: specs-readability
 description: >-
   Reviews code readability, comments, and docstrings in any language. Use when
   reviewing changed source files or auditing comments. Not for Markdown docs.
-last_updated: 2026-11-15
+last_updated: 2026-12-07
 ---
 
 # SPECS Readability & Documentation Review
 
 Reviews implementation source files (and embedded docstrings / module READMEs)
 for readability, high-signal comments, exact API contracts, plain international
-English, and SPECS governing-comment traceability.
+English, and SPECS governing-comment traceability. `code-review` applies this
+skill's Review Checklist in its standards axis, so do not run both on one diff;
+use this skill alone for a comment or docstring audit. Stay strictly inside
+contracts, naming/glossary fidelity, comment freshness, and public-seam
+traceability (do not duplicate functional bug or architecture review passes).
 
 ## Core Principles
 
 1. **Clarity over cleverness:** Code is read far more often than written. Control
    flow and state transitions must be obvious without mentally simulating tricks.
 2. **Codebase & glossary consistency:** Naming, formatting, and error idioms
-   must match the surrounding repository, `ADR-0001`, and canonical domain terms
+   must match the surrounding repository, `DEC-0001` (or `ADR-0001`), and canonical domain terms
    in `GLOSSARY.md` / `GLOSSARY-MAP.md` — repository consistency and ubiquitous
    language outrank personal preference.
 3. **Intent and invariants, never syntax:** Comments explain *why* a choice or
@@ -44,13 +48,13 @@ English, and SPECS governing-comment traceability.
 
 Inspect changed implementation files (`git diff --name-only` against the base
 branch, or user-specified paths). Skip generated code; route standalone
-`docs/**/*.md` specs, designs, and ADRs to `specs-grill` (if a module
+`docs/**/*.md` specs, designs, and decisions to `specs` (`references/grill.md`; if a module
 `README.md` is in scope, also check it against the `specs` Document Quality &
 Reviewability Standard).
 
 ### 2. Language-Aware Review
 
-Consult repository linters, `ADR-0001`, and `GLOSSARY.md` / `GLOSSARY-MAP.md`
+Consult repository linters, `DEC-0001` (or `ADR-0001`), and `GLOSSARY.md` / `GLOSSARY-MAP.md`
 first, then check language idioms:
 
 * **Go:** doc comments starting with the exported identifier name (`godoc`),
@@ -112,7 +116,7 @@ def verify_age(age_years: int) -> bool:
     Caller must pass a non-negative integer in whole years; negative values
     raise ValueError.
     """
-    # Governing: SPEC-0004, REQ-0002
+    # Governing: SPEC-0004, REQ-auth-0002
     if age_years < 0:
         raise ValueError(f"age_years must be >= 0, got {age_years}")
     return age_years >= 21
@@ -129,16 +133,23 @@ def verify_age(age_years: int) -> bool:
 * Keep any embedded usage example inside a docstring minimal (`<= 15` lines,
   contract call only, spaces not `\t`, straight ASCII, `<= 72` chars/line).
 
-### 4. Governing-Comment Traceability (SPECS Mandate)
+### 4. Governing-Comment Traceability (SPECS Mandate — Seam-Focused)
 
-In repositories using the SPECS traceability spine, every function or block
-implementing a normative requirement must carry `// Governing: SPEC-XXXX,
-REQ-YYYY` (using the language's comment syntax). Flag as **blocking** at the
-exact `file:line`:
+In repositories using the SPECS traceability spine, tests name the `REQ`/`INV`
+IDs they verify. For hardened specs (any spec without `track: lean`), also place `// Governing:
+SPEC-XXXX, REQ-<cap>-YYYY` (using the language's comment syntax) at **public
+seam entry points and non-obvious invariant enforcement blocks** — never demand
+repetitive tags on every trivial private helper, and never demand source tags
+for `track: lean` specs, whose citing tests are the trace. Respect declarative
+non-code/negative invariants (`Enforcement: gate:<name> | type-system |
+config:<path> | ci-gate | linker-script` in `spec.md`), which satisfy `SP008`
+without dummy source comments. Flag as **blocking** at the exact `file:line`:
 
-* Requirement-implementing code missing its governing comment.
-* Governing comments citing a deleted ID or a requirement whose behavior no
-  longer matches the code (drift).
+* Public seam or non-obvious invariant enforcement missing its governing comment
+  (for code-enforced `REQ`/`INV` items of a hardened spec, meaning any spec
+  without `track: lean`).
+* Governing comments citing a deleted ID (`SP007`) or a requirement whose
+  behavior no longer matches the code (drift).
 
 ### 5. Review Report Format
 
@@ -158,6 +169,8 @@ with all `file:line` locations listed:
 
 ## Review Checklist
 
+Table 1 lists the standard each changed comment and docstring must meet.
+
 | Verification item | Standard |
 | --- | --- |
 | Answer-first API contracts | Public interfaces state summary, caller preconditions, guarantees, units, and errors. |
@@ -165,5 +178,9 @@ with all `file:line` locations listed:
 | No syntax echoing | Inline comments state *why*, invariants, or units — never syntax narration. |
 | Line-above placement & width | Comments and docstring examples sit above code and stay within 72–80 columns. |
 | Comment freshness | Zero comments contradict current code paths. |
-| Traceability | Requirement-implementing blocks carry accurate `Governing: SPEC-XXXX, REQ-YYYY` tags. |
-| Codebase & glossary consistency | Idioms, docblock format, and domain names match `ADR-0001`, `GLOSSARY.md` (zero `Avoid:` synonyms), and project tooling. |
+| Traceability | Tests name the `REQ`/`INV` IDs they verify; on hardened specs (any spec without `track: lean`), public seams and non-obvious invariant guards also carry accurate `Governing: SPEC-XXXX, REQ-<cap>-YYYY` tags (`SP007`/`SP008`), respecting declarative non-code enforcement. |
+| Codebase & glossary consistency | Idioms, docblock format, and domain names match `DEC-0001`, `GLOSSARY.md` (zero `Avoid:` synonyms), and project tooling. |
+
+*Table 1: A comment that contradicts the code it describes is always a
+Blocking finding; Workflow step 5 sorts the other rows into Blocking or
+Advisory.*

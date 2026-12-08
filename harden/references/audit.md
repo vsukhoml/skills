@@ -30,19 +30,28 @@ values. Read it before first use on a new kind of host; it is short enough to
 review.
 
 ```sh
-# local
-sudo bash <skill-dir>/scripts/audit.sh > audit-$(hostname)-$(date +%F).txt
-# remote (sudo needs a TTY for its password prompt). Stage in a private mktemp dir under $HOME:
-D=$(ssh HOST 'umask 077; mktemp -d "$HOME/.harden-audit.XXXXXX"')
-scp <skill-dir>/scripts/audit.sh "HOST:$D/audit.sh"
-ssh -t HOST "umask 077; sudo bash '$D/audit.sh' > '$D/audit.txt'"
-scp "HOST:$D/audit.txt" . && ssh HOST "rm -rf '$D'"
+# local non-root (direct execution via #!/usr/bin/env bash; zero variables or chaining)
+<skill-dir>/scripts/audit.sh
+```
+
+```sh
+# local root (when full privilege is authorized)
+sudo <skill-dir>/scripts/audit.sh
+```
+
+```sh
+# remote (sudo needs a TTY; stage in a private mktemp dir under $HOME, never /tmp):
+ssh HOST 'umask 077; mktemp -d "$HOME/.harden-audit.XXXXXX"'
+scp -p <skill-dir>/scripts/audit.sh "HOST:<remote-dir>/audit.sh"
+ssh -t HOST "umask 077; chmod 700 '<remote-dir>/audit.sh'; sudo '<remote-dir>/audit.sh' > '<remote-dir>/audit.txt'"
+scp "HOST:<remote-dir>/audit.txt" .
+ssh HOST "rm -rf '<remote-dir>'"
 ```
 
 **Never stage the script or its report in `/tmp`.** A predictable path that
 root then executes in a world-writable directory is a local privilege
 escalation: another local user (or the intruder you are triaging) pre-creates
-the file and swaps its content before `sudo bash` runs. A report written
+the file and swaps its content before `sudo` runs it. A report written
 there with a default umask is also world-readable. The same applies to any
 helper you copy to a target.
 
@@ -275,9 +284,11 @@ not an agent.
 - **Flag diff on the host.** Run the script weekly and compare only the flag
   lines with the accepted baseline:
   ```sh
+  #!/usr/bin/env bash
   # /usr/local/sbin/harden-drift (root, mode 700), from a systemd timer with Nice=19
+  # Requires: install -D -m 0755 -o root -g root <skill-dir>/scripts/audit.sh /usr/local/lib/harden/audit.sh
   set -eu; umask 077; d=/var/lib/harden; mkdir -p "$d"
-  bash /usr/local/lib/harden/audit.sh 2>/dev/null | sed -n '/FLAGS SUMMARY/,$p' | sort > "$d/flags.new"
+  /usr/local/lib/harden/audit.sh 2>/dev/null | sed -n '/FLAGS SUMMARY/,$p' | sort > "$d/flags.new"
   [ -f "$d/flags.baseline" ] || cp "$d/flags.new" "$d/flags.baseline"
   diff -u "$d/flags.baseline" "$d/flags.new" || logger -p auth.warning -t harden-drift "audit flags changed: see $d/flags.new"
   ```

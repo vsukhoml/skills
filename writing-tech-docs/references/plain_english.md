@@ -62,7 +62,7 @@ and cause.*
 Run `doc_lint.py --words` to inspect the full automated replacement table:
 
 ```bash
-python3 {skill_dir}/scripts/doc_lint.py --words
+<skill-dir>/scripts/doc_lint.py --words
 ```
 
 ## Grammar

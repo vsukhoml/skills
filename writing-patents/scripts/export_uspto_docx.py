@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -P -B
 """USPTO Patent Center DOCX exporter and offline validator.
 
 Mode A exports a Stage 2 Markdown patent application draft into a clean Patent
