@@ -88,8 +88,8 @@ the riskiest assumption cheaply before committing engineering build capacity.
      device, or model fails or is uncertain. Never allow silent mutation of
      shared state, and keep human verification cheaper than manual execution.
    - **Clean Eng Boundary:** PRD owns *who, why, CUJs, P0–P2 scope, metrics,
-     rollout/kill criteria*; Engineering Design Doc (`specs`)
-     owns *architecture, schemas, protocols, invariants*.
+     rollout/kill criteria*; Engineering Design Doc (spec-driven development
+     outer loop) owns *architecture, schemas, protocols, invariants*.
 4. **Lock Instrumentation & Guardrails Pre-Build:**
    - Map `Goal -> Signal -> Metric` (HEART) + counter-metrics (latency, errors,
      trust/refusal rate, COGS/compute/memory budget). Assign an instrumentation

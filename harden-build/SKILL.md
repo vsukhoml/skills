@@ -61,7 +61,7 @@ Three rules govern everything below:
 | `-fstack-clash-protection` | Large stack frames or `alloca` jumping over the kernel stack guard page into the heap ( paired with `-Werror=vla`) | <0.5%. Probes each stack page on allocation. |
 | `-fPIE -pie` (exec) / `-fPIC -shared` (lib) | Fixed-address ROP/JOP gadgets; enables full ASLR for code and data | <1% on x86-64 / AArch64. |
 | `-Wl,-z,relro,-z,now` | GOT overwrite attacks (resolves all PLT symbols at startup and mmaps `.got` read-only) | Small startup cost on binaries linking >100 shared libraries; 0 steady-state cost. |
-| `-Wl,-z,noexecstack` | Shellcode execution on the stack (needed because one `.S` file missing `.note.GNU-stack` flips the whole binary to `RWE`) | 0. Pair with systemd `MemoryDenyWriteExecute=yes` (`harden` `references/host.md` §6). |
+| `-Wl,-z,noexecstack` | Shellcode execution on the stack (needed because one `.S` file missing `.note.GNU-stack` flips the whole binary to `RWE`) | 0. Pair with systemd `MemoryDenyWriteExecute=yes` (see the systemd service sandboxing in the Linux server hardening guidance). |
 | `-ftrivial-auto-var-init=zero` | Uninitialized stack variable info leaks and deterministic UAF/wild-pointer values | ~1%. (Not a substitute for `MSan` in CI.) |
 | `-D_GLIBCXX_ASSERTIONS` (libstdc++) or `-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST` (libc++) | Spatial out-of-bounds in `std::vector::operator[]`, `std::span`, `std::string_view`, `std::optional` — the largest real bug class in modern C++ | ~0.5–1.5%. Aborts cleanly on OOB instead of corrupting heap. |
 | `-fno-delete-null-pointer-checks -fno-strict-overflow` | Compiler deleting null checks after an earlier deref, or optimizing away signed-overflow checks as UB | ~0.5%. Add `-fno-strict-aliasing` on legacy C/C++ that type-puns via pointers instead of `memcpy`. |
@@ -102,7 +102,7 @@ LDFLAGS="-pie -flto=thin -fvisibility=hidden -fsanitize=cfi -fsanitize-trap=cfi 
   plus hardened `CGO_CFLAGS`/`CGO_LDFLAGS`.
 - **Native extensions** (wheels, Node addons, JNI): audit `.venv` /
   `node_modules` with `check-elf.sh`. Python interpreter entrypoint flags: see
-  `coding-python`.
+  the Python coding standards.
 - **Reproducible builds:** digest-pinned toolchains, `SOURCE_DATE_EPOCH`, path
   remapping, deterministic `build-id`; re-run functional and failure-path tests
   against the final stripped, LTO, CFI-trapped binary, not the sanitizer build.
@@ -224,7 +224,8 @@ eliminates entire classes of catastrophic bugs permanently.
 This section covers the release-gate view: which proofs to wire into CI next to
 sanitizers and fuzzers. For writing the specification itself, choosing a tool,
 templates, non-vacuity and saboteur gates, and the `proof_gate.py` loophole
-check, use the `formal-verification` skill.
+check, use the formal-verification guidance (model checking and proofs: TLA+,
+Alloy, Lean, Dafny, Kani).
 
 ### Target Selection (Where Formal Methods Pay Off)
 
@@ -288,7 +289,8 @@ $$\text{EV} = P(\text{subtle high-impact bug}) \times \text{Blast Radius} - \tex
      protocols.
    - **Low EV (stay quiet):** Internal CRUD glue, CLI wrappers, or stateless
      formatting code where compiler flags + unit tests + standard linters suffice.
-3. **Ask before installing, and use supply-chain-safe install commands (`harden-supply-chain`):**
+3. **Ask before installing, and use supply-chain-safe install commands (see
+   the supply-chain security guidance on verified downloads):**
    - Never install packages without explicit user consent, and **never suggest
      unverified `curl ... | sh`**.
    - Prefer signed OS packages (`apt` / `dnf`), `--locked` Cargo installs, or

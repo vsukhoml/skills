@@ -1,9 +1,9 @@
 ---
 name: marketing
 description: >-
-  Marketing execution: page and ad copy, social content, SEO, AI-answer
+  Marketing execution: page/ad copy, social content, SEO, AI-answer
   visibility, paid campaigns, referrals, promotions. Use to write, plan, or
-  review marketing. Not for positioning (use product-management).
+  review it. Not for positioning (use product-management guidance).
 last_updated: 2026-12-05
 ---
 
@@ -17,13 +17,13 @@ them wrong.
 
 ## Core Rules
 
-1. **Inputs before output.** Marketing work rests on four things the
-   `product-management` skill produces
-   (`references/gtm_and_market_entry.md` there): the **ICP with
-   disqualifiers**, the **positioning statement**, the **proof ledger** with
-   permission statuses, and **sourced competitor facts**. If one is missing,
-   ask for it or draft with a visible placeholder such as `[proof needed]`.
-   Never invent a customer, a number, a quote, or a competitor fact.
+1. **Inputs before output.** Marketing work rests on four things produced by
+   the product-management guidance on go-to-market, market entry, and
+   commercial evidence: the **ICP with disqualifiers**, the **positioning
+   statement**, the **proof ledger** with permission statuses, and **sourced
+   competitor facts**. If one is missing, ask for it or draft with a visible
+   placeholder such as `[proof needed]`. Never invent a customer, a number, a
+   quote, or a competitor fact.
 2. **Claim only what the sources allow.** A public asset uses only `Public`
    proof, only shipped behavior, and competitor statements only with a source
    and a date. No roadmap item appears as available.
@@ -84,8 +84,8 @@ best comparable period or a benchmark the user supplies; otherwise
 - Leak at visit -> lead: a page or offer problem. First-screen check, copy.
 - Leak at lead -> customer: follow-up speed, sales path, positioning, price.
   Check response time to leads before blaming lead quality.
-- Leak at activation or retention: a product problem; hand to
-  `product-management`, and do not buy more traffic.
+- Leak at activation or retention: a product problem; hand to the
+  product-management guidance, and do not buy more traffic.
 
 Five problems ranked equally change nothing. Other findings are listed below
 the bottleneck, explicitly secondary. Read small numbers by the rules in
@@ -131,10 +131,13 @@ idea as a question for the author instead.
 ## Composition & Handoffs
 
 - **Who to sell to, positioning, proof ledger, launch plan, win/loss:**
-  `product-management`.
-- **Store listings, privacy labels, licensing, policy pages:** `specs-gtm`.
-- **Building the page, calculator, or referral flow:** `ui`, `coding-html`,
-  `coding-css`, and the language skill; `api-design` and `data-modeling` for
-  referral ledgers; `specs-telemetry` for the events the measures need.
-- **Prose polish of long-form pieces:** `writing-tech-docs` rules on plain
-  sentences apply; its document structures do not.
+  product-management guidance (positioning, PRDs, roadmaps, launches).
+- **Store listings, privacy labels, licensing, policy pages:** go-to-market
+  engineering requirements (privacy, licensing, SLOs, store submission).
+- **Building the page, calculator, or referral flow:** UI design and review
+  guidance and the project's HTML, CSS, and language coding standards; API
+  design guidance (endpoints, error contracts) and data-modeling and storage
+  guidance (schemas, migrations) for referral ledgers; telemetry design
+  guidance (logging, metrics, tracing) for the events the measures need.
+- **Prose polish of long-form pieces:** the technical-writing guidance's
+  rules on plain sentences apply; its document structures do not.

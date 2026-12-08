@@ -36,7 +36,8 @@ Human vision parses spatial clusters **before** reading borders or labels:
    Separate groups using the lightest mechanism that makes structure unambiguous:
    1. **Whitespace & proximity** (zero visual clutter — try first!).
    2. **Shared alignment axis** (clean vertical/horizontal rail).
-   3. **Subtle OKLCh surface step** (`bg_surface` vs `bg_canvas` per `ui-colors`).
+   3. **Subtle OKLCh surface step** (`bg_surface` vs `bg_canvas` per the
+      color-system guidance).
    4. **1 px hairline divider or border** (only when dense rows/panes sit tight or
       under OS high-contrast mode).
    * **Ban "Box-in-Box-in-Box" nesting:** Never wrap a bordered table inside a
@@ -45,7 +46,8 @@ Human vision parses spatial clusters **before** reading borders or labels:
    * Controls (buttons, editable cells, clickable cards, comboboxes) must share a
      consistent affordance vocabulary distinct from read-only status pills and
      section headers; borderless/ghost buttons need **`>= 8–12 px` clearance** so
-     adjacent targets never blur together (`ui-ergonomics`).
+     adjacent targets never blur together (task-ergonomics guidance: user
+     journeys, interaction cost).
 
 ---
 
@@ -57,14 +59,15 @@ Human vision parses spatial clusters **before** reading borders or labels:
      onto shared layout rails.
    * **Header-to-data rail lock:** Table column headers **must** share the exact
      alignment of their cells (`start`-aligned for text/IDs/statuses; `end`- or
-     decimal-aligned for quantities, prices, latencies, and percentages per
-     `ui-typography`).
+     decimal-aligned for quantities, prices, latencies, and percentages per the
+     typography and Unicode text guidance).
    * **Optical vs. geometric centering:** Icons with asymmetric mass (play triangle
      `▶`, back chevron `‹`, external-link arrow `↗`) or mixed icon+text buttons
      need slight optical padding balance — and cap-height/alphabetic-baseline
-     text-box trimming (`ui-typography`, e.g., `text-box: trim-both cap alphabetic`)
-     — so they *look* centered inside hit boxes rather than riding font leading.
-2. **Visual Order == Logical Order (`ui-accessibility`):**
+     text-box trimming (typography guidance, e.g., `text-box: trim-both cap
+     alphabetic`) — so they *look* centered inside hit boxes rather than riding
+     font leading.
+2. **Visual Order == Logical Order (accessibility guidance, WCAG 2.2 AA):**
    * Reading order (top-to-bottom, `start`-to-`end`) **must** match the underlying
      widget/DOM tree and keyboard `Tab`/arrow traversal order. Never fix a visual
      placement bug by detaching visual coordinates (`order`, reverse-direction,
@@ -92,7 +95,7 @@ tmux panes, and users zoom to `200%`:
      or the toolkit's single-line mode) only where the row around it can reflow;
      under `200%` text scale or a long translation, a wrapped label still beats
      a clipped one.
-2. **Master-Detail & User-Resizable Split Panes (`ui-ergonomics`):**
+2. **Master-Detail & User-Resizable Split Panes (task-ergonomics guidance):**
    * For high-frequency triage/inspection workflows (logs, mail, issues, traces,
      file trees, DB browsers), prefer a **side-by-side Master-Detail / Inspector
      split** on wide containers (`>= 900–1,000 px` or `>= 120` TUI cols) so clicking
@@ -111,7 +114,7 @@ tmux panes, and users zoom to `200%`:
      so controls preserve hit targets while text shrinks, `flex-wrap: wrap` on
      crowded toolbars/navs, `max-inline-size: 100%` on media), and keep genuinely
      2D overflow (wide tables, maps, diagrams) inside a keyboard-focusable, labeled
-     scroll container (`ui-accessibility`).
+     scroll container (accessibility guidance).
    * Whenever horizontal tabs, chips, or wide columns can overflow, show an explicit
      affordance (clipped half-item peek, scroll buttons, column-count badge, or
      subtle **alpha edge mask** — e.g., `mask-image: linear-gradient(...)` / native
@@ -150,8 +153,8 @@ Interfaces break silently outside English unless geometry flexes by construction
      prefer **top-aligned form labels** over narrow fixed-width left label columns
      whenever localization is in scope.
    * When truncation is unavoidable inside dense cells/trees, always provide a
-     keyboard- and pointer-reachable full-value path (`ui-typography`,
-     `ui-accessibility`).
+     keyboard- and pointer-reachable full-value path (typography and
+     accessibility guidance).
 2. **Author in Logical Coordinates (`Start` / `End`, `Inline` / `Block`):**
    * Use toolkit-native logical flow directions (`start`/`end`, `leading`/`trailing`,
      `inline-start`/`inline-end` — never raw `left`/`right` for layout padding,

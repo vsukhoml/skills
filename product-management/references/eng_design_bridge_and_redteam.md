@@ -14,7 +14,7 @@ high-stakes PRDs and strategy proposals.
 <a id="part-1-bridging-an-engineering-design-doc-to-product-readiness"></a>
 ## Part 1: Bridging an Engineering Design Doc to Product Readiness
 
-An engineering design doc (RFC, technical design doc, or `specs` `design.md`) answers
+An engineering design doc (RFC, technical design doc, or spec-driven development `design.md`) answers
 *"how will we build it?"* A product argument answers *"why will a specific group
 change what they do today, and how will we know?"* In engineering-led teams,
 bridge that gap collaboratively rather than rejecting the doc for format.

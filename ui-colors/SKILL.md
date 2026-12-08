@@ -96,9 +96,10 @@ Components **never** reference raw hex/RGB literals or hue-named primitives
     `text_*` token to a background fill; when themes adjust border subtlety,
     borrowed text breaks silently.
   * **One filled primary action per view:** Reserve `accent_solid` background fill
-    for the view's single primary action (`ui-ergonomics`); peer secondary
-    controls stay neutral/outlined, and calm `0`-exception dashboard states stay
-    neutral so real anomalies command 100% of chroma!
+    for the view's single primary action (task-ergonomics guidance: user
+    journeys, interaction cost); peer secondary controls stay neutral/outlined,
+    and calm `0`-exception dashboard states stay neutral so real anomalies
+    command 100% of chroma!
 
 ---
 
@@ -166,9 +167,9 @@ for alpha blending or worst-case translucent backdrop):
 * **Fixing a failing pair:** Adjust **OKLCh Lightness $L$** while holding $(C, h)$
   fixed (clamping $C$ if $L$ nears `0` or `1`), then re-run
   `scripts/oklch_palette.py check` to prove the rendered sRGB bytes pass.
-* **Redundant cue rule (`ui-accessibility`):** Never encode status, diff polarity,
-  or validation failure by color alone — pair with an icon, +/- sign, badge
-  label, or pattern.
+* **Redundant cue rule (accessibility guidance, WCAG 2.2 AA):** Never encode
+  status, diff polarity, or validation failure by color alone — pair with an
+  icon, +/- sign, badge label, or pattern.
 
 ---
 

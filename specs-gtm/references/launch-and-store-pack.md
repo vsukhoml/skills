@@ -49,8 +49,9 @@ Present a **Go / No-Go Gap Table** separating:
 *Table 1: Every public claim needs evidence that exists before launch.*
 
 A claim that a store's metadata policy forbids outright is `BLOCKING`, not
-`DRIFT`. For launch and sales assets beyond the listing, the
-`product-management` skill's claims readiness review applies the same checks.
+`DRIFT`. For launch and sales assets beyond the listing, the claims readiness
+review in the product-management guidance (customer proof ledger) applies the
+same checks.
 
 ## 3. Generate Version-Controlled Governance & Store Artifacts
 

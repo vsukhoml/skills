@@ -171,7 +171,7 @@ computation, and PCT filing steps).
     is no geographic limit. A sale by the inventor less than one year before
     the effective filing date falls under the `35 U.S.C. § 102(b)(1)`
     exceptions. A sale that keeps the invention confidential still counts
-    (*Helsinn v. Teva*, 2019). Used by the `discovering-inventions` skill for
+    (*Helsinn v. Teva*, 2019). Used by the invention-discovery workflow for
     its date gate.
   * Source: `MPEP § 2152.02(d)` [R-07.2022],
     `uspto.gov/web/offices/pac/mpep/s2152.html`.

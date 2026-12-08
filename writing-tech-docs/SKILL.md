@@ -48,12 +48,12 @@ Match how strictly you apply the rules to the task and document ownership:
     intact. Leave untouched sections alone, verify preservation with
     `--compare`, and report structural defects instead of reorganizing
     unprompted.
--   **Review and comment:** Follow [Reports](#reports), loading
-    `tech-docs-comments` (`Review` mode) for Google Docs comments and
+-   **Review and comment:** Follow [Reports](#reports), loading the Google
+    Docs comment guidance (`Review` mode) for Google Docs comments and
     suggestions.
--   **Incoming comment triage:** Load `tech-docs-comments` in Triage mode to
-    address open threads, protect anchors, and resolve selectively. Contribute
-    design context on `@person` threads when helpful.
+-   **Incoming comment triage:** Load the Google Docs comment guidance in
+    Triage mode to address open threads, protect anchors, and resolve
+    selectively. Contribute design context on `@person` threads when helpful.
 
 ### Steps
 
@@ -77,12 +77,13 @@ Match how strictly you apply the rules to the task and document ownership:
     alone conveys the result (R4, R17). On existing documents without a
     restructuring request, keep existing headings and section order and note
     structural defects for the report.
-4.  **Write or revise sections:** Route each block via Table 3, load
-    `tech-docs-diagrams` when boundaries or multi-actor flows appear (R11), and
-    apply R1 to R24 and [Open items](#open-items). In Write mode or requested
-    restructuring, convert misfit blocks to the right container and move raw
-    data to an appendix. Load [examples](references/examples.md) when
-    calibrating `[Open: ...]`, DRY (R4), or option-table (R24) rewrites.
+4.  **Write or revise sections:** Route each block via Table 3, load the
+    diagram guidance (Mermaid, Graphviz) when boundaries or multi-actor flows
+    appear (R11), and apply R1 to R24 and [Open items](#open-items). In Write
+    mode or requested restructuring, convert misfit blocks to the right
+    container and move raw data to an appendix. Load
+    [examples](references/examples.md) when calibrating `[Open: ...]`, DRY
+    (R4), or option-table (R24) rewrites.
 5.  **Polish language and clarity:** Apply R25 to R32 across extra editing
     passes so every sentence is plain, literal, and effortless to scan. Load the
     [plain English guide](references/plain_english.md) when simplifying dense
@@ -200,9 +201,9 @@ asked for a full copy-edit, order contract and decision defects before
 structure, and report repeated patterns once.
 
 For offline Markdown or chat reviews, cite rule IDs, quote the text, and propose
-a fix or question. For Google Docs reviews, follow `tech-docs-comments`
-(`Review` mode: 1-to-2-sentence Suggesting edits with reason notes, or compact
-prefixed comments without repeating quotes or internal rule IDs).
+a fix or question. For Google Docs reviews, follow the Google Docs comment
+guidance (`Review` mode: 1-to-2-sentence Suggesting edits with reason notes, or
+compact prefixed comments without repeating quotes or internal rule IDs).
 
 ## Format selection
 
@@ -292,10 +293,10 @@ variety.*
     summary trade-offs to 2 or 3 effective digits, and sort rows
     deterministically. Never build `(optional ID, name, prose explanation)`
     tables: use lists or sections instead.
--   **R11. Diagrams from source code:** Load `tech-docs-diagrams` when a section
-    covers component or trust boundaries, branching or cyclic flows, or 3 or
-    more interacting actors. Insert, format, and embed source-backed diagrams in
-    Markdown and Google Docs per `tech-docs-diagrams` (D1 to D11).
+-   **R11. Diagrams from source code:** Load the diagram guidance when a
+    section covers component or trust boundaries, branching or cyclic flows, or
+    3 or more interacting actors. Insert, format, and embed source-backed
+    diagrams in Markdown and Google Docs per the diagram guidance (D1 to D11).
 -   **R12. A frame for each block:** Introduce each list, table, diagram, and
     code block with a complete sentence stating its purpose. Omit frames that
     merely repeat the heading above and note the lint finding in the report.
@@ -531,8 +532,8 @@ Verify these 7 semantic checks after running `doc_lint.py`:
     scenarios are covered, option tables include criteria favoring competitors
     without bias, and open items stay undecided in body prose.
 5.  **Diagrams and containers (R9 to R11):** Parallel items, conditional logic,
-    and source-backed diagrams (checked with `tech-docs-diagrams` D1 to D11) use
-    their lowest-effort container.
+    and source-backed diagrams (checked with the diagram guidance, D1 to D11)
+    use their lowest-effort container.
 6.  **Active obligation owners (R7, R14, R30, R32):** Every obligation names its
     actor without stagecraft, negative contrasts, or solution-framed problems.
 7.  **Plain words and overloaded jargon (R25 to R28):** Concepts use one term

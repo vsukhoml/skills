@@ -93,7 +93,7 @@ Load **only** the reference matching the user's active stage or task:
 | **3. Build & Launch Readiness** | Execution, pre-mortem, dogfood, launch & Responsible AI / safety gates, AI evals, experiments | Risk-first sequencing, Tigers/Elephants pre-mortem, autorater calibration, SRM gate, **Launch Plan** + Readiness Checklist | [Stage 3](references/lifecycle_stages.md#stage-3-build--launch-readiness) + [Templates](references/templates_and_metrics.md#8-launch-readiness-checklist); add [GTM & Market Entry, Part 7](references/gtm_and_market_entry.md#part-7-customer-proof--claims-readiness) when the launch makes public claims |
 | **4. Live Growth, Funnel & Drift** | Existing product, flat adoption, check-in, roadmap, OKRs | 6-stage distinct-user funnel, retry de-duplication, 11-signal **Drift Check-In**, value-per-effort roadmap ranking + Trade-Off Table, **OKR** authoring and scoring | [Stage 4](references/lifecycle_stages.md#stage-4-growth--driving-existing-products) + [Templates](references/templates_and_metrics.md); for a sales-led product with flat or falling deal conversion, add [GTM & Market Entry, Part 5 (win/loss)](references/gtm_and_market_entry.md#part-5-winloss-analysis) |
 | **5. Pivot & Deprecation (EOL)** | Stagnant product, legacy migration, sunsetting, "turn down X" | Forward-ROI audit, value vs. execution failure split, **Reverse-Launch EOL Plan** (dependents, migration tools, brownouts, off-switch) | [Stage 5](references/lifecycle_stages.md#stage-5-evolution-pivot--deprecation-eol) + [Templates](references/templates_and_metrics.md) |
-| **Eng Design -> Product Bridge** | Engineer's design doc (RFC, technical design doc, `specs`), Eng/PM deadlock | 13-dimension Product Readiness gap table, companion Product Brief, Decision-Maker Memo for Eng/PM deadlock, 3-pattern coaching note | [Eng Bridge & Red-Team](references/eng_design_bridge_and_redteam.md#part-1-bridging-an-engineering-design-doc-to-product-readiness) |
+| **Eng Design -> Product Bridge** | Engineer's design doc (RFC, technical design doc, spec-driven development design), Eng/PM deadlock | 13-dimension Product Readiness gap table, companion Product Brief, Decision-Maker Memo for Eng/PM deadlock, 3-pattern coaching note | [Eng Bridge & Red-Team](references/eng_design_bridge_and_redteam.md#part-1-bridging-an-engineering-design-doc-to-product-readiness) |
 | **Multi-Lens Red-Team Critique** | "Challenge/roast/review this PRD or strategy", high-stakes bet | 4 parallel cold-context subagent lenses, convergence severity (`MUST-FIX`), explicit `DECISION POINTS`, Top 5 Hypotheses | [Eng Bridge & Red-Team](references/eng_design_bridge_and_redteam.md#part-2-isolated-multi-lens-red-team-mode) |
 
 ## Artifact Selection by Reversal Cost
@@ -160,19 +160,22 @@ invented number that looks decisive is worse than a stated gap.
 - **Workspace & internal grounding:** Use available document, wiki,
   issue-tracker, and repository-search tools to ground drafts in prior PRDs,
   bug clusters, and glue-script workarounds.
-- **Document clarity & comments:** Use `writing-tech-docs` (and
-  `tech-docs-comments` for Google Docs threads) to lint prose and tables.
+- **Document clarity & comments:** Use the technical-writing guidance's plain
+  English and doc lint rules (and the Google Docs comment and suggestion
+  guidance for Google Docs threads) to lint prose and tables.
 - **Marketing execution:** Hand the ICP, positioning statement, proof ledger,
-  and competitor facts to `marketing` for page and ad copy, SEO, paid plans,
-  referral and viral loops, promotions, and events.
+  and competitor facts to the marketing execution guidance for page and ad
+  copy, SEO, paid plans, referral and viral loops, promotions, and events.
 - **Engineering specs & architecture:** Keep PRDs implementation-agnostic; hand
-  off *how*, interfaces, and invariants to `specs` (Explore, Grill, and Decide
-  modes) and `dev-loop`.
-- **Commercial, privacy & store gates:** Run `specs-gtm` for external SaaS,
-  mobile app stores, SPDX licensing, and GDPR/SOC 2 architecture constraints.
-  It audits store-listing and policy claims against the code; the claims
-  readiness review in the GTM reference audits launch and sales assets against
-  the proof ledger. Run both for a public launch.
+  off *how*, interfaces, and invariants to the spec-driven development outer
+  loop (exploring options, grilling specs, logging decisions) and the inner
+  loop (gated code waves, DAG slices).
+- **Commercial, privacy & store gates:** Run the go-to-market engineering
+  requirements review for external SaaS, mobile app stores, SPDX licensing,
+  and GDPR/SOC 2 architecture constraints. It audits store-listing and policy
+  claims against the code; the claims readiness review in the GTM reference
+  audits launch and sales assets against the proof ledger. Run both for a
+  public launch.
 
 ## References
 

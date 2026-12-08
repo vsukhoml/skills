@@ -15,8 +15,8 @@ A host can be closed to scanners and wide open to the next row.
 | Malicious or compromised neighbor (same L2, VPC or bridge) | A private address | Unauthenticated internal services, plaintext sniffing | `references/services.md` rules 3 and 6, `references/firewall.md` |
 | Thief of an admin credential or laptop | An SSH key, VPN peer key, or session | Log in as the admin, wait for sudo | `references/ssh.md` §3 and `references/vpn-admin-plane.md`, `references/host.md` §3 |
 | Control-plane attacker | A cloud, DNS, registrar or Git account | Console, snapshot, certificate issuance, signed malicious release | `references/control-plane.md` |
-| Supply-chain attacker | A dependency, action, image or installer you pull | Runs with your privileges at build or install time | `harden-supply-chain`, `harden-build` |
-| Web attacker with an account | A login and the app's HTTP API | Other users' objects, SSRF, session and cache tricks | `web-hardening` |
+| Supply-chain attacker | A dependency, action, image or installer you pull | Runs with your privileges at build or install time | supply-chain security guidance (verified downloads, lockfiles, signing, CI), release binary hardening guidance (compiler and linker flags, ELF checks, fuzzing) |
+| Web attacker with an account | A login and the app's HTTP API | Other users' objects, SSRF, session and cache tricks | web-app security guidance (headers, CSP, CSRF, sessions) |
 | Former insider | Access nobody removed | Uses it | `references/control-plane.md` §4 |
 | Hostile content on the target | Text the agent reads | Steers the agent | `SKILL.md` Operator Safety |
 
@@ -39,5 +39,6 @@ These skills do not assess the following. If one is present, list it under
   kernel lockdown and disk encryption.
 - **Windows, macOS and BSD hosts,** network appliances, and hypervisor
   hardening (libvirt/Proxmox/ESXi) beyond what the audit script reports.
-- **Application logic** beyond what `web-hardening` and `harden-build` cover.
-  A penetration test or code review is a different engagement.
+- **Application logic** beyond what the web-app security guidance and the
+  release binary hardening guidance cover. A penetration test or code review
+  is a different engagement.

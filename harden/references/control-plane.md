@@ -21,7 +21,7 @@ under **Not assessed** until it has been checked.
 - **API tokens are scoped and expiring.** One token per tool (Terraform, DNS
   updater, backup job), limited to the project and to the verbs it needs.
   Read-only where possible. No account-wide token on a server or in CI: use
-  OIDC federation from CI (`harden-supply-chain` §4).
+  OIDC federation from CI (see the supply-chain security guidance on CI/CD).
 - **The instance's own role** (AWS instance profile, GCP service account, Azure
   managed identity) is the credential an SSRF or RCE inherits. Give it only
   the buckets, queues and secrets this host uses. No `*` actions, no IAM
@@ -107,9 +107,9 @@ hcloud firewall list; hcloud server list -o columns=name,ipv4,ipv6     # is ever
 
 ## 3. Source repository and CI
 
-`harden-supply-chain` covers what CI *runs*. This is about who can change what
-CI builds. A signature proves which pipeline built an artifact. It says
-nothing about whether the commit should have been built.
+The supply-chain security guidance covers what CI *runs*. This is about who
+can change what CI builds. A signature proves which pipeline built an
+artifact. It says nothing about whether the commit should have been built.
 
 - **Organization:** require 2FA (passkeys or hardware keys for owners), SSO
   where available, and few owners. Review outside collaborators, deploy keys,
@@ -138,7 +138,8 @@ nothing about whether the commit should have been built.
   GitHub Apps or OIDC for automation. Enable secret scanning + push protection
   **and auto-enable both on all new repositories at the organization level**.
 - **Protected environments** for release and deploy, with required reviewers
-  and a tag pattern (`harden-supply-chain` `references/github-actions.md`).
+  and a tag pattern (see the GitHub Actions workflow hardening in the
+  supply-chain security guidance).
 
 Check:
 

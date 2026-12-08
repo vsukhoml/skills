@@ -15,7 +15,7 @@ numbers. A practice cited to WM is a drafting convention, not a USPTO rule.
 - [1. Step 1: Build the Claim-to-Figure-to-Specification Matrix](#1-step-1-build-the-claim-to-figure-to-specification-matrix)
 - [2. Official `37 CFR 1.77(b)` Specification Arrangement & Formatting](#2-official-37-cfr-177b-specification-arrangement--formatting)
 - [3. Detailed Description Requirements (`35 U.S.C. § 112(a)`)](#3-detailed-description-requirements-35-usc--112a)
-- [4. Adapting `writing-tech-docs` to USPTO Law & Zero "Patent Profanity"](#4-adapting-writing-tech-docs-to-uspto-law--zero-patent-profanity)
+- [4. Adapting Technical-Writing Rules to USPTO Law & Zero "Patent Profanity"](#4-adapting-technical-writing-rules-to-uspto-law--zero-patent-profanity)
 - [5. USPTO Drawings Guide (`37 CFR 1.81, 1.83, 1.84`)](#5-uspto-drawings-guide-37-cfr-181-183-184)
 - [6. Abstract of the Disclosure (`37 CFR 1.72(b)` & MPEP § 608.01(b))](#6-abstract-of-the-disclosure-37-cfr-172b--mpep--60801b)
 
@@ -383,11 +383,11 @@ are in `stage2_claims_and_eligibility.md`):
   replacements. Accept only under the section 4 exception, or when the word
   describes a baseline or a data dependency, not an embodiment feature.
 
-## 4. Adapting `writing-tech-docs` to USPTO Law & Zero "Patent Profanity"
+## 4. Adapting Technical-Writing Rules to USPTO Law & Zero "Patent Profanity"
 
-Borrow `writing-tech-docs` clarity rules for international/PCT translation
-safety while enforcing **patent-law rules for Stage 2 prose (retentions and
-inversions)**:
+Borrow the clarity rules of the technical-writing guidance (plain English, doc
+lint rules) for international/PCT translation safety while enforcing
+**patent-law rules for Stage 2 prose (retentions and inversions)**:
 
 * **Keep `R7, R13, R14, R16, R25-R27, R29-R32`:** Use `15-25`-word active-voice
   sentences in Specification prose (`"checkpoint engine 102 computes..."`),

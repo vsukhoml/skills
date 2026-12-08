@@ -42,7 +42,7 @@ jumping — almost every modern UI proportional font (`SF Pro`, `Inter`, `Segoe 
 | **Qt (`QFont` — Qt 6.7+)** | `font.setFeature(QFont::Tag("tnum"), 1); font.setFeature(QFont::Tag("zero"), 1);` |
 | **GTK / Pango (`Linux`)** | Pango attribute `font-features="tnum=1, zero=1"` (`pango_attr_font_features_new("tnum=1")`) |
 | **Windows (`WinUI` / `WPF` / `DirectWrite`)** | `Typography.NumeralAlignment="Tabular" Typography.SlashedZero="True"` / `DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES` |
-| **Native GPU / C / C++ / Rust (`HarfBuzz` / `cosmic-text` / `parley`)** | Pass `hb_feature_from_string("tnum", -1, &feat)` during glyph shaping; cache shaped glyph runs (`ui-performance`) |
+| **Native GPU / C / C++ / Rust (`HarfBuzz` / `cosmic-text` / `parley`)** | Pass `hb_feature_from_string("tnum", -1, &feat)` during glyph shaping; cache shaped glyph runs (UI responsiveness guidance: virtualization, large data) |
 | **Immediate-Mode (`Dear ImGui` / `egui` / `Slint`)** | Bake `tnum` into font rasterizer config (`freetype` / `fontdue` / `swash`) or bind the semantic `mono` family for numeric/metric columns |
 | **Terminal TUI** | Inherently `1-cell` tabular for ASCII `[0-9.+-]`! Beware wide East Asian / emoji codepoints (`wcwidth == 2` vs `1`): always measure column width via **Unicode `wcwidth` / `unicode-width`**, never `str.len()` byte count or UTF-16 code units! |
 

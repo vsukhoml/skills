@@ -10,7 +10,8 @@ Deep-dive patterns, algorithms, and profiling diagnostics for keeping UIs inside
 ### 1.1 Uniform Row/Cell Virtualization ($O(1)$)
 
 Prefer fixed row heights ($H$) on operational tables, logs, traces, and command
-palettes — users scan uniform grids faster (`ui-layout`), and layout math is $O(1)$:
+palettes — users scan uniform grids faster (layout guidance: grouping, alignment,
+responsive reflow), and layout math is $O(1)$:
 
 ```text
 totalContentHeight = N * H

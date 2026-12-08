@@ -130,9 +130,9 @@ confidential or attorney-client privileged information. Complete two checks firs
    * *Corporate disclosure:* Zero proactive patent search and zero
      characterization of third-party patents; record only baselines the
      inventor already knows. This is narrower than the default
-     `Corporate` scope of `discovering-inventions`, which also allows the
-     agent to look up non-patent baselines; record one of those only after
-     the inventor has reviewed and adopted it.
+     `Corporate` scope of the invention-discovery workflow, which also
+     allows the agent to look up non-patent baselines; record one of those
+     only after the inventor has reviewed and adopted it.
    * *Self-filing (Stage 2):* Prior-art searches are welcome to aim Claim 1;
      log every material hit for the IDS (`37 CFR 1.56, 1.97, 1.98`).
 4. **Claim the mechanism, from one actor's perspective.** Anchor every
@@ -389,16 +389,18 @@ results" in the cover note:
 
 ## Composition with other skills
 
-* **`discovering-inventions` (upstream sibling):** When the user wants to
-  explore a broad codebase, commit history, or specification to discover and
-  rank multiple invention candidates first, start in `discovering-inventions`;
+* **Invention-discovery workflow (upstream sibling):** When the user wants
+  to explore a broad codebase, commit history, or specification to discover
+  and rank multiple invention candidates first, start in the
+  invention-discovery workflow (mining code and docs for patentable ideas);
   it stops at a ranked portfolio and 1-page Invention Briefs ready to feed
   into Stage 1 here (Phase 1A of the Stage 1 reference says how to enter
   from a brief).
-* Apply `writing-tech-docs` and `tech-docs-diagrams` rules in Stage 1 prose
-  and diagrams (inverting `must` -> `can` for patent safety). The `R` and
-  `D` rule numbers in the references are theirs; the references restate each
-  rule they use, so loading those skills is optional.
+* Apply the technical-writing guidance (plain English, doc lint rules) and
+  the diagram guidance (Mermaid, Graphviz) in Stage 1 prose and diagrams
+  (inverting `must` -> `can` for patent safety). The `R` and `D` rule
+  numbers in the references are theirs; the references restate each rule
+  they use, so loading those skills is optional.
 * When the user links an external document, read it with whatever read-only
   document tool is available in the session and keep any Stage 1 export private
   to the user; for Patent Center `.docx` files, always use

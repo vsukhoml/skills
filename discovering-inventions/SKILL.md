@@ -3,7 +3,7 @@ name: discovering-inventions
 description: >-
   Finds patentable inventions in code, commits, and design docs, or runs an
   invention workshop, and ranks them. Use to mine for patent ideas. Not for
-  drafting applications (use writing-patents).
+  drafting applications (use patent-drafting guidance).
 last_updated: 2026-12-06
 ---
 
@@ -12,7 +12,7 @@ last_updated: 2026-12-06
 Explore a codebase, commit history, design document, or specification, find
 the mechanisms that may be worth protecting, test each one hard, and stop at
 a **ranked invention portfolio** plus a **1-page Invention Brief** per
-recommended candidate. The briefs feed `writing-patents`.
+recommended candidate. The briefs feed the patent-drafting guidance.
 
 Two modes, alone or in sequence:
 
@@ -69,11 +69,11 @@ target number of candidates.
    * **Sources in scope:** repo, directory, commit range, docs, or specs, and
      whether a release, paper, open-source push, or standards submission is
      close. If a public disclosure is days away, say so at once and route the
-     urgent item to `writing-patents` for its emergency provisional path.
-     Ask also whether the code ships under an open-source licence that
-     grants patent rights, and whether a standards body's IPR policy applies
-     to it; both change the choice between `Pursue IDF` and `Defensive
-     Publication`, and counsel decides how.
+     urgent item to the patent-drafting guidance for its emergency
+     provisional path. Ask also whether the code ships under an open-source
+     licence that grants patent rights, and whether a standards body's IPR
+     policy applies to it; both change the choice between `Pursue IDF` and
+     `Defensive Publication`, and counsel decides how.
    * **Controls:** ask for one mechanism in scope that the user knows to be
      a real invention, whether or not it was disclosed or filed (the positive
      control), and note one known routine change (the negative control) to test that the funnel both
@@ -145,7 +145,7 @@ may be confidential or attorney-client privileged.
    "nothing else found" cannot be trusted.
 8. **Stay inside the search scope** chosen at the scope gate.
 9. **Stop at the portfolio and the briefs.** A full disclosure, a claim set,
-   and a specification belong to `writing-patents`.
+   and a specification belong to the patent-drafting guidance.
 
 ## Progressive-disclosure router (load only what the phase needs)
 
@@ -185,9 +185,9 @@ may be confidential or attorney-client privileged.
   * `{slug}_invention_brief.md`: one page for each `Pursue IDF` candidate.
     Write one for a `Trade Secret` or `Defensive Publication` candidate only
     when the user asks.
-* **Handoff:** after delivery, ask which briefs go to `writing-patents`, and
-  stop. With no brief, say that nothing is recommended and what would reopen
-  each deferred lead.
+* **Handoff:** after delivery, ask which briefs go to the patent-drafting
+  guidance, and stop. With no brief, say that nothing is recommended and what
+  would reopen each deferred lead.
 
 ## Validation and mining commands (the only copy)
 
@@ -221,7 +221,7 @@ tool call, zero `VAR=val` or shell variables, zero `python3` prefix, zero
 ```
 
 ```bash
-# Law currency check before delivering a portfolio (needs writing-patents)
+# Law currency check before delivering a portfolio (needs the patent-drafting guidance)
 <writing-patents-dir>/scripts/law_currency_check.py <writing-patents-dir>/references/law_currency.md <writing-patents-dir>/references/law_currency_post_filing.md
 ```
 
@@ -274,35 +274,36 @@ tool call, zero `VAR=val` or shell variables, zero `python3` prefix, zero
 * **Public code is routed to `Trade Secret`.**
 * **The commit author is taken as the inventor**, or the agent's idea is
   recorded as the inventor's.
-* **The brief grows into a disclosure.** One page; detail waits for
-  `writing-patents`.
+* **The brief grows into a disclosure.** One page; detail waits for the
+  patent-drafting guidance.
 
 ## Legal rules this skill relies on
 
 The rules cited here (`90 FR 54636`, `35 U.S.C. §§ 101, 102, 103, 271(a)`,
 `37 CFR 1.56`, `MPEP §§ 2106.05(a), 2152.02(d)`) have entries in the law
-currency log of `writing-patents`. `MPEP § 2106.05(a)` has no entry of its
-own there (it is named inside the `§ 101` entry), and the single-actor
-reading of `§ 271(a)` rests on case law (*Akamai*), which the log records
-separately. Run its `law_currency_check.py` before delivering a
+currency log of the patent-drafting guidance. `MPEP § 2106.05(a)` has no
+entry of its own there (it is named inside the `§ 101` entry), and the
+single-actor reading of `§ 271(a)` rests on case law (*Akamai*), which the
+log records separately. Run its `law_currency_check.py` before delivering a
 portfolio, and tell the user about any entry it reports as stale or
-unverified. If `discovering-inventions` is installed standalone without
-`writing-patents`, note in the portfolio that statutory and USPTO guidance
-currency was not automatically checked and confirm current rules with patent
-counsel. The emergency provisional path is then also missing: when a public
-disclosure is days away, tell the user to contact patent counsel the same
-day instead of routing the item.
+unverified. If `discovering-inventions` is installed standalone without the
+patent-drafting guidance, note in the portfolio that statutory and USPTO
+guidance currency was not automatically checked and confirm current rules
+with patent counsel. The emergency provisional path is then also missing:
+when a public disclosure is days away, tell the user to contact patent
+counsel the same day instead of routing the item.
 
 ## Composition with other skills
 
-* **`writing-patents` (downstream):** takes a selected brief into its Stage 1
-  grill and produces the seven-section disclosure or the filing package.
-* **`specs` (Explore Mode):** maps system architecture, boundaries, and trade-offs
-  before running a Mode B workshop.
-* **A local library search skill, when one is installed (for example
-  `library-search`):** checks local books, papers, standards, and manuals
-  for non-patent baselines without sending queries to external web search.
-  Without one, use the sources the user supplies.
+* **Patent-drafting guidance (downstream):** takes a selected brief into its
+  Stage 1 grill and produces the seven-section disclosure or the filing
+  package.
+* **The spec-driven development outer loop (Explore Mode):** maps system
+  architecture, boundaries, and trade-offs before running a Mode B workshop.
+* **A local reference library search, when one is installed:** checks local
+  books, papers, standards, and manuals for non-patent baselines without
+  sending queries to external web search. Without one, use the sources the
+  user supplies.
 * **`git log` / code-review tools and local document/PDF readers:** recover
   review threads, issue context, linked design docs, and PDF specs for Mode A
   leads; keep exported copies in the private scratch directory.

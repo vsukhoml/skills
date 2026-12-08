@@ -74,7 +74,7 @@ Make illegal domain states unrepresentable (`CHECK`, `FOREIGN KEY`, `NOT NULL`,
    * **Externally exposed IDs are random:** `UUIDv4` / `128-bit` CSPRNG in a
      separate `UNIQUE` column (prefixed token `ord_...`), since `BIGINT` leaks
      volume and `UUIDv7` / `ULID` leak creation time — unless creation time is
-     already public (see `api-design`).
+     already public (see the API design guidance on opaque resource IDs).
 3. **Canonical, Locale-Neutral Column Types:**
    * **Money & exact quantities:** Store integer minor units (`BIGINT` cents/micros)
      or exact fixed-point `NUMERIC(p, s)` **plus an explicit `ISO-4217` currency

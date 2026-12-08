@@ -18,8 +18,9 @@ and a real contradiction never weakens a contract silently:
    `ASM-<cap>-NNNN`. Never burn 2 doomed retries. Reserve up to **3 retries**
    for normal implementation debugging before the circuit breaker trips:
    * Move the node to `blocked` with its disputed IDs, and never commit a
-     workaround or a weakened check. With a decision desk, also follow
-     [decision-desk.md](../../specs/references/decision-desk.md):
+     workaround or a weakened check. With a decision desk, also follow the
+     outer loop's helmdesk decision-desk adapter guidance (escalations and
+     councils):
      ```bash
      <specs-dir>/scripts/specctl.py transition <ID> blocked --disputed <REQ-or-ASM-IDs> --note "..." --root .
      ```
@@ -32,12 +33,12 @@ and a real contradiction never weakens a contract silently:
      Safety*, holding at every real caller and boundary without weakening
      headline guarantees; and *(c) Minimality*, the smallest localized clause
      change.
-   * Route validated contradictions to **`specs`**
-     ([decide.md](../../specs/references/decide.md) and
-     [grill.md](../../specs/references/grill.md) Mode C): log `DEC-NNNN`
-     (`--trigger contradiction`) and re-align the capability specs. Once the
-     user accepts the DEC, which marks the impacted specs and nodes `suspect`,
-     run one `ack <SPECs> <nodes> --promote-status approved`. It approves the
-     specs and re-queues the nodes; `--delta` keeps finished nodes `done` and
-     adds a delta node per node for the changed items. Plan any items `ack`
-     lists as unplanned, then resume.
+   * Route validated contradictions to the **spec-driven development outer
+     loop** (its Decide Mode decision log and Grill Mode C contradiction
+     re-alignment): log `DEC-NNNN` (`--trigger contradiction`) and re-align
+     the capability specs. Once the user accepts the DEC, which marks the
+     impacted specs and nodes `suspect`, run one
+     `ack <SPECs> <nodes> --promote-status approved`. It approves the specs
+     and re-queues the nodes; `--delta` keeps finished nodes `done` and adds a
+     delta node per node for the changed items. Plan any items `ack` lists as
+     unplanned, then resume.

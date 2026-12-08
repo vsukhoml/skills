@@ -58,11 +58,12 @@ Avoid inventing fragile custom geometries when proven structural shells fit:
 2. **KPI + Faceted Filter + Virtualized Data Grid:**
    * Top summary strip (`<= 5` clickable anomaly/KPI cards, fixed compact height so
      it never pushes the primary table below the fold!) -> Sticky filter/search +
-     selection-action bar -> Full-height virtualized table (`ui-performance`).
+     selection-action bar -> Full-height virtualized table (UI responsiveness
+     guidance: virtualization, large data).
 3. **Focused Single-Column Task / Settings View:**
-   * Constrain form/prose column width (`<= 640–720 px` / `65–75 ch` per
-     `ui-typography`) inside wide monitors rather than stretching text inputs `2,200 px`
-     wide from screen edge to screen edge!
+   * Constrain form/prose column width (`<= 640–720 px` / `65–75 ch` per the
+     typography and Unicode text guidance) inside wide monitors rather than
+     stretching text inputs `2,200 px` wide from screen edge to screen edge!
 
 ---
 

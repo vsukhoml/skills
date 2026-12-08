@@ -93,7 +93,7 @@ created or modified view twice:
      cells! Make each composite widget (`TabList`, `Toolbar`, `Menu`, `TreeView`,
      `DataGrid`, `RadioGroup`) a **single `Tab` stop** and navigate items inside it
      with **Arrow keys**, `Home`/`End`, `PageUp`/`PageDown`, and typeahead
-     (`ui-ergonomics`).
+     (task-ergonomics guidance: interaction cost, keyboard shortcuts).
 3. **Predictable focus restoration & deletion survival:**
    * Opening a modal/dialog/drawer moves focus inside it (to the primary search/
      input or first control, or the safe `Cancel` button on destructive confirms);
@@ -103,14 +103,16 @@ created or modified view twice:
      focus back to the window root!
 4. **Unmistakable, unobscured focus indicator:**
    * Keyboard focus renders a dedicated ring/outline (`:focus-visible` on web)
-     with **`>= 3:1` contrast** against the *adjacent* surface (`ui-colors`) and
-     clear separation from selection or hover state. Never rely on
-     `outline-color: currentColor` when a button's text matches the surrounding
-     page background (invisible ring!) — use a dedicated semantic `focus_ring`
-     token (or `CanvasText` on default-canvas backgrounds).
+     with **`>= 3:1` contrast** against the *adjacent* surface (color-system
+     guidance: OKLCh palettes, contrast) and clear separation from selection or
+     hover state. Never rely on `outline-color: currentColor` when a button's
+     text matches the surrounding page background (invisible ring!) — use a
+     dedicated semantic `focus_ring` token (or `CanvasText` on default-canvas
+     backgrounds).
    * **Sticky-chrome clearance:** Focused elements scrolled into view must never
      hide behind sticky headers, toolbars, floating action bars, or safe-area
-     insets (`ui-layout`, WCAG 2.4.11).
+     insets (layout guidance: grouping, alignment, responsive reflow; WCAG
+     2.4.11).
 5. **Fast region bypass:** Provide landmarks, pane-cycle shortcuts (`F6` /
    `Cmd/Ctrl+K`), or a visible-on-focus `"Skip to main content"` jump so keyboard
    users bypass repetitive chrome in `1` keystroke.
@@ -119,7 +121,8 @@ created or modified view twice:
 
 1. **Heading & landmark outline:** Headings/section titles form a clean logical
    hierarchy (`Level 1 -> Level 2 -> Level 3` without skipping levels for visual
-   sizing; style size independently via `ui-typography`).
+   sizing; style size independently via the typography and Unicode text
+   guidance).
 2. **Polite vs. assertive live announcements:**
    * Async state changes that do not move focus (search result counts `"14 matches"`,
      background save `"Saved"`, Undo toasts, form summary errors) announce via a
@@ -128,14 +131,15 @@ created or modified view twice:
      line).
    * Reserve **assertive/interrupting** alerts strictly for urgent, action-blocking
      failures (session expiry, hardware disconnect, critical production fault).
-   * Throttle streaming announcements (`ui-performance`) — never flood a screen
-     reader with `50` live-region mutations per second!
+   * Throttle streaming announcements (UI responsiveness guidance: live updates,
+     large data) — never flood a screen reader with `50` live-region mutations
+     per second!
 
 ---
 
 ## 3. Pointer, Touch & Motor Ergonomics
 
-1. **Hit-target geometry (`ui-ergonomics`):**
+1. **Hit-target geometry (task-ergonomics guidance):**
    * **Hard AA floor:** Every standalone pointer target occupies at least **`24 × 24`
      logical px (`dp`/`pt`/`CSS px`)** — either via box size or non-overlapping
      invisible padding/hit-slop spacing (verify hit-slop halos never overlap
@@ -165,7 +169,8 @@ created or modified view twice:
 * **Inline, linked error messages:** Set programmatic `invalid` state on the field,
   link the error text to the input so AT reads it on focus, move focus to the first
   invalid field (or an anchored error summary) on submit, and **never** rely on
-  disabling the submit button as the sole validation signal (`ui-ergonomics`).
+  disabling the submit button as the sole validation signal (task-ergonomics
+  guidance: mistake-proofing).
 * **Authentication & pasting:** Never block `Paste` or password managers/autofill on
   credentials, tokens, OTP codes, or account numbers.
 
@@ -173,8 +178,8 @@ created or modified view twice:
 
 ## 5. Sensory, Contrast, Motion & Scaling Adaptation
 
-* **Never rely on color alone (`ui-colors`):** Pair status/diff/chart colors with
-  icons, text badges, `+/-` prefixes, or stroke dash patterns.
+* **Never rely on color alone (color-system guidance):** Pair status/diff/chart
+  colors with icons, text badges, `+/-` prefixes, or stroke dash patterns.
 * **Honor OS `reduced-motion`:** When OS reduced-motion is active (`prefers-reduced-motion`,
   `UIAccessibility.isReduceMotionEnabled`, `ANIMATION_DURATION_SCALE == 0`, GTK
   `gtk-enable-animations`), disable parallax, auto-playing motion, spatial sliding/
@@ -188,11 +193,11 @@ created or modified view twice:
   transparent/semantic borders that become visible under forced colors) rather than
   relying solely on drop shadows or `2%` background tints to separate cards/buttons.
   Ensure custom scrollbars step up to stark thumb/track contrast under
-  `prefers-contrast: more` / OS high-contrast mode (`ui-colors`) and never hide
-  scrollbars (`scrollbar-width: none`) where users rely on them as scroll-position
-  or drag affordances.
-* **Survive `200%` text & DPI scaling (`ui-layout`, `ui-typography`):** Scaling text
-  or display DPI to `200%` (and narrowing viewports to `320` logical px) must
+  `prefers-contrast: more` / OS high-contrast mode (color-system guidance) and
+  never hide scrollbars (`scrollbar-width: none`) where users rely on them as
+  scroll-position or drag affordances.
+* **Survive `200%` text & DPI scaling (layout and typography guidance):** Scaling
+  text or display DPI to `200%` (and narrowing viewports to `320` logical px) must
   reflow cleanly without clipping labels, overlapping neighbor controls, or forcing
   two-axis horizontal+vertical scrolling to read prose.
 

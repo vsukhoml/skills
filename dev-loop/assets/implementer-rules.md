@@ -2,8 +2,8 @@
 
 <!--
 Template for docs/agents/implementer.md. A brake node fills it in, and every
-code handoff points at it instead of a whole coding-* skill. Keep it under 50
-lines. Take from the stack's coding-* skill only the rules that apply to this
+code handoff points at it instead of the stack's full coding standards. Keep
+it under 50 lines. Take from those standards only the rules that apply to this
 repository and that no gate, linter, or test in docs/gates.json checks; leave
 out anything AGENTS.md already says. Delete this comment when done.
 -->

@@ -84,8 +84,9 @@ moment. A server can even tell a pipe apart from a browser view. Instead:
    sha256sum -c tool.sha256
    ```
 3. Install root-owned into `/usr/local/bin` (`install -o root -g root -m 0755`).
-   Record name, version, source URL and SHA-256 in the infra repo.
-   `harden` `references/audit.md` lists unmanaged binaries; every one should have a record.
+   Record name, version, source URL and SHA-256 in the infra repo. The server
+   audit in the Linux server hardening guidance lists unmanaged binaries; every
+   one should have a record.
 
 What verification proves, and what it doesn't:
 

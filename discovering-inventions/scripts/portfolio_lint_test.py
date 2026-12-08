@@ -138,7 +138,7 @@ _BRIEF = """\
 
 * **Competitor design-arounds:** Separate metadata page instead of a trailer.
 
-## Open questions for `writing-patents`
+## Open questions for patent drafting
 
 * `[Open: partial-page power loss on NAND against NOR flash]`
 """

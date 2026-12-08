@@ -5,7 +5,7 @@ A curated suite of **first-principles engineering skills** for AI coding agents 
 ## Design Principles
 
 - **Flat 1-level layout:** Every skill lives at `<skill-dir>/SKILL.md` (with optional `references/` and `scripts/` subdirectories), ready to symlink directly into `~/.gemini/config/skills/`, `~/.claude/skills/`, or `.agents/skills/`.
-- **Modular subgroup isolation:** Multi-skill families (`specs*` + `dev-loop`, `coding-*`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry no hard cross-skill dependencies (handoffs to sibling skills are optional), so any individual skill or family installs independently. The one hard dependency: `dev-loop` runs `specs/scripts/specctl.py`, so install it together with `specs`.
+- **Modular subgroup isolation:** Multi-skill families (`specs*` + `dev-loop`, `ui*`, `harden*`) route cleanly within their own family while standalone skills carry no hard cross-skill dependencies (handoffs to sibling skills are optional), so any individual skill or family installs independently. The one hard dependency: `dev-loop` runs `specs/scripts/specctl.py`, so install it together with `specs`.
 - **Mechanical sympathy & minimalism:** Challenges unnecessary services, databases, frameworks, and dependencies first; pairs architectural guidelines with deterministic verification gates.
 
 ## Software Lifecycle Map
@@ -25,7 +25,7 @@ flowchart TD
 
 ---
 
-## Skill Catalog (45 Skills)
+## Skill Catalog (38 Skills)
 
 ### 1. Specification-Driven Engineering & Development Loop (`specs` + `dev-loop` — 5 Skills)
 
@@ -37,18 +37,20 @@ flowchart TD
 | [specs-telemetry](specs-telemetry/SKILL.md) | Hardware-to-cloud observability: tokenized MCU `.noinit` rings, flash/battery budgets, PII-safe wide events, and traces. |
 | [specs-readability](specs-readability/SKILL.md) | Idiomatic readability, high-signal `"why"` comments, API contract docs, and `Governing:` traceability review. |
 
-### 2. Language & Platform Guidelines (`coding-*` Family — 8 Skills)
+### 2. Language & Platform Guidelines (`coding` — 1 Skill)
 
-| Skill | Role & Scope |
+[coding](coding/SKILL.md) points each edit at the language files it touches, under `references/`, and holds the rules every language shares: precedence, the project's versions, proportionality, trust-boundary validation, KISS/YAGNI, and earning dependencies. Each language file lists its own topic files, loaded on demand.
+
+| Language file | Role & Scope |
 | --- | --- |
-| [coding-c](coding-c/SKILL.md) | C23 (C11/C99 fallbacks) and embedded/HPC C-style C++: UB and untrusted-input gates, ownership and arenas, sanitizer/fuzz build gates; references for SIMD/lock-free performance and embedded/code size. |
-| [coding-css](coding-css/SKILL.md) | Modern browser-native CSS: `@layer`/`:has()` cascade control, OKLCh + `light-dark()` tokens, Grid/Subgrid/Container Queries, compositor motion, support-tier tagging with fallbacks, and a build/delivery reference. |
-| [coding-go](coding-go/SKILL.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening; references for profiling/PGO and code size, TinyGo, and WebAssembly. |
-| [coding-html](coding-html/SKILL.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, canonical/indexing/AI-snippet/link-preview metadata and JSON-LD structured data, support-tier tagging, and validation tooling. |
-| [coding-kotlin](coding-kotlin/SKILL.md) | Kotlin 2.x & Android: pure `domain`/`commonMain` cores, coroutines and flows, Compose state/side effects/skipping, lifecycle and process death; references for Keystore, R8/NDK/JNI, and Wear OS/large screens. |
-| [coding-python](coding-python/SKILL.md) | Python 3.14+ (3.15-aware: lazy imports, UTF-8 default, `profiling.sampling`): boundary validation, strict typing, `asyncio` structured concurrency, hot-path memory discipline (`__slots__`, `memoryview`), and `uv` hash-locked supply chain. |
-| [coding-rust](coding-rust/SKILL.md) | Rust 2024 ownership, borrowed-view APIs, panic-free arithmetic and checked casts, `unsafe`/Miri proofs, and Cargo supply chain; references for code size/layout, lints/profiles, and async/FFI. |
-| [coding-ts](coding-ts/SKILL.md) | TypeScript 6/7 (floor `5.8`) and JavaScript: runtime boundary parsing, strict erasable-syntax tsconfig, async/cancellation and stream discipline, browser XSS/`postMessage`/Trusted Types, V8 hot-path rules, Google TS Style, and mock-free tests. |
+| [c.md](coding/references/c.md) | C23 (C11/C99 fallbacks) and embedded/HPC C-style C++: UB and untrusted-input gates, ownership and arenas, sanitizer/fuzz build gates; references for SIMD/lock-free performance and embedded/code size. |
+| [css.md](coding/references/css.md) | Modern browser-native CSS: `@layer`/`:has()` cascade control, OKLCh + `light-dark()` tokens, Grid/Subgrid/Container Queries, compositor motion, support-tier tagging with fallbacks, and a build/delivery reference. |
+| [go.md](coding/references/go.md) | Go systems guidelines: goroutine lifecycle, escape/allocation control, HTTP/SSRF hardening; references for profiling/PGO and code size, TinyGo, and WebAssembly. |
+| [html.md](coding/references/html.md) | Semantic HTML & web forms: native `<dialog>`/`[popover]`/`<details>`/`inert`, autofill and global input hygiene, LCP/CLS media rules, strict-CSP markup, canonical/indexing/AI-snippet/link-preview metadata and JSON-LD structured data, support-tier tagging, and validation tooling. |
+| [kotlin.md](coding/references/kotlin.md) | Kotlin 2.x & Android: pure `domain`/`commonMain` cores, coroutines and flows, Compose state/side effects/skipping, lifecycle and process death; references for Keystore, R8/NDK/JNI, and Wear OS/large screens. |
+| [python.md](coding/references/python.md) | Python 3.14+ (3.15-aware: lazy imports, UTF-8 default, `profiling.sampling`): boundary validation, strict typing, `asyncio` structured concurrency, hot-path memory discipline (`__slots__`, `memoryview`), and `uv` hash-locked supply chain. |
+| [rust.md](coding/references/rust.md) | Rust 2024 ownership, borrowed-view APIs, panic-free arithmetic and checked casts, `unsafe`/Miri proofs, and Cargo supply chain; references for code size/layout, lints/profiles, and async/FFI. |
+| [ts.md](coding/references/ts.md) | TypeScript 6/7 (floor `5.8`) and JavaScript: runtime boundary parsing, strict erasable-syntax tsconfig, async/cancellation and stream discipline, browser XSS/`postMessage`/Trusted Types, V8 hot-path rules, Google TS Style, and mock-free tests. |
 
 ### 3. Architecture, Storage, APIs & Release Engineering (4 Skills)
 

@@ -10,11 +10,12 @@ last_updated: 2026-12-07
 
 Reviews implementation source files (and embedded docstrings / module READMEs)
 for readability, high-signal comments, exact API contracts, plain international
-English, and SPECS governing-comment traceability. `code-review` applies this
-skill's Review Checklist in its standards axis, so do not run both on one diff;
-use this skill alone for a comment or docstring audit. Stay strictly inside
-contracts, naming/glossary fidelity, comment freshness, and public-seam
-traceability (do not duplicate functional bug or architecture review passes).
+English, and SPECS governing-comment traceability. A multi-axis code review
+(correctness, security, spec conformance, design) applies this skill's Review
+Checklist in its standards axis, so do not run both on one diff; use this skill
+alone for a comment or docstring audit. Stay strictly inside contracts,
+naming/glossary fidelity, comment freshness, and public-seam traceability (do
+not duplicate functional bug or architecture review passes).
 
 ## Core Principles
 
@@ -48,9 +49,10 @@ traceability (do not duplicate functional bug or architecture review passes).
 
 Inspect changed implementation files (`git diff --name-only` against the base
 branch, or user-specified paths). Skip generated code; route standalone
-`docs/**/*.md` specs, designs, and decisions to `specs` (`references/grill.md`; if a module
-`README.md` is in scope, also check it against the `specs` Document Quality &
-Reviewability Standard).
+`docs/**/*.md` specs, designs, and decisions to the spec-driven development
+outer loop (its grilling and contradiction re-alignment playbook; if a module
+`README.md` is in scope, also check it against the outer loop's Document
+Quality & Reviewability Standard).
 
 ### 2. Language-Aware Review
 

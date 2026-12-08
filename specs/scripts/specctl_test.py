@@ -3056,17 +3056,17 @@ class SpecctlDispatchTests(DispatchTestCase):
                           "states; and these exit 0: `ruff check .`, `pytest -q`.", handoff)
             self.assertIn('Start your reply with the line "Node: T-003"', handoff)
             self.assertIn('subject "T-003: <change> (REQ-auth-0001)". Past ~250 changed lines', handoff)
-            self.assertIn("Skills: `tdd`, plus the `coding-*` skill for this stack.", handoff)
+            self.assertIn("Skills: `tdd`, plus the project's coding standards for this stack.", handoff)
             self.assertIn(f"`{specctl._SCRIPT_PATH} brief T-003 --root .`", handoff)
             self.assertLess(len(handoff.split()), 260, handoff)
 
-            # Project rules replace the whole coding-* skill once a brake node writes them.
+            # Project rules replace the full coding standards once a brake node writes them.
             rules = root / "docs" / "agents" / "implementer.md"
             rules.parent.mkdir(parents=True, exist_ok=True)
             rules.write_text("# Implementer rules\n", encoding="utf-8")
             handoff = self._ok(["brief", "T-003", "--handoff", "--root", str(root)])
             self.assertIn("Rules: `tdd` and docs/agents/implementer.md.", handoff)
-            self.assertNotIn("coding-*", handoff)
+            self.assertNotIn("coding standards", handoff)
 
             # `claim` returns a one-line prompt; with --handoff, also the text `brief --handoff` builds.
             claimed = self._claim(root, "--count", "1", "--handoff")[0]

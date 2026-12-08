@@ -47,8 +47,8 @@ cloud metadata service, loopback admin ports, and the private network.
 - **Don't echo what you fetched.** Return a status, not the upstream body or error text, where
   the feature allows it; a blind SSRF is far less useful than a reading one.
 - **Backstop in the network**, because the app check will someday have a bug: egress tier E1
-  and the metadata block (`harden` `references/firewall.md` §2.8), or route these fetches through an
-  allow-listing proxy such as Smokescreen.
+  and the metadata block (see the firewall egress rules in the Linux server hardening
+  guidance), or route these fetches through an allow-listing proxy such as Smokescreen.
 - **Conformance test:** a table of hostile URLs — loopback, metadata, `[::1]`, decimal and
   octal IPs, a hostname that resolves to a private address, a public URL that redirects to a
   private one — each must be refused by the owner client.
@@ -93,7 +93,8 @@ cloud metadata service, loopback admin ports, and the private network.
 - **Uploads:** server-chosen storage name, outside any served directory; never the client's
   filename or Content-Type. Serve via the "bytes you don't vouch for" writer, ideally from a
   separate origin with no cookies. SVG and HTML are script. Re-encode images; extract archives
-  with entry-count, total-size and path checks (zip-slip, bombs — fuzz them, `harden-build`).
+  with entry-count, total-size and path checks (zip-slip, bombs — fuzz them per the release
+  binary hardening guidance on fuzzing).
 - **Redirect targets** (`next=`, `return_to=`): accept only a path starting with one `/` and
   not `//` or `/\`, or an allowlisted origin. OAuth: exact `redirect_uri` match, `state`, PKCE.
 - **Injection:** parameterized queries only; processes started with argument arrays, never a
@@ -107,7 +108,8 @@ cloud metadata service, loopback admin ports, and the private network.
   from the sweep above, tagged), CSRF and Origin rejections, rate-limit hits, SSRF-client
   refusals, recovery and MFA changes, admin actions — with actor, object ID and request ID,
   never secrets, tokens or bodies. A burst of authorization denials for sequential IDs is the
-  signature of enumeration; alert on it (`harden` `references/host.md` §9).
+  signature of enumeration; alert on it (see the Linux server hardening guidance on host
+  logging and detection).
 - **Per-gate allow/deny counters:** Emit `allow`/`deny` counters for each gate (`authn`,
   `authz`, `csrf`, `rate_limit`, `schema`) tagged by **low-cardinality route template**
   (`GET /v1/orders/{id}`, never raw paths) so a bypassed or fail-open gate shows up immediately

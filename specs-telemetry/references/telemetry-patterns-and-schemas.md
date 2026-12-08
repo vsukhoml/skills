@@ -96,9 +96,9 @@ JSONL**) so one methodology debugs everything:
 
 ---
 
-## 5. Privacy & Security Guardrail Matrix (`dev-loop` Brake Handoff)
+## 5. Privacy & Security Guardrail Matrix (Brake Handoff to the Spec-Driven Development Inner Loop)
 
-| Threat | Invariant (`INV-*`) | Deterministic Structural Check (`dev-loop` `brake` stage) |
+| Threat | Invariant (`INV-*`) | Deterministic Structural Check (inner-loop `brake` stage) |
 | --- | --- | --- |
 | **Keys/PINs in logs or coredumps** | Zero credentials, keys, or raw PII in any log, span, or RAM dump region | `Secret<T>`/`Redacted<T>` types + linker script `.secrets_ram` exclusion check + canary test |
 | **Hardware/Location PII tracking** | Zero raw MAC, IMEI, serial, or Wi-Fi BSSID/GPS in operational telemetry | Schema allowlist + rotating enrollment token decoupled from user account table |

@@ -15,7 +15,9 @@ interfaces — optimizing time-to-command, discoverability, mistake-proofing
 interactive TTY and automated callers (shell pipelines, CI jobs, and AI agents)**.
 
 *(For full-screen alternate-buffer terminal dashboards with panes and widgets,
-combine this skill with `ui-layout`, `ui-ergonomics`, and `ui-performance`.)*
+combine this skill with the layout guidance for split panes and responsive
+reflow, the task-ergonomics guidance for dashboards and interaction cost, and the
+UI responsiveness guidance for virtualization and live updates.)*
 
 Consult [references/cli-patterns-and-contracts.md](references/cli-patterns-and-contracts.md)
 for exit-code tables, environment-variable precedence (`NO_COLOR`, `TERM`, `CI`),
@@ -51,7 +53,7 @@ contract** when piped, scripted, or invoked by an agent.
 
 ---
 
-## 2. Command Grammar, Discoverability & Time-to-Invoke (`ui-ergonomics`)
+## 2. Command Grammar, Discoverability & Time-to-Invoke (task-ergonomics guidance)
 
 Minimize keystrokes, memorization, and manual-page round-trips on Critical User
 Journeys (CUJs):
@@ -119,7 +121,7 @@ surround. Apply five structural safeguards:
 
 ---
 
-## 4. Performance, Color, Accessibility & Unicode (`ui-performance`, `ui-colors`, `ui-accessibility`, `ui-typography`)
+## 4. Performance, Color, Accessibility & Unicode (UI responsiveness, color-system, accessibility, and typography guidance)
 
 * **Sub-`50 ms` startup & instant `--help` / tab-completion:** Defer heavy imports,
   plugin discovery, config network fetches, and SDK initialization until *after*

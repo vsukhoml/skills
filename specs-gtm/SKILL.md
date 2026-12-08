@@ -41,15 +41,16 @@ milestone 0, then A-Full or B later. Table 1 lists what each mode loads.
 | Mode | When to Run | Primary Output | Load |
 | --- | --- | --- | --- |
 | **A-Lite: Day-0 seams *(Track 1)*** | Greenfield or milestone 0; takes `< 5 min` | The 1–3 applicable one-way seams in `SPEC-0000` / `DEC-0001`; the rest deferred to `m1` | This file only |
-| **A-Full: Commercial & compliance spec *(Track 2)*** | Pre-beta, before schemas, auth, and store rules lock | `docs/specs/gtm-constraints/spec.md`, `DEC-NNNN` entries, `dev-loop` gate handoff | [references/gtm-pillars.md](references/gtm-pillars.md) |
+| **A-Full: Commercial & compliance spec *(Track 2)*** | Pre-beta, before schemas, auth, and store rules lock | `docs/specs/gtm-constraints/spec.md`, `DEC-NNNN` entries, gate handoff to the spec-driven development inner loop | [references/gtm-pillars.md](references/gtm-pillars.md) |
 | **B: Launch & store pack** | Pre-release, certification prep, or store submission | Policy-vs-code gap table, `docs/gtm/*`, versioned `store/*` listings and disclosures | [references/launch-and-store-pack.md](references/launch-and-store-pack.md) + [references/marketplace-and-compliance.md](references/marketplace-and-compliance.md) |
 
 *Table 1: Day-0 work needs only this file; full GTM packs load their own
 reference.*
 
 Specs, decisions, runbooks, and policy inputs from this skill are technical
-documents: run `doc_lint` per the `specs` Document Quality standard and load
-`writing-tech-docs` only to fix its findings.
+documents: run `doc_lint` per the Document Quality standard of the spec-driven
+development outer loop and load the technical-writing guidance (plain English,
+doc lint rules) only to fix its findings.
 
 ---
 
@@ -67,8 +68,9 @@ questions on an offline single-user app.
 ## Mode A-Lite: Lock the Day-0 One-Way Seams
 
 Settle only the seams that apply, each led by a grounded `(Recommended)` default
-(routing via `specs/references/decision-desk.md` if an external decision desk is
-active). Record every other pillar in `SPEC-0000`'s Deferred Scope table:
+(routing via the helmdesk decision-desk adapter of the outer loop if an external
+decision desk is active). Record every other pillar in `SPEC-0000`'s Deferred
+Scope table:
 
 1. **Inbound license policy (`gate:spdx`):** An SPDX allow/deny list matched to
    the outbound model — e.g., deny `AGPL-3.0*` in networked SaaS; deny `GPL*`
@@ -87,8 +89,8 @@ Write each seam as a `REQ`/`INV` in `SPEC-0000`, with declarative `Enforcement:
 gate:<name> | config:<path> | ci-gate` where no code enforces it, and record the
 stack-level choice in `DEC-0001`. Edit them in place only while `SPEC-0000` is
 still a draft and `DEC-0001` still `proposed`. Once `SPEC-0000` is approved or
-`DEC-0001` accepted, add the seam through `specs` Decide Mode instead: a new
-DEC that supersedes or amends the old one.
+`DEC-0001` accepted, add the seam through the outer loop's decision log
+instead: a new DEC that supersedes or amends the old one.
 
 ---
 
@@ -103,12 +105,12 @@ DEC that supersedes or amends the old one.
    config:<path> | ci-gate` for CI, license, and manifest rules so `specctl.py
    verify` (`SP008`) passes without dummy source comments, and add new terms to
    `GLOSSARY.md`.
-3. Keep the constraints themselves in the spec. Log a DEC via **`specs`**
-   (`references/decide.md`) only for a choice that passes all 3 gates (Tier 2)
-   or one that changes an approved contract (Tier 1).
-4. Hand off to **`dev-loop`** (`references/guardrails-and-gates.md`) to enforce
-   them structurally: SPDX license gate, migration/PII/tenant linters, 16 KB ELF
-   and manifest checks, a screenshot smoke runner, and cold-diff
+3. Keep the constraints themselves in the spec. Log a DEC via the outer loop's
+   **decision log and re-alignment playbook** only for a choice that passes all
+   3 gates (Tier 2) or one that changes an approved contract (Tier 1).
+4. Hand off to the inner loop's **guardrail and domain-gate (brake) stage** to
+   enforce them structurally: SPDX license gate, migration/PII/tenant linters,
+   16 KB ELF and manifest checks, a screenshot smoke runner, and cold-diff
    `privacy-compliance-reviewer`, `slo-operability-reviewer`, or
    `store-readiness-reviewer` gates.
 

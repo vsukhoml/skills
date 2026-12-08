@@ -5,10 +5,11 @@ remediates a security bug (Step 2E).
 
 ## D. Closeout (`Solidify`)
 
-Run `code-review` once across `<base>...HEAD`: on the PR for Track 1, or as the
-`R-NNN` node for a Track 2 capability or milestone (with matched
-`docs/agents/gates/` specialists). Its standards axis covers comments and
-docstrings, so no separate `specs-readability` pass is needed. List for the user
+Run a multi-axis code review (correctness, security, spec conformance, design)
+once across `<base>...HEAD`: on the PR for Track 1, or as the `R-NNN` node for
+a Track 2 capability or milestone (with matched `docs/agents/gates/`
+specialists). Its standards axis covers comments and docstrings, so no
+separate code readability and comment review pass is needed. List for the user
 every `--trigger clarification` DEC the agent accepted since `<base>` (from `git
 diff <base> -- docs/DECISIONS.md`), in the PR description or the closeout
 summary, so the user can confirm each one or reopen it. Fix any `BLOCKING`
@@ -23,10 +24,12 @@ marked each finished spec `implemented`; use `ack <SPEC> --promote-status
 implemented` only for a spec with no DAG nodes.
 
 Before the capability ships, hand off:
-* **Release & rollout:** `release-engineering` (reproducible build, versioning,
-  `N-1` compatibility, canary and rollback plan) and `docker-opt` for images.
-* **External launch, compliance review, or store submission:** `specs-gtm`
-  Mode B (policy-to-code parity audit, `docs/gtm/` and `store/` packs).
+* **Release & rollout:** release and CI/CD guidance (reproducible build,
+  versioning, `N-1` compatibility, canary and rollback plan) and container
+  image optimization guidance for images.
+* **External launch, compliance review, or store submission:** go-to-market
+  engineering requirements, Mode B (policy-to-code parity audit, `docs/gtm/`
+  and `store/` packs).
 
 ## E. Security Remediation & Variant Class Eradication
 

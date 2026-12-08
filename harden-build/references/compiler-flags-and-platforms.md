@@ -16,7 +16,8 @@ is feasible:
    - Safe on older x86-64 CPUs (`ENDBR64` decodes as a `NOP`). Enforced in
      userspace on Linux ≥ 6.6 + glibc ≥ 2.39 when **every** linked `.so` carries
      the `SHSTK` note — one unannotated `.so` loaded at startup or via `dlopen`
-     downgrades the process unless glibc CET tunables lock it (`harden` `references/host.md` §4).
+     downgrades the process unless glibc CET tunables lock it (see the
+     hardware userspace CFI notes in the Linux server hardening guidance).
 2. **AArch64 PAC + BTI (`-mbranch-protection=standard`):**
    - Cryptographically signs return addresses on entry and verifies before `ret`
      (**PAC-RET**, backward-edge) and enforces `BTI` landing pads on indirect
@@ -112,8 +113,8 @@ Catch memory-unsafety and truncation bugs at compile time before sanitizers even
     tree with `<skill-dir>/scripts/check-elf.sh` — prebuilt `manylinux` wheels
     compiled on old toolchains frequently lack Full RELRO, stack-clash, or CET,
     or leak build-host `RPATH`/`RUNPATH` entries!
-  - Python interpreter entrypoint flags: see `coding-python`. Run Node.js
-    services with **`--disallow-code-generation-from-strings`** (blocks runtime
+  - Python interpreter entrypoint flags: see the Python coding standards. Run
+    Node.js services with **`--disallow-code-generation-from-strings`** (blocks runtime
     `eval` / `new Function` gadgets) plus **`--permission`** (`--allow-fs-read`
     scoped to required paths) on bounded workers.
 
@@ -121,7 +122,7 @@ Catch memory-unsafety and truncation bugs at compile time before sanitizers even
 
 Make builds deterministic and pin compilers by cryptographic digest so anyone
 (or a second independent CI runner) recomputes the exact SHA-256 of a signed
-release (`harden-supply-chain`):
+release (see the supply-chain security guidance on signing and provenance):
 
 - **Pin toolchains by digest/checksum:** Pin builder container images by
   `FROM ...@sha256:...` and verify SHA-256 checksums on downloaded LLVM/Zig/Go

@@ -15,8 +15,9 @@ table, and keep its source code synced with the document.
 
 Each rule below has a stable ID (D1 to D11). In `{skill_dir}`, `diagram_lint.py`
 checks measurable limits in Markdown, Mermaid, and Graphviz DOT files. Apply
-`writing-tech-docs` to surrounding prose, lists, tables, and subsections, and
-`tech-docs-comments` when posting or triaging inline review comments.
+the technical-writing guidance (plain English, doc lint rules) to surrounding
+prose, lists, tables, and subsections, and the Google Docs comment and
+suggestion guidance when posting or triaging inline review comments.
 
 ## Workflow
 
@@ -31,7 +32,7 @@ Review | Auditing diagrams without modifying files.          | 1 and 6 | Comment
 Triage | Addressing others' comments on diagrams in a draft. | 1 to 6  | Updated diagram source/images and thread replies.
 
 *Table 1: Review mode reports key diagram defects, while Triage mode updates
-source-backed diagrams and replies per `tech-docs-comments`.*
+source-backed diagrams and replies per the Google Docs comment guidance.*
 
 Apply all rules (D1 to D11) and fix all findings in Write, Revise, and Triage.
 On new documents or requested restructuring, audit the visual structure of the
@@ -131,8 +132,8 @@ text.*
     if arrow, border, or color styles vary. Google Docs stores diagram code in
     image Alt text, so state all relationships in the prose, caption, and keyed
     block for screen readers. Format keyed details past 5 words as a list,
-    table, or subsections per `writing-tech-docs`, omitting facts already clear
-    on the canvas.
+    table, or subsections per the technical-writing guidance, omitting facts
+    already clear on the canvas.
 -   **D7. Compact multiplicity without duplicate boxes:** Show when 0 to many
     instances exist without drawing 3 or more identical parallel boxes. Mark
     multiplicity in the box title ("Workers (1..N)"), or use a multi-instance

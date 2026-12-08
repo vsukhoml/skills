@@ -1,10 +1,11 @@
 # The Six High-Reversal-Cost GTM Pillars (`specs-gtm` Mode A-Full)
 
 Walk only the pillars that are still unresolved, concisely, leading each
-question with a grounded `(Recommended)` default (routing via
-`specs/references/decision-desk.md` if an external decision desk is active).
-Each pillar lists the question to settle and its **architectural impact**: the
-seam that becomes expensive to add after launch.
+question with a grounded `(Recommended)` default (routing via the helmdesk
+decision-desk adapter of the spec-driven development outer loop if an
+external decision desk is active). Each pillar lists the question to settle
+and its **architectural impact**: the seam that becomes expensive to add
+after launch.
 
 ---
 
@@ -26,10 +27,11 @@ seam that becomes expensive to add after launch.
     unless an explicit reader/B2B/multi-platform exemption holds.
   * *Target locales & lightweight i18n tier:* Lock launch markets, scripts
     (`LTR` only vs. `RTL` / CJK), currencies, and store-listing locales
-    upfront — selecting the **lightest `specs` i18n tier** (`Tier 0` Unicode-
-    clean single-locale, `Tier 1` compile-time static catalogs, `Tier 2` data-
-    sliced multi-script/RTL, or `Tier 3` OTA bundles) to avoid both one-way
-    schema debt and heavyweight runtime bloat.
+    upfront — selecting the **lightest i18n tier** on the spec-driven
+    development outer loop's Unicode & i18n tier ladder (`Tier 0`
+    Unicode-clean single-locale, `Tier 1` compile-time static catalogs,
+    `Tier 2` data-sliced multi-script/RTL, or `Tier 3` OTA bundles) to avoid
+    both one-way schema debt and heavyweight runtime bloat.
   * *Deterministic Screenshot Seed & Reviewer Sandbox:* Build a non-PII
     **demo/fixture seed mode** (for reproducible localized store screenshots)
     and an isolated **Reviewer Sandbox Account** (with scoped OTP/MFA/hardware
@@ -51,7 +53,7 @@ seam that becomes expensive to add after launch.
   crawler tokens, e.g., `Google-Extended` and vendor training bots) separately
   from **Search RAG / snippet grounding** (`nosnippet` / `max-snippet` /
   `data-nosnippet` + paywall structured data, or out-of-band Search generative
-  AI controls; see `coding-html` `references/search-metadata.md`) — and choose
+  AI controls; see the search-metadata rules in the HTML coding standards) — and choose
   **subdomain vs. subdirectory** hosting (`blog.example.com` vs.
   `example.com/blog`) knowing Search Console generative-AI settings inherit
   parent-to-child while Google Search Favorites eligibility applies only to
@@ -93,7 +95,7 @@ seam that becomes expensive to add after launch.
   access?
 * **Architectural impact:** Customer-visible correlation/`trace_id` on errors;
   redacted diagnostic read views and flight-recorder/trace bundles
-  (`specs-telemetry`, keeping opt-in client/CLI telemetry and zero-PII logs
-  aligned with GDPR erasure); dual-logged, time-boxed **support impersonation /
-  break-glass** tokens; idempotent usage/seat metering; full tenant **data
-  export & offboarding** path.
+  (telemetry design guidance, keeping opt-in client/CLI telemetry and zero-PII
+  logs aligned with GDPR erasure); dual-logged, time-boxed **support
+  impersonation / break-glass** tokens; idempotent usage/seat metering; full
+  tenant **data export & offboarding** path.

@@ -107,7 +107,8 @@ nmap -Pn -n -sV -p <open-ports> <IP>                # versions of what is open
 - For TLS endpoints, use `testssl.sh <host>:443`, or
   `nmap --script ssl-enum-ciphers -p 443 <host>`.
 - Pin these tools to known versions from a trusted source. Security tools are
-  prime supply-chain targets (see `harden-supply-chain`).
+  prime supply-chain targets (see the supply-chain security guidance on
+  verified downloads).
 
 **Diff inside against outside.** For each externally open port, name the owning
 process (from `ss -tulpn` or the Docker DNAT rules) and decide whether it is
@@ -139,8 +140,8 @@ Read each section of the report against the matching skill's baseline:
 | USERS | Extra UID 0, empty passwords, NOPASSWD sudo, members of docker/lxd/disk, stale or unknown authorized keys | `references/host.md`, `references/ssh.md` |
 | PERSISTENCE | Unknown cron, systemd units, `ld.so.preload`, `pam_exec`, `rc.local` | Step 5 below |
 | FILESYSTEMS | `/tmp` and `/dev/shm` without nosuid/nodev/noexec; world-writable paths; unexpected SUID | `references/host.md` |
-| PACKAGES | `trusted=yes`, legacy `trusted.gpg`, third-party repos without `Signed-By`, unmanaged binaries in `/usr/local` or `/opt` | `harden-supply-chain` |
-| BINARY HARDENING | Network-listening or `/usr/local` ELF with executable stack (`RWE`), linked dev sanitizer (`ASan`), dynamic `NO-PIE`, or missing/partial `RELRO` / hardware CFI (`CET` / `PAC+BTI`) | `harden-build` |
+| PACKAGES | `trusted=yes`, legacy `trusted.gpg`, third-party repos without `Signed-By`, unmanaged binaries in `/usr/local` or `/opt` | supply-chain security guidance (package sources, verified binaries) |
+| BINARY HARDENING | Network-listening or `/usr/local` ELF with executable stack (`RWE`), linked dev sanitizer (`ASan`), dynamic `NO-PIE`, or missing/partial `RELRO` / hardware CFI (`CET` / `PAC+BTI`) | release binary hardening guidance (compiler and linker flags, ELF checks) |
 | DOCKER | TCP API, docker.sock mounts, privileged/host-namespace containers, sensitive ports published on all interfaces, secrets in env | `references/docker.md`, `references/firewall.md` |
 | CLOUD | Secrets in user-data; metadata endpoint reachable from containers | `references/host.md`, `references/firewall.md` |
 | LOGGING | Non-persistent journald, no remote shipping, no auditd on high-value hosts | `references/host.md` |

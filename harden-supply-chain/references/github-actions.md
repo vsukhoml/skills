@@ -47,7 +47,7 @@ jobs:
         run: printf 'Building PR: %s\n' "$PR_TITLE"
       - name: Install deps (lockfile only, no install scripts)
         run: npm ci --ignore-scripts
-      - name: Test, coverage, and fuzz regression corpus (see harden-build)
+      - name: Test, coverage, and fuzz regression corpus (see the release binary hardening guidance)
         run: npm test
       - name: Build reproducible dist/ artifacts, SBOM, and checksums
         # Compile here under contents: read ONLY — never inside the privileged release job.

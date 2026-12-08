@@ -15,7 +15,7 @@
 # FLUSHALL/EVAL; app_rw denied CREATE and COPY TO PROGRAM; backend has no egress.
 # Replace every @sha256:<digest> with the real digest:
 #   docker buildx imagetools inspect postgres:18-alpine --format '{{json .Manifest.Digest}}'
-# and let Renovate/Dependabot bump digests via PRs (harden-supply-chain).
+# and let Renovate/Dependabot bump digests via PRs (see the supply-chain security guidance).
 
 name: myapp
 

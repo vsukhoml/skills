@@ -52,8 +52,9 @@ count** and **mutation rate**:
 
 * **Hybrid rule:** When moving a dense grid or canvas to Tier 2 or Tier 3, expose a
   lightweight **virtualized accessibility proxy / active-descendant node** for the
-  focused/hovered region so `ui-accessibility` keyboard and screen-reader walks
-  stay 100% functional without instantiating `100,000` widget nodes!
+  focused/hovered region so the keyboard and screen-reader walks from the
+  accessibility guidance (WCAG 2.2 AA) stay 100% functional without
+  instantiating `100,000` widget nodes!
 
 ---
 
@@ -64,8 +65,8 @@ pickers, file trees, Kanban lanes) **must** virtualize so live UI nodes scale as
 **$O(\text{visible\_viewport} + \text{overscan})$**, never $O(N)$:
 
 1. **Uniform-stride rows/cells ($O(1)$ index math — preferred for dense data):**
-   * Fix row height $H$ (aligned to semantic type scale in `ui-typography` so `200%`
-     scaling simply doubles $H$ cleanly):
+   * Fix row height $H$ (aligned to semantic type scale in the typography and
+     Unicode text guidance so `200%` scaling simply doubles $H$ cleanly):
      $$\text{first} = \max\!\left(0,\ \lfloor \text{scrollOffset} / H \rfloor - \text{overscan}\right), \qquad \text{count} = \lceil \text{viewportHeight} / H \rceil + 2 \cdot \text{overscan}$$
    * Even $10^7$ log lines scroll at `120 Hz` in `O(1)` time and `O(1)` UI memory!
 2. **Variable-height rows ($O(\log N)$ prefix-sum / Fenwick tree):**
@@ -128,10 +129,11 @@ only read changing digits at **`4–10 Hz`**:
    * Coalesce spatial/chart/canvas state and commit **at most once per animation
      frame** (`60/120 Hz`).
    * Downsample rapidly ticking **numeric text readouts** (`CPU %`, `Price`,
-     `Throughput`) to `100–250 ms` (`4–10 Hz`) with `tabular-nums` (`ui-typography`)
-     so numbers remain legible instead of an unreadable blur, and provide a 1-click
-     / `Space` **Pause / Resume stream** toggle (`ui-ergonomics`) — auto-pausing
-     tail-follow the instant the user scrolls up to inspect history!
+     `Throughput`) to `100–250 ms` (`4–10 Hz`) with `tabular-nums` (typography
+     guidance) so numbers remain legible instead of an unreadable blur, and
+     provide a 1-click / `Space` **Pause / Resume stream** toggle (task-ergonomics
+     guidance: user journeys, interaction cost) — auto-pausing tail-follow the
+     instant the user scrolls up to inspect history!
 
 ---
 
@@ -148,9 +150,9 @@ time and hiding spikes in overdraw:
   from a multiscale pyramid as the user zooms in.
 * **2D scatter, maps & node graphs:** Cull off-viewport items via an **R-tree,
   quadtree, or uniform spatial hash** before draw submission; aggregate dense zoom-
-  out regions into binned hex/grid density heatmaps (colored in OKLab via
-  `ui-colors`) and progressively reveal individual nodes + text labels only past
-  legible zoom thresholds.
+  out regions into binned hex/grid density heatmaps (colored in OKLab via the
+  color-system guidance) and progressively reveal individual nodes + text labels
+  only past legible zoom thresholds.
 
 ---
 
@@ -182,8 +184,8 @@ time and hiding spikes in overdraw:
 * **Animate only compositor-cheap properties:** Restrict continuous transitions to
   **transform** (translate/scale/rotate) and **opacity** (`<= 150–200 ms` on UI
   feedback; `0 ms` instant on keyboard focus/selection traversal, honoring reduced
-  motion per `ui-accessibility`). Never animate `width`, `height`, `top`/`left`,
-  margins, or blur radii over dense views.
+  motion per the accessibility guidance). Never animate `width`, `height`,
+  `top`/`left`, margins, or blur radii over dense views.
 
 ---
 
@@ -198,4 +200,4 @@ time and hiding spikes in overdraw:
 | Live log viewer yanks scroll position to bottom while user reads above | Disengage auto-follow on upward scroll; show `"Resume live tail (N new)"` pill |
 | Chart draws `100k+` SVG/DOM nodes or raw un-decimated points | Switch to Canvas/GPU + per-pixel `[min, max]` envelope or LTTB LOD |
 | Interleaved layout measure + mutate inside a loop, or animating `height`/`width` | Batch reads before writes; animate only `transform` & `opacity` |
-| Proportional digits or unconstrained badge width causes `60 Hz` table jitter | Enable `tabular-nums` (`ui-typography`) + fixed/contained cell geometry |
+| Proportional digits or unconstrained badge width causes `60 Hz` table jitter | Enable `tabular-nums` (typography guidance) + fixed/contained cell geometry |

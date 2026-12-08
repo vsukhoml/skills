@@ -47,7 +47,8 @@ and follows Core Rules 1–3 of the skill.
    ([SEO](seo.md)); the page still reads for the person, not the crawler.
 8. **Deliver:** the copy by section, a visual note for the hero
    (`[image needed]` if no real image exists), and the Output Contract tail.
-   Building the page follows `coding-html`, `coding-css`, and `ui`.
+   Building the page follows the project's HTML and CSS coding standards and
+   the UI design and review guidance.
 
 ---
 
@@ -65,8 +66,9 @@ AI answers.
    snippet, or AI-answer citation the visitor saw before arriving.
 2. **Render the first screen at phone size** and capture it, waiting long
    enough for banners, popups, and chat bubbles to appear, because the
-   visitor sees those too. Use the rendered sweep in the `ui` skill's review
-   reference. Say in the report whether the check rests on a screenshot or
+   visitor sees those too. Use the rendered sweep at fixed sizes from the UI
+   review guidance (real renderer, emulated viewport width, screenshots kept
+   as evidence). Say in the report whether the check rests on a screenshot or
    on page source only.
 3. **Answer the visitor's questions from that one screen:**
 
@@ -78,7 +80,7 @@ AI answers.
    | What if I am not ready? | A lower-commitment route (book, save, see pricing) within reach |
    | Are they any good? | The strongest permitted proof, when it is strong; weak proof is left off and fixed at the source |
    | Is anything in the way? | No popup, banner, or widget covering the headline or the action |
-   | Did it appear quickly? | Visible content without a long wait; no oversized hero image (`ui-performance`) |
+   | Did it appear quickly? | Visible content without a long wait; no oversized hero image (the image and LCP rules in the HTML coding standards) |
 
 4. **Then check for trust-breakers further down:** prices, ratings, or
    availability written into text or structured data that do not match
@@ -246,8 +248,8 @@ winners in ads and pages.
 - The next step is the product doing the same thing continuously on real
   data.
 - Handle inputs as personal or confidential data: collect the minimum, say
-  what is stored, and follow the product's privacy commitments
-  (`specs-gtm`).
+  what is stored, and follow the product's privacy commitments (the
+  go-to-market engineering requirements on privacy and AI-data policy).
 
 **Benchmark or index from platform data.**
 

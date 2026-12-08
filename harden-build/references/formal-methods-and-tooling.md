@@ -4,7 +4,8 @@ Detail behind `SKILL.md` §4–§5: the verification escalation ladder,
 constant-time checks, and supply-chain-safe installs for high-EV tools. For
 writing the specification itself, choosing a tool, templates, non-vacuity and
 saboteur gates, and the `proof_gate.py` loophole check, use the
-`formal-verification` skill.
+formal-verification guidance (model checking and proofs: TLA+, Alloy, Lean,
+Dafny, Kani).
 
 ## The 4-Step Verification Escalation Ladder
 
