@@ -1,4 +1,4 @@
-# CUJ Friction Logs, Interaction-Cost Math & Poka-Yoke Patterns (`ui-ergonomics`)
+# CUJ Friction Logs, Interaction-Cost Math & Poka-Yoke Patterns
 
 ## 0. Critical User Journey (CUJ) Identification & Friction Log
 

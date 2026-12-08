@@ -1,13 +1,6 @@
----
-name: ui-cli
-description: >-
-  Command-line UX: human vs pipe and agent output, flags, --help, exit codes,
-  --json, --dry-run, color. Use when designing or reviewing a CLI, its output,
-  or its error messages.
-last_updated: 2026-11-15
----
+# First-Principles Command-Line Interface Design
 
-# First-Principles Command-Line Interface Design (`ui-cli`)
+_Last updated: 2026-11-15._
 
 Designs and audits **Command-Line Interfaces (CLIs)** as first-class user
 interfaces — optimizing time-to-command, discoverability, mistake-proofing
@@ -15,11 +8,11 @@ interfaces — optimizing time-to-command, discoverability, mistake-proofing
 interactive TTY and automated callers (shell pipelines, CI jobs, and AI agents)**.
 
 *(For full-screen alternate-buffer terminal dashboards with panes and widgets,
-combine this skill with the layout guidance for split panes and responsive
-reflow, the task-ergonomics guidance for dashboards and interaction cost, and the
-UI responsiveness guidance for virtualization and live updates.)*
+combine this file with [layout](layout.md) for split panes and responsive
+reflow, [ergonomics](ergonomics.md) for dashboards and interaction cost, and
+[performance](performance.md) for virtualization and live updates.)*
 
-Consult [references/cli-patterns-and-contracts.md](references/cli-patterns-and-contracts.md)
+Consult [cli-patterns-and-contracts.md](cli-patterns-and-contracts.md)
 for exit-code tables, environment-variable precedence (`NO_COLOR`, `TERM`, `CI`),
 `--help` & error templates, and TTY vs. pipe behavior matrices.
 
@@ -53,7 +46,7 @@ contract** when piped, scripted, or invoked by an agent.
 
 ---
 
-## 2. Command Grammar, Discoverability & Time-to-Invoke (task-ergonomics guidance)
+## 2. Command Grammar, Discoverability & Time-to-Invoke ([ergonomics](ergonomics.md))
 
 Minimize keystrokes, memorization, and manual-page round-trips on Critical User
 Journeys (CUJs):
@@ -121,7 +114,7 @@ surround. Apply five structural safeguards:
 
 ---
 
-## 4. Performance, Color, Accessibility & Unicode (UI responsiveness, color-system, accessibility, and typography guidance)
+## 4. Performance, Color, Accessibility & Unicode ([performance](performance.md), [colors](colors.md), [accessibility](accessibility.md), [typography](typography.md))
 
 * **Sub-`50 ms` startup & instant `--help` / tab-completion:** Defer heavy imports,
   plugin discovery, config network fetches, and SDK initialization until *after*
@@ -148,7 +141,7 @@ surround. Apply five structural safeguards:
 
 ---
 
-## Before You Finish (`ui-cli` Checklist)
+## Before You Finish (CLI Checklist)
 
 | Smell / Anti-Pattern | Fix |
 | --- | --- |

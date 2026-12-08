@@ -1,20 +1,13 @@
----
-name: ui-performance
-description: >-
-  UI responsiveness and large-data rendering: virtualization, off-thread work,
-  live updates, chart decimation. Use when a UI janks, freezes, or scrolls
-  slowly, or for big tables, lists, or charts.
-last_updated: 2026-11-27
----
+# UI Performance, Frame Budgets & Large-Dataset Engineering
 
-# UI Performance, Frame Budgets & Large-Dataset Engineering (`ui-performance`)
+_Last updated: 2026-11-27._
 
 Designs and audits user interfaces so **every interaction feels instantaneous** and
 **frame times hold steady even over $10^4\text{–}10^8$ rows, log lines, or data
 points** — across desktop toolkits, mobile frameworks, browser runtimes, GPU/
 immediate-mode canvases, and terminal UIs (TUIs).
 
-Consult [references/large-data-and-rendering.md](references/large-data-and-rendering.md)
+Consult [performance-large-data-and-rendering.md](performance-large-data-and-rendering.md)
 for virtualization index math, off-thread snapshot pipelines, stream-conflation
 architectures, LTTB / min-max envelope chart decimation, and platform profiling
 checklists.
@@ -52,8 +45,8 @@ count** and **mutation rate**:
 
 * **Hybrid rule:** When moving a dense grid or canvas to Tier 2 or Tier 3, expose a
   lightweight **virtualized accessibility proxy / active-descendant node** for the
-  focused/hovered region so the keyboard and screen-reader walks from the
-  accessibility guidance (WCAG 2.2 AA) stay 100% functional without
+  focused/hovered region so the keyboard and screen-reader walks from
+  [accessibility](accessibility.md) (WCAG 2.2 AA) stay 100% functional without
   instantiating `100,000` widget nodes!
 
 ---
@@ -65,8 +58,8 @@ pickers, file trees, Kanban lanes) **must** virtualize so live UI nodes scale as
 **$O(\text{visible\_viewport} + \text{overscan})$**, never $O(N)$:
 
 1. **Uniform-stride rows/cells ($O(1)$ index math — preferred for dense data):**
-   * Fix row height $H$ (aligned to semantic type scale in the typography and
-     Unicode text guidance so `200%` scaling simply doubles $H$ cleanly):
+   * Fix row height $H$ (aligned to semantic type scale in
+     [typography](typography.md) so `200%` scaling simply doubles $H$ cleanly):
      $$\text{first} = \max\!\left(0,\ \lfloor \text{scrollOffset} / H \rfloor - \text{overscan}\right), \qquad \text{count} = \lceil \text{viewportHeight} / H \rceil + 2 \cdot \text{overscan}$$
    * Even $10^7$ log lines scroll at `120 Hz` in `O(1)` time and `O(1)` UI memory!
 2. **Variable-height rows ($O(\log N)$ prefix-sum / Fenwick tree):**
@@ -129,11 +122,11 @@ only read changing digits at **`4–10 Hz`**:
    * Coalesce spatial/chart/canvas state and commit **at most once per animation
      frame** (`60/120 Hz`).
    * Downsample rapidly ticking **numeric text readouts** (`CPU %`, `Price`,
-     `Throughput`) to `100–250 ms` (`4–10 Hz`) with `tabular-nums` (typography
-     guidance) so numbers remain legible instead of an unreadable blur, and
-     provide a 1-click / `Space` **Pause / Resume stream** toggle (task-ergonomics
-     guidance: user journeys, interaction cost) — auto-pausing tail-follow the
-     instant the user scrolls up to inspect history!
+     `Throughput`) to `100–250 ms` (`4–10 Hz`) with `tabular-nums`
+     ([typography](typography.md)) so numbers remain legible instead of an
+     unreadable blur, and provide a 1-click / `Space` **Pause / Resume stream**
+     toggle ([ergonomics](ergonomics.md)) — auto-pausing tail-follow the instant
+     the user scrolls up to inspect history!
 
 ---
 
@@ -150,8 +143,8 @@ time and hiding spikes in overdraw:
   from a multiscale pyramid as the user zooms in.
 * **2D scatter, maps & node graphs:** Cull off-viewport items via an **R-tree,
   quadtree, or uniform spatial hash** before draw submission; aggregate dense zoom-
-  out regions into binned hex/grid density heatmaps (colored in OKLab via the
-  color-system guidance) and progressively reveal individual nodes + text labels
+  out regions into binned hex/grid density heatmaps (colored in OKLab per
+  [colors](colors.md)) and progressively reveal individual nodes + text labels
   only past legible zoom thresholds.
 
 ---
@@ -184,12 +177,12 @@ time and hiding spikes in overdraw:
 * **Animate only compositor-cheap properties:** Restrict continuous transitions to
   **transform** (translate/scale/rotate) and **opacity** (`<= 150–200 ms` on UI
   feedback; `0 ms` instant on keyboard focus/selection traversal, honoring reduced
-  motion per the accessibility guidance). Never animate `width`, `height`,
+  motion per [accessibility](accessibility.md)). Never animate `width`, `height`,
   `top`/`left`, margins, or blur radii over dense views.
 
 ---
 
-## Before You Finish (`ui-performance` Checklist)
+## Before You Finish (Performance Checklist)
 
 | Smell / Anti-Pattern | Fix |
 | --- | --- |
@@ -200,4 +193,4 @@ time and hiding spikes in overdraw:
 | Live log viewer yanks scroll position to bottom while user reads above | Disengage auto-follow on upward scroll; show `"Resume live tail (N new)"` pill |
 | Chart draws `100k+` SVG/DOM nodes or raw un-decimated points | Switch to Canvas/GPU + per-pixel `[min, max]` envelope or LTTB LOD |
 | Interleaved layout measure + mutate inside a loop, or animating `height`/`width` | Batch reads before writes; animate only `transform` & `opacity` |
-| Proportional digits or unconstrained badge width causes `60 Hz` table jitter | Enable `tabular-nums` (typography guidance) + fixed/contained cell geometry |
+| Proportional digits or unconstrained badge width causes `60 Hz` table jitter | Enable `tabular-nums` ([typography](typography.md)) + fixed/contained cell geometry |

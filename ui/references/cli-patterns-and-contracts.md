@@ -1,4 +1,4 @@
-# CLI Contracts, Exit Codes, Environment Precedence & Templates (`ui-cli`)
+# CLI Contracts, Exit Codes, Environment Precedence & Templates
 
 Reference tables and copy-ready patterns for building predictable, script-safe, and
 human-friendly Command-Line Interfaces in any language.

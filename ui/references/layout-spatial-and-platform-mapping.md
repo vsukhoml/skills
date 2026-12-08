@@ -1,4 +1,4 @@
-# Cross-Platform Spatial Primitives, Adaptive Patterns & I18n Geometry (`ui-layout`)
+# Cross-Platform Spatial Primitives, Adaptive Patterns & I18n Geometry
 
 Reference mapping first-principles spatial geometry onto native desktop, mobile,
 GPU/immediate-mode, terminal TUI, and web layout systems.
@@ -58,11 +58,10 @@ Avoid inventing fragile custom geometries when proven structural shells fit:
 2. **KPI + Faceted Filter + Virtualized Data Grid:**
    * Top summary strip (`<= 5` clickable anomaly/KPI cards, fixed compact height so
      it never pushes the primary table below the fold!) -> Sticky filter/search +
-     selection-action bar -> Full-height virtualized table (UI responsiveness
-     guidance: virtualization, large data).
+     selection-action bar -> Full-height virtualized table ([performance](performance.md)).
 3. **Focused Single-Column Task / Settings View:**
-   * Constrain form/prose column width (`<= 640–720 px` / `65–75 ch` per the
-     typography and Unicode text guidance) inside wide monitors rather than
+   * Constrain form/prose column width (`<= 640–720 px` / `65–75 ch` per
+     [typography](typography.md)) inside wide monitors rather than
      stretching text inputs `2,200 px` wide from screen edge to screen edge!
 
 ---
