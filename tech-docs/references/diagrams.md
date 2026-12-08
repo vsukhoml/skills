@@ -1,23 +1,16 @@
----
-name: tech-docs-diagrams
-description: >-
-  Mermaid and Graphviz diagrams for technical docs and Google Docs: whether to
-  add one, authoring, and review. Use for architecture, sequence, state, or
-  topology diagrams. Not for data charts.
-last_updated: 2026-12-06
----
-
 # Diagrams from source code for technical documents
+
+_Last updated: 2026-12-07._
 
 Optimize every diagram for human review, sound decisions, and low-effort updates
 from text source. Draw a diagram only when 2D layout beats prose, a list, or a
 table, and keep its source code synced with the document.
 
-Each rule below has a stable ID (D1 to D11). In `{skill_dir}`, `diagram_lint.py`
-checks measurable limits in Markdown, Mermaid, and Graphviz DOT files. Apply
-the technical-writing guidance (plain English, doc lint rules) to surrounding
-prose, lists, tables, and subsections, and the Google Docs comment and
-suggestion guidance when posting or triaging inline review comments.
+Each rule below has a stable ID (D1 to D11). `scripts/diagram_lint.py` checks
+measurable limits in Markdown, Mermaid, and Graphviz DOT files. Apply the
+shared limits in [SKILL.md](../SKILL.md) (Step 2), [writing](writing.md) to
+surrounding prose, lists, tables, and subsections, and [comments](comments.md)
+when posting or triaging inline review comments.
 
 ## Workflow
 
@@ -32,7 +25,7 @@ Review | Auditing diagrams without modifying files.          | 1 and 6 | Comment
 Triage | Addressing others' comments on diagrams in a draft. | 1 to 6  | Updated diagram source/images and thread replies.
 
 *Table 1: Review mode reports key diagram defects, while Triage mode updates
-source-backed diagrams and replies per the Google Docs comment guidance.*
+source-backed diagrams and replies per [comments](comments.md).*
 
 Apply all rules (D1 to D11) and fix all findings in Write, Revise, and Triage.
 On new documents or requested restructuring, audit the visual structure of the
@@ -59,7 +52,7 @@ or roles, skipping minor nits.
     1-line legend if styles vary, and keyed contracts below (D6).
 6.  **Lint and publish:** Run `diagram_lint.py`, verify the 5 manual checks, and
     embed fenced source or opaque-white Docs images (see
-    [patterns and Google Docs setup](references/patterns_and_gdocs.md)).
+    [patterns and Google Docs setup](diagrams-patterns-and-gdocs.md)).
 
 ## When to draw or skip a diagram
 
@@ -132,8 +125,8 @@ text.*
     if arrow, border, or color styles vary. Google Docs stores diagram code in
     image Alt text, so state all relationships in the prose, caption, and keyed
     block for screen readers. Format keyed details past 5 words as a list,
-    table, or subsections per the technical-writing guidance, omitting facts
-    already clear on the canvas.
+    table, or subsections per [writing](writing.md), omitting facts already
+    clear on the canvas.
 -   **D7. Compact multiplicity without duplicate boxes:** Show when 0 to many
     instances exist without drawing 3 or more identical parallel boxes. Mark
     multiplicity in the box title ("Workers (1..N)"), or use a multi-instance
@@ -162,7 +155,7 @@ text.*
     not vary or in sequence and state diagrams. Never assign every box its own
     unique singleton color. Pick deuteranopia- and protanopia-safe fills with
     `#202124` text at `>= 4.5:1` contrast (see palette hexes in
-    [patterns and Google Docs setup](references/patterns_and_gdocs.md)). Pair
+    [patterns and Google Docs setup](diagrams-patterns-and-gdocs.md)). Pair
     each color with a non-color cue encoding the **same** category redundantly.
     Prefer an enclosing `subgraph` first, border style or shape second, or a
     `[HW]` prefix (or icon per D9) when categories interleave. State full
@@ -171,7 +164,7 @@ text.*
 ## Markdown and Google Docs delivery
 
 Table 3 summarizes source-backed delivery in Markdown and Google Docs (see
-[patterns and Google Docs setup](references/patterns_and_gdocs.md) for CLI
+[patterns and Google Docs setup](diagrams-patterns-and-gdocs.md) for CLI
 commands and palettes).
 
 Surface                         | Authoring and sync path                                        | Source storage
@@ -187,10 +180,9 @@ pictures without editable diagram source.*
 
 ### Automated diagram lint
 
-Run the bundled linter **directly via its literal resolved path** (`#!/usr/bin/env
--S python3 -P -B` — zero `VAR=val` or shell variables, zero `python3` prefix, zero
-`&&`/`;`/`|`/`cd &&` chaining). Wrap intentional counterexamples between
-`<!-- diagram-lint: off -->` and `<!-- diagram-lint: on -->`:
+Run the bundled linter directly by its literal resolved path, per the script
+rules in [SKILL.md](../SKILL.md) (Step 3). Wrap intentional counterexamples
+between `<!-- diagram-lint: off -->` and `<!-- diagram-lint: on -->`:
 
 ```bash
 <skill-dir>/scripts/diagram_lint.py draft.md

@@ -1,7 +1,7 @@
 # Examples before and after the rules
 
-Each section below shows a draft snippet before and after applying the rules in
-`writing-tech-docs`.
+Each section below shows a draft snippet before and after applying the writing
+rules (R1 to R32) in [writing](writing.md).
 
 ## Opening summary
 

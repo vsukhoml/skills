@@ -156,7 +156,7 @@ Once the **frontier is empty**:
    * Lint each drafted spec and fix its findings before review:
 
 ```bash
-<writing-tech-docs-dir>/scripts/doc_lint.py --profile decision docs/specs/<cap>/spec.md
+<tech-docs-dir>/scripts/doc_lint.py --profile decision docs/specs/<cap>/spec.md
 ```
 
 3. **One approval checkpoint:** Present everything the user signs off on in one

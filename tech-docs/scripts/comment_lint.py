@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -P -B
-"""Lints staged Google Docs comments and replies for tech-docs-comments rules.
+"""Lints staged Google Docs comments and replies against measurable C rules.
 
 Usage:
   ./comment_lint.py [--mode review|triage] [--markdown-converted] FILE...
@@ -579,7 +579,7 @@ def lint_file(
 def main(argv: Sequence[str]) -> int:
   """Runs the comment_lint CLI and returns the exit status."""
   parser = argparse.ArgumentParser(
-      description='Lint staged Google Docs comments for tech-docs-comments.',
+      description='Lint staged Google Docs comments (measurable C rules).',
   )
   parser.add_argument(
       '--mode',

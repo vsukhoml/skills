@@ -62,7 +62,11 @@ COLLABORATOR_MAX_ALL_TABS = 5
 
 _DEFAULT_HTTP_TIMEOUT_S = 60
 _RETRY_BACKOFF_S = 5.0
-_FENCE_NO_LANG_MSG = 'Code fence lacks a language tag'
+# Must match the R19 message that doc_lint.py prints for an untagged fence.
+_FENCE_NO_LANG_MSG = 'code block without a language tag'
+# A doc_lint finding line that sets exit status 1: "FILE:LINE: RULE: message".
+# Advisory tags ("R28 (advisory)") contain a space and OPEN items do not count.
+_DOC_LINT_FINDING = re.compile(r':\d+: (?!OPEN:)[^:\s]+: ')
 
 _DRIVE_API = 'https://www.googleapis.com/drive/v3'
 _DOCS_API = 'https://docs.googleapis.com/v1'
@@ -1756,62 +1760,42 @@ def _latest_user_doc_activity(
   return latest
 
 
-def _find_sibling_script(
-    skills_root: pathlib.Path,
-    dir_candidates: Sequence[str],
-    script_name: str,
-) -> pathlib.Path | None:
-  """Resolves a sibling skill script across hyphen or underscore layouts."""
-  for dname in dir_candidates:
-    candidate = skills_root / dname / 'scripts' / script_name
-    if candidate.exists():
-      return candidate
-  return None
-
-
 def _run_bundled_linters(
-    skills_root: pathlib.Path,
+    scripts_dir: pathlib.Path,
     tab_files: Mapping[str, pathlib.Path],
     suppress_missing_fence_lang: bool,
 ) -> JsonDict:
-  """Runs sibling doc_lint.py and diagram_lint.py across exported tabs."""
-  doc_lint = _find_sibling_script(
-      skills_root, ('writing-tech-docs', 'writing_tech_docs'), 'doc_lint.py'
-  )
-  diag_lint = _find_sibling_script(
-      skills_root,
-      ('tech-docs-diagrams', 'tech_docs_diagrams'),
-      'diagram_lint.py',
-  )
+  """Runs the doc_lint.py and diagram_lint.py in scripts_dir on each tab.
+
+  A linter missing from scripts_dir gets returncode 2 and a message on every
+  tab, so a digest never shows a missing linter as a clean result. With
+  suppress_missing_fence_lang, doc_lint findings about a missing fence
+  language tag are dropped and returncode becomes 0 when no other finding
+  remains.
+  """
   out: JsonDict = {'doc_lint': {}, 'diagram_lint': {}}
-  for tab_id, md_path in tab_files.items():
-    if doc_lint is not None:
+  for key, max_lines in (('doc_lint', 60), ('diagram_lint', 40)):
+    script = scripts_dir / f'{key}.py'
+    for tab_id, md_path in tab_files.items():
+      if not script.is_file():
+        out[key][tab_id] = {
+            'returncode': 2,
+            'lines': [f'{script} is missing, so this lint did not run'],
+        }
+        continue
       proc = subprocess.run(
-          [sys.executable, '-P', '-B', str(doc_lint), str(md_path)],
+          [sys.executable, '-P', '-B', str(script), str(md_path)],
           check=False,
           capture_output=True,
           text=True,
       )
       lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-      if suppress_missing_fence_lang:
+      rc = proc.returncode
+      if key == 'doc_lint' and suppress_missing_fence_lang:
         lines = [ln for ln in lines if _FENCE_NO_LANG_MSG not in ln]
-      rc = 0 if not lines else proc.returncode
-      out['doc_lint'][tab_id] = {
-          'returncode': rc,
-          'lines': lines[:60],
-      }
-    if diag_lint is not None:
-      proc = subprocess.run(
-          [sys.executable, '-P', '-B', str(diag_lint), str(md_path)],
-          check=False,
-          capture_output=True,
-          text=True,
-      )
-      lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-      out['diagram_lint'][tab_id] = {
-          'returncode': proc.returncode,
-          'lines': lines[:40],
-      }
+        if rc == 1 and not any(_DOC_LINT_FINDING.search(ln) for ln in lines):
+          rc = 0
+      out[key][tab_id] = {'returncode': rc, 'lines': lines[:max_lines]}
   return out
 
 
@@ -1835,7 +1819,7 @@ def collect_document(
     ws: _WorkspaceCollector,
     target: DocTarget,
     state_dir: pathlib.Path,
-    skills_root: pathlib.Path,
+    scripts_dir: pathlib.Path,
     now: datetime.datetime,
     lookback_days: int,
     force_full: bool,
@@ -2472,7 +2456,7 @@ def collect_document(
       }
     else:
       linters = _run_bundled_linters(
-          skills_root,
+          scripts_dir,
           lint_paths,
           suppress_missing_fence_lang=(
               target.mime_type == _CONVERTED_GDOC_MIME
@@ -3005,7 +2989,7 @@ def run_cli_args(
       auto_discover=not ns.no_auto_discover,
       state_dir=sdir,
   )
-  skills_root = pathlib.Path(__file__).resolve().parents[2]
+  scripts_dir = pathlib.Path(__file__).resolve().parent
   docs_out: list[JsonDict] = []
   for tgt in targets:
     try:
@@ -3014,7 +2998,7 @@ def run_cli_args(
               ws=ws,
               target=tgt,
               state_dir=sdir,
-              skills_root=skills_root,
+              scripts_dir=scripts_dir,
               now=now_dt,
               lookback_days=ns.lookback_days,
               force_full=ns.full,

@@ -116,7 +116,7 @@ When `--tier 2` is selected:
    entry or MADR still holds template text.
 2. Lint the MADR file directly in a standalone call:
    ```bash
-   <writing-tech-docs-dir>/scripts/doc_lint.py --profile decision docs/decisions/DEC-NNNN-<slug>.md
+   <tech-docs-dir>/scripts/doc_lint.py --profile decision docs/decisions/DEC-NNNN-<slug>.md
    ```
 3. Spawn two parallel review subagents (`<= 3` reconciliation rounds):
    * **Critic:** Audits consistency with `GLOSSARY.md` and active `DEC`/`SPEC`

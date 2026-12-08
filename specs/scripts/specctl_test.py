@@ -690,9 +690,9 @@ class SpecctlVerifyGateTests(CliTestCase):
         self.assertTrue(lines[-1].startswith("SP014\t"))
 
     def test_sp001_sp003_sp010_sp011_and_linter_clean_templates(self) -> None:
-        repo_root = pathlib.Path(__file__).resolve().parents[2]
-        doc_lint = repo_root / "writing-tech-docs" / "scripts" / "doc_lint.py"
-        diag_lint = repo_root / "tech-docs-diagrams" / "scripts" / "diagram_lint.py"
+        # Run the linters through the gate aliases, so a wrong alias path fails here.
+        doc_lint = specctl._GATE_ALIASES["@doc_lint"]
+        diag_lint = specctl._GATE_ALIASES["@diagram_lint"]
 
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
@@ -2428,7 +2428,7 @@ class SpecctlApprovalHonestyTests(CliTestCase):
             self.assertIn("ack SPEC-0001 T-001 --promote-status approved", err_acc)
 
     @unittest.skipUnless(
-        all(p.is_file() for p in specctl._GATE_ALIASES.values()), "the sibling lint skills are not installed"
+        all(p.is_file() for p in specctl._GATE_ALIASES.values()), "the tech-docs linters are not installed"
     )
     def test_lint_aliases_run_the_sibling_linters_on_expanded_globs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

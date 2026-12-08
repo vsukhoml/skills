@@ -1,24 +1,18 @@
----
-name: tech-docs-comments
-description: >-
-  Writes and triages Google Docs comments and suggested edits on technical
-  documents. Use when reviewing a Google Doc or answering and resolving its
-  comments. Not for code review.
-last_updated: 2026-12-06
----
-
 # Google Docs comments and review triage for technical documents
+
+_Last updated: 2026-12-07._
 
 Optimize every margin comment, suggested edit, and reply for clear reading and
 sound decisions inside the narrow (`282 px`) Google Docs sidebar. Keep each
 thread focused on one point, move durable answers into the document body, and
 respect collaborator notification load.
 
-Each rule below has a stable ID (C1 to C14). In `{skill_dir}`, `comment_lint.py`
-checks staged batches before upload. Pair this skill with the technical-writing
-guidance (plain English, doc lint rules) for prose edits and the diagram
-guidance (Mermaid, Graphviz) for diagrams. Use the Google Drive Comments API
-(v3), Google Docs API (v1), or a Workspace tool for live calls.
+Each rule below has a stable ID (C1 to C14). `scripts/comment_lint.py` checks
+staged batches before upload. Apply the shared limits in
+[SKILL.md](../SKILL.md) (Step 2), and pair this file with [writing](writing.md)
+for prose edits and [diagrams](diagrams.md) for diagrams. Code review is out
+of scope. Use the Google Drive Comments API (v3), Google Docs API (v1), or a
+Workspace tool for live calls.
 
 ## Workflow
 
@@ -191,10 +185,9 @@ and overlapping points to existing threads.*
 
 ### Automated comment lint
 
-Run the bundled linter **directly via its literal resolved path** (`#!/usr/bin/env
--S python3 -P -B` — zero `VAR=val` or shell variables, zero `python3` prefix, zero
-`&&`/`;`/`|`/`cd &&` chaining; pass `--markdown-converted` when an upload helper
-converts Markdown inline syntax):
+Run the bundled linter directly by its literal resolved path, per the script
+rules in [SKILL.md](../SKILL.md) (Step 3). Pass `--markdown-converted` when an
+upload helper converts Markdown inline syntax:
 
 ```bash
 <skill-dir>/scripts/comment_lint.py staged_comments.json
@@ -230,6 +223,5 @@ Verify these 5 semantic checks after running `comment_lint.py`:
 ## References
 
 Read
-[Google Docs comment mechanics and examples](references/gdocs_comment_mechanics.md)
-for sidebar constants, REST API recipes, stale-thread checks, and worked
-examples.
+[Google Docs comment mechanics and examples](comments-gdocs-mechanics.md) for
+sidebar constants, REST API recipes, stale-thread checks, and worked examples.
