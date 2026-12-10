@@ -5,18 +5,79 @@ remediates a security bug (Step 2E).
 
 ## D. Closeout (`Solidify`)
 
+Before spawning review subagents for an `R-NNN` node, run the **full**
+structural gate profile upfront (`specctl.py gates R-NNN --gate-profile full
+--root .`) and check `specctl.py status --root . --json` for each closed spec's
+`covered_reqs` vs `req_count` so proof-gate format upgrades, missing sandbox
+binaries, or untagged legacy `Governing:` coverage gaps fail fast instead of
+surfacing after review and remediation.
+
 Run a multi-axis code review (correctness, security, spec conformance, design)
 once across `<base>...HEAD`: on the PR for Track 1, or as the `R-NNN` node for
 a Track 2 capability or milestone (with matched `docs/agents/gates/`
-specialists). Its standards axis covers comments and docstrings, so no
-separate code readability and comment review pass is needed. List for the user
-every `--trigger clarification` DEC the agent accepted since `<base>` (from `git
-diff <base> -- docs/DECISIONS.md`), in the PR description or the closeout
-summary, so the user can confirm each one or reopen it. Fix any `BLOCKING`
-finding via a red regression test -> fix -> `--run-gates` cycle. For `R-NNN`,
-run `transition R-NNN done --run-gates --gate-profile full --root .`. Then
-verify `specctl.py verify --strict --root .` exits `0` and prune completed
-slice worktrees.
+specialists). Never approve a closeout — especially when implementation slices
+ran on a lighter worker model — on a light-model review pass alone: require a
+heavy-tier model confirmation pass (and heavy-tier specialist gates) before
+closing `R-NNN`. Where the harness supports per-subagent model selection, pin
+the confirmation and specialist passes to the heavy tier (or inherit from a
+heavy coordinator); otherwise run the confirmation pass directly in a
+heavy-tier reviewer session. Its standards axis covers comments and docstrings,
+so no separate code readability and comment review pass is needed. List for the
+user every `--trigger clarification` DEC the agent accepted since `<base>`
+(from `git diff <base> -- docs/DECISIONS.md`), in the PR description or the
+closeout summary, so the user can confirm each one or reopen it. Fix any
+`BLOCKING` finding via a red regression test -> fix -> `--run-gates` cycle.
+When closeout remediation exceeds ~300 changed lines or fixes security-boundary
+bugs, split fixes into small logical commits (or delegate disjoint package fixes
+to slice workers to keep coordinator context lean), apply Step 2E variant-class
+eradication to every security finding, and run a targeted heavy-tier cold diff
+confirmation on the remediation commits before closing `R-NNN`.
+
+**Retrospective, RAID audit & brake promotion (`Learn -> Improve`):** Before
+closing `R-NNN`, inspect `specctl.py status --root . --json` (`yield`,
+`expiring_waivers`, `stale_claims`, `milestones`) alongside the heavy-tier
+review findings:
+* **Metrics check:** Note both **defect escape rate** (`R-NNN` `BLOCKING` count
+  and remediation LOC) and **split/requeue churn** (if `> 30%` of slices split
+  mid-flight, tighten `Step 1` slicing granularity on the next milestone).
+* **RAID assumption & waiver audit:** Check every unverified `(assumed)`
+  `ASM-*` in the closed specs and every upcoming `--revisit-by` waiver
+  (`expiring_waivers`): either retire each assumption with test/spike evidence
+  or list it explicitly under **Residual Risks** for the operator.
+* **Formal-to-code boundary closure *(only when closing a `tier: formal`
+  capability; skip otherwise)*:** Confirm `commands.proof_gate` passed with
+  zero unapproved waivers (`--fail-on-taint`) and `tests/golden/` vectors pass
+  against production code. On **Tier B** models (or any target with `unsafe`,
+  FFI, non-default build flags, or bounded-fallback models), verify
+  `formal-boundary-reviewer` ran cold against the shipped implementation,
+  update `Model <-> file:line` entries and external `taint_reasons` in
+  `docs/specs/<cap>/models/receipt.json` to match the final code, and list any
+  residual unverified perimeter under **Residual Risks**.
+* **Brake promotion:** Promote each recurring mistake or escaped bug class
+  downward into the lowest tier that can enforce it for this repository's
+  dependency/maintenance policy:
+  * For any `BLOCKING` security, trust-boundary, normalization, or invariant
+    bug, a prose bullet in `docs/agents/implementer.md` alone is **not**
+    sufficient: promote a **Tier 1 domain newtype** or a **Tier 2
+    AST/banned-sink/gate check** in `docs/gates.json` (proved to fail on a
+    synthetic violation) so future slices fail deterministically in `< 1 s`.
+  * Reserve 1-line rules in `docs/agents/implementer.md` (or
+    `docs/agents/implementer/<stack>.md`) and `docs/agents/gates/<role>.md` for
+    judgment rules that genuinely cannot be checked mechanically.
+
+**Milestone exit checkpoint:** When closing the final node of a milestone
+(especially `m0` walking skeleton), run the milestone's end-to-end CUJ smoke
+check against unmodified defaults and present a concise **Milestone Digest**
+(what now works end-to-end, milestone progress, yield & escape metrics, and
+residual risks / upcoming waivers) before expanding or starting the next
+milestone.
+
+For `R-NNN`, verify `covered_reqs == req_count` for each capability spec it
+closes (fixing any missing `Governing:` coverage tags first), then run
+`transition R-NNN done --run-gates --gate-profile full --root .`.
+Then verify `specctl.py verify --strict --root .` and `specctl.py repo-check
+--stage worktree --root .` report zero blockers or orphaned worktrees, and
+prune any completed slice worktrees.
 
 When `status` says all DAG work is done and `verify --strict` exits `0`, ask
 the user which capability to schedule next. `transition` and `ack` already

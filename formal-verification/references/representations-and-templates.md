@@ -96,15 +96,17 @@ Spec == Init /\ [][Next]_vars
 \* holder of an expired lease can never overwrite a newer holder's data.
 NoStaleWriteAccepted == [][storageEpoch' >= storageEpoch]_storageEpoch
 
-\* Inductive strengthening (relates wire messages and worker state). TLC's normal
-\* run checks it only on reachable states; FencedLeaseInd.cfg checks inductiveness.
+\* Inductive state invariant (relates wire messages and worker epochs; checked
+\* independently of the action property `NoStaleWriteAccepted`). TLC's normal run
+\* checks it on reachable states; FencedLeaseInd.cfg checks 1-step inductiveness.
 InductiveInv ==
   /\ TypeOK
   /\ storageEpoch <= currentEpoch
   /\ \A n \in Nodes : nodeEpoch[n] <= currentEpoch
   /\ \A m \in inFlightWrites : m.epoch <= currentEpoch
 
-\* REACHABILITY BAIT (invert in a separate .cfg run to witness a zombie rejection!):
+\* REACHABILITY BAIT (already negated: check as INVARIANT in FencedLeaseBait.cfg;
+\* TLC MUST report a violation to witness that a stale zombie state is reachable!):
 CanFenceStaleWorker ==
   ~(\E n1, n2 \in Nodes :
       n1 /= n2 /\ nodeEpoch[n1] > 0 /\ nodeEpoch[n1] < storageEpoch /\ leaseOwner = n2)
@@ -239,7 +241,7 @@ bounds, trace aliases, and smoke witnesses in `MCSpec.tla` without tripping
     debugger), use **`ALIAS TraceAlias`** in `.cfg`, which formats error traces
     with **zero** effect on state fingerprints. Always document any `VIEW` or
     `SYMMETRY` line in `.cfg` with an inline `\*` soundness rationale (`FV015`).
-- **Action coverage, exit codes & witnesses:** Run `timeout 120s java -XX:+UseParallelGC -jar tla2tools.jar -coverage 1 -dumpTrace json trace.json FencedLease.tla`.
+- **Action coverage, exit codes & witnesses:** Run `timeout 120s java -XX:+UseParallelGC -jar tla2tools.jar -cleanup -coverage 1 -dumpTrace json trace.json FencedLease.tla` (`-cleanup` removes TLC's temporary `states/` directory on exit).
   Check TLC's specific exit codes (`0` = pass, `10` = `ASSUME` or
   `POSTCONDITION` false, `11` = deadlock, `12` = invariant violation, `13` =
   temporal `PROPERTY` violation, liveness or an action property like
@@ -279,14 +281,16 @@ bounds, trace aliases, and smoke witnesses in `MCSpec.tla` without tripping
     never pass `--no-deadlock` or exhaustive `--skip-liveness` on the CLI
     (`FV014`; document intentional `CHECK_DEADLOCK FALSE \* <rationale>` in
     `.cfg` instead).
-  - *Mandatory `TLC` differential sign-off & pinned install:* Because `warpspec`
-    (`v0.2.x`) is still pre-1.0 alpha, treat its counterexamples as
-    self-validating (once reproduced on real code) **but** always cross-check a
-    passing `ok` verdict at baseline small bounds in Java `TLC`, confirming
-    **identical distinct-state counts** before closing the proof gate. Install
-    strictly from SHA-256-verified release archives or
-    `cargo install --locked --git https://github.com/praveenperera/warpspec --rev <full-sha> warpspec tla-gpu-gen`
-    (Rust `>= 1.97`) — **never** via `curl | sh` or unpinned `install-nvrtc`.
+  - *Tier B `TLC` differential sign-off & pinned install:* Because `warpspec`
+    is pre-1.0 alpha (verify exact subcommands/flags such as `conform` and
+    `pcal` via `warpspec --help` on your installed build), treat its
+    counterexamples as self-validating once reproduced on real code, cross-check
+    passing **Tier B** verdicts at baseline bounds in reference Java `TLC`
+    (identical distinct-state counts), and on **Tier A** / zero-JVM exploratory
+    runs disclose single-checker `warpspec` explicitly as a TCB caveat. Install
+    strictly from SHA-256-verified release archives or a commit-pinned
+    `cargo install --locked --git https://github.com/praveenperera/warpspec --rev <full-sha> ...`
+    — **never** via `curl | sh` or unpinned `install-nvrtc`.
 - **PlusCal (`pcal.trans` / `warpspec pcal`), `Apalache` & `Quint`:**
   - *When to use PlusCal:* Pick PlusCal (`(* --algorithm Name ... *)`) for
     sequential per-process control flow (`pc` phases, loops, `await`) where
@@ -388,8 +392,10 @@ TraceAccepted == TLCGet("stats").diameter - 1 = Len(Trace)
 ====
 ```
 
-Companion `SpecTrace.cfg` (TLC exits `10` if the `POSTCONDITION`
-`TraceAccepted` is false because TLC rejected the trace before `Len(Trace)`):
+Companion `SpecTrace.cfg` (note `Nodes` uses JSON strings `{"n1", "n2"}` here
+rather than unquoted TLC model values `{n1, n2}`, because `ndJsonDeserialize`
+decodes JSON strings; TLC exits `10` if the `POSTCONDITION` `TraceAccepted` is
+false because TLC rejected the trace before `Len(Trace)`):
 ```text
 CONSTANTS
   Nodes = {"n1", "n2"}
@@ -474,6 +480,9 @@ so lift `u64` code to unbounded `Int`s and add the overflow bound as a proof
 obligation:
 
 ```python
+#!/usr/bin/env -S python3 -P -B
+"""Verify fixed-point fee split with non-vacuity and refutation checks."""
+
 import z3
 
 
@@ -484,7 +493,7 @@ def verify_fee_split() -> None:
 
     def fee(rate: z3.ArithRef) -> z3.ArithRef:
         # u64 implementation: (amount * rate + 5_000) / 10_000, rounding half up.
-        return (amount * rate + 5_000) / 10_000  # z3 Int `/` floors for non-negative values
+        return (amount * rate + 5_000) / 10_000  # z3 Int `/` is Euclidean floor (matches u64 for >= 0)
 
     post = z3.And(
         amount * bps2 + 5_000 < u64,                        # intermediate never overflows u64
@@ -495,29 +504,40 @@ def verify_fee_split() -> None:
 
     # 1. NON-VACUITY GATE: Preconditions must be satisfiable!
     s_vac = z3.Solver()
+    s_vac.set("timeout", 10_000)
     s_vac.add(pre, amount > 0, bps > 0)
     assert s_vac.check() == z3.sat, "Vacuous precondition!"
 
     # 2. REFUTATION GATE: Search for ANY input satisfying Pre /\ ~Post
     s_ref = z3.Solver()
+    s_ref.set("timeout", 30_000)
     s_ref.add(pre, z3.Not(post))
     verdict = s_ref.check()
     if verdict == z3.sat:
         m = s_ref.model()
-        raise AssertionError(f"Counterexample: amount={m[amount]}, bps={m[bps]}")
+        raise AssertionError(
+            f"Counterexample: amount={m[amount]}, bps={m[bps]}, bps2={m[bps2]}"
+        )
     assert verdict == z3.unsat, f"Solver inconclusive: {verdict}"
     # SABOTEUR: widen the bound to `amount < 2**61`; the solver must find an overflow.
+
+
+if __name__ == "__main__":
+    verify_fee_split()
 ```
 
 Each conjunct of `post` must be able to fail. A clause such as
 `fee + net == amount` with `net = amount - fee` is true by construction and
 proves nothing.
 
-- **Z3 traps:** On Python ints `/` is float division; on z3 `Int` it is integer
-  division; on `BitVec` it is **signed** division. `>>` on `BitVec` is an
-  **arithmetic** shift (`z3.LShR(x, k)` is the unsigned logical shift), and `<`,
-  `<=`, `/` on `BitVec` are **signed** (`z3.ULT`, `z3.ULE`, `z3.UDiv`,
-  `z3.URem` are unsigned). Always test signed vs. unsigned explicitly.
+- **Z3 traps:** On Python ints `/` is float division; on z3 `Int` `/` is
+  **Euclidean floor division** (`(-7) / 2 == -4`, NOT `-3` — it diverges from
+  C/Rust/Go truncating-toward-zero `/` on negative operands!); on `BitVec` `/`
+  is **signed** division. `>>` on `BitVec` is an **arithmetic** shift
+  (`z3.LShR(x, k)` is the unsigned logical shift), and `<`, `<=`, `/` on
+  `BitVec` are **signed** (`z3.ULT`, `z3.ULE`, `z3.UDiv`, `z3.URem` are
+  unsigned). Always bound solver time with `s.set("timeout", ms)` and test
+  signed vs. unsigned explicitly.
 
 ### B. Lean 4: Kernel-Checked `bv_decide` & Executable Reference State Machine
 
@@ -580,42 +600,151 @@ theorem cancel_preserves_valid (o o' : Order)
 ```
 
 - **Lean 4 traps:**
-  - **Build & `sorry` exit-0 trap:** Bare `lean` / `lake build` exits `0` when
-    `sorry` is present (emitting only a warning!), and `lake env lean <file>`
-    trusts stale `.olean` imports. Always verify with
+  - **Build, active-closure & `sorry` exit-0 trap:** Bare `lean` / `lake build`
+    exits `0` when `sorry` is present (emitting only a warning!), and
+    `lake env lean <file>` trusts stale `.olean` imports. Count a theorem as
+    closed **only** after it is imported by a built root target (`lake build`,
+    never an unimported scratch file or block comment). Verify with
     `lake lean <file> -- -DwarningAsError=true` (or
     `lean -DwarningAsError=true <file>` for standalone files) plus
-    `scripts/proof_gate.py`.
+    `scripts/proof_gate.py`. Note that `+` in `lake build +<Module>` only
+    disambiguates a module target from a library/executable — pass `--rehash`
+    (`-H`) to ignore cached hashes, and ensure `warningAsError` is enabled in
+    your Lake configuration when relying on `lake build` exit codes.
+  - **Silent exit-0 `PANIC` & runaway-elaboration trap:** Lean can print
+    `PANIC`, `internal error`, crash backtraces, or megabytes of repeated
+    `simp`/`norm_num` unfolding diagnostics **and still exit `0`**. Inspect the
+    complete diagnostic stream and treat any panic or internal error as a failed
+    check — never suppress stderr or raise `maxHeartbeats` to mask an unstable
+    tactic. When `simp` or `norm_num` blows up unfolding a finite lookup table,
+    vector, matrix, or nested `Fin` term across many hypotheses, define a small
+    transparent symbolic evaluation helper, prove once that the table equals it,
+    and finish downstream goals with `rw`/`change`, explicit `simp only [...]`,
+    and narrow arithmetic (`linarith`/`nlinarith`/`omega`/`ring_nf`).
+  - **Multi-agent & shared-worktree build hygiene:** In shared or
+    resource-constrained worktrees, run **one** `lake build` at a time per
+    worktree (concurrent builds race `.lake` caches), cap worker threads via
+    your build/CI environment (e.g., `LEAN_NUM_THREADS=1` in CI config rather
+    than inline shell env-var prefixes), and write scratch/probe `.lean`
+    overlays in `/tmp`, never at the repository root.
   - **Natural subtraction (`Nat.sub`) & division by zero:** In Lean `Nat`,
     `3 - 5 = 0` and `x / 0 = 0` (total by truncation/default!). For financial
     balances, signed offsets, or bug hunting where underflow matters, use
     **`Int`** or **`BitVec 64`** so `a - b` cannot silently clamp at `0`!
-  - **Opaque `Float` & `noncomputable` witnesses:** Lean's `Float` operations are
-    opaque to the kernel (even `x + 0.0 = x` is unprovable); model fixed-point
-    `Int`/`Rat`/`BitVec` instead. Never implement an executable `def` via
-    `Classical.choose` / `noncomputable` — it typechecks while computing nothing!
-  - **Typeclass instance pollution:** Introducing a local `let mSub : C α := ...`
-    inside a tactic block shadows the ambient `[inst : C α]` instance during
-    later elaboration, causing mysterious type mismatches; bind `[m0 : C α]`
-    explicitly in the signature and pin ambient facts with `@` before `let`!
-  - **Ban `native_decide` in high-assurance proofs:** `native_decide` adds a
-    `<thm>._native.native_decide.ax_*` axiom (`Lean.ofReduceBool` on older
-    toolchains) that trusts native codegen and the C runtime; prefer `decide`
-    (`decide +kernel`), `omega`, `grind`, or `bv_decide`.
-  - **Transitive statement closure (`Specs/` vs. `Proofs/` & fresh-kernel replay):**
+  - **Opaque `Float`, `opaque`/`partial` declarations (`FV012`), elaborator hooks (`FV002`) & `noncomputable` witnesses:**
+    Lean's `Float` operations are opaque to the kernel (even `x + 0.0 = x` is
+    unprovable); model fixed-point `Int`/`Rat`/`BitVec` instead. Avoid `opaque`
+    and `partial` in spec modules (`FV012`): both block kernel reduction and
+    delta-expansion during semantic review, and bodyless `opaque x : T` (or
+    non-terminating `partial def`) silently inhabits an arbitrary unspecified
+    value via `Nonempty`/`Inhabited` (use transparent total `def`/`abbrev` in
+    specs, or `irreducible_def` when only controlling unfolding). Block
+    elaborator/codegen hooks (`initialize`, `builtin_initialize`, `@[csimp]`,
+    `@[extern]`, `@[implemented_by]`, `run_cmd`/`run_elab`/`run_meta` — `FV002`)
+    because `initialize` executes arbitrary `IO` at import/elaboration time and
+    compiler overrides alter runtime codegen outside kernel terms. Never
+    implement an executable `def` via `Classical.choose` / `noncomputable` — it
+    typechecks while computing nothing!
+  - **Typeclass instance pollution & signature leakage:** Introducing a local
+    `let mSub : C α := ...` inside a tactic block shadows the ambient
+    `[inst : C α]` instance during later elaboration, causing mysterious type
+    mismatches; bind `[m0 : C α]` explicitly in the signature and pin ambient
+    facts with `@` before `let`. Do not let proof-internal typeclasses (such as
+    `[DecidableEq α]` needed only by a local `Finset` proof) leak into public
+    spec signatures — keep `classical` inside the proof instead.
+  - **Ban `native_decide` and understand `bv_decide` trust boundaries:**
+    `native_decide` adds `<thm>._native.native_decide.ax_*` (`Lean.ofReduceBool`
+    / `Lean.trustCompiler` on older toolchains) trusting arbitrary compiled
+    codegen and the C runtime. `bv_decide` is safer (it only evaluates a
+    compiled LRAT checker), **but** still adds `<thm>._native.bv_decide.ax_*`
+    to `#print axioms`; for zero-native-trust kernel proofs, use `decide`
+    (`decide +kernel`), `omega`, or `grind`.
+  - **Kernel-enforced `Spec : Prop` vs. `Proof` split, Statement-Origin Separation, Rule 5 freeze scope & multi-kernel replay:**
     A theorem statement is only as trustworthy as every non-`Prop` `def` and type
     in its **transitive declaration closure**. `proof_gate.py --freeze` freezes
-    that closure (Rule 5) across every Lean file in the same run, together with
-    the instances, notations, and macros it uses and every `open`, `variable`,
-    `include`, `omit`, `import`, `attribute [instance]`, `macro_rules`, `elab`,
-    and `elab_rules` command. Pass `Specs/` and `Proofs/` to one run: importing
-    a local module the run does not scan fails the gate (`FV013`), and
-    `--freeze` refuses it. On multi-agent or security-critical Lean projects,
-    place trusted definitions and target theorem signatures (`Challenge`) in
-    read-only `Specs/` modules, put agent-authored proofs (`Solution`) in
-    `Proofs/` modules, and replay exported kernel terms via `lean4export` +
-    `leanprover/comparator` (or `lean4checker --fresh`, optionally sandboxed) so
-    verification never trusts `.olean` caches or Lake build plugins.
+    that closure (Rule 5) across every Lean file in the same run (together with
+    referenced `get!`/`x?`/`x'`/`«…»` identifiers, instances whose name or
+    signature is mentioned, notations/macros whose token appears, and every
+    `open`, `variable`, `include`, `omit`, `import`, `attribute [instance]`,
+    `macro_rules`, `elab`, and `elab_rules` command), blocking modified/deleted
+    frozen files, symlinked files or parent directories, new constraints or
+    shadowing declarations, unscanned local Lean imports, and older snapshot
+    versions. Pass `Specs/` and `Proofs/` to one run. On multi-agent or
+    security-critical Lean projects, define transparent human-reviewed
+    `def FooSpec : Prop := ...` propositions in read-only `Specs/` modules and
+    prove `theorem foo : FooSpec := by ...` in `Proofs/` modules so **Lean's
+    own kernel** enforces exact type equality (even across implicit arguments
+    and typeclasses that syntactic scanners cannot see). Enforce **statement-origin
+    separation**: `Specs/` must import only minimal targeted foundation modules
+    (e.g., `Init.Data.BitVec.Basic`, never proof/automation libraries or
+    monolithic `import Init`, which bloats RSS ~3× and widens the audit
+    surface; for security-critical `Specs/`, pair `proof_gate.py` with a
+    default-deny syntactic allowlist before elaboration). For large Lean
+    repositories, query Lean's post-elaboration environment directly
+    (`Lean.Util.CollectAxioms`, `ConstantInfo.type.getUsedConstantsAsSet`)
+    rather than parsing Lean syntax with regexes, and replay exported kernel
+    terms via `lean4export` + `leanprover/comparator` or independent out-of-process
+    NDJSON Lean kernels (such as `nanoda` or `con-ron`, as used by `Anneal`) to
+    remove `.olean` deserialization, Lake plugins, and single-kernel bugs from
+    the TCB (note: `lean4checker --fresh` replays into a fresh kernel
+    environment directly from `.olean` files, so it catches environment
+    tampering but still trusts `.olean` deserialization).
+  - **Multi-theorem proof-campaign & `Model + DomainProof` scaling workflow:** On
+    multi-theorem algorithm, MIR, or paper formalizations, *(1)* extract
+    definitions and target claims into a dependency DAG and compile/review the
+    `Specs/` skeleton before proving; *(2)* search Mathlib and local modules for
+    existing APIs before inventing local definitions; *(3)* use
+    `exact?`/`apply?`/`rw?`/`simp?`/`aesop?` as discovery hints then simplify
+    into readable explicit tactics; *(4)* when direct WP/symbolic proofs hit
+    cliffs (`> 15:1` proof-to-code LOC or `2` turns without shrinking the goal),
+    revert failed exploratory edits and switch representation—separating a pure
+    model $M$ (`ImplRefinesModel` once, then `Spec (M x)` purely over $M$; see
+    `modeling-patterns-and-pitfalls.md` §3); *(5)* classify obstructions (*API
+    drift*, *typeclass/instance gap*, *hypothesis mismatch*, *missing side
+    condition*, *wrong formal target*, or *missing library lemma*) before
+    retrying; and *(6)* update human-facing reports/DAGs only at real proof
+    boundaries rather than after every helper lemma.
+  - **Lean-backed `unsafe` Rust verification (`Anneal`, alpha):** For `unsafe`
+    Rust code requiring UB-freedom plus functional proofs with a minimal Lean 4
+    TCB, `google/anneal` (`cargo anneal verify`) captures post-borrow-check
+    `rustc` MIR, enforces statement-origin separation and default-deny spec
+    preflights, replays proof terms through independent external kernels
+    (`nanoda`/`con-ron`), and emits taint-tracked JSON receipts (`Receipt v3`);
+    because it is experimental alpha with explicit supported vs. refused Rust
+    profiles, inspect refusal/taint fields and run a post-green blind boundary
+    audit (`spec-integrity-and-boundary-audits.md` §5).
+
+### C. Zero-Install Stdlib Python Explicit-State BFS Fallback
+
+When no external prover (`TLC`/`warpspec`/`Z3`/`Lean 4`/`Kani`) is installed
+and the user declines installation (`SKILL.md` §3), a zero-dependency stdlib
+Python BFS script (`#!/usr/bin/env -S python3 -P -B`, `chmod +x`) can still
+exhaustively explore small-scope protocol state spaces—**provided you guard
+against four fallback traps**:
+
+1. **Require action coverage + named reachability witnesses:** Track per-action
+   hit counts (`> 0` for every action) and concrete milestone flags (`CanFence*`,
+   `CanRecover*`) and exit non-zero if any action is dead or any witness is
+   missed.
+2. **Never trust a hand-transcribed Python copy alone:** Python `int` is
+   unbounded, so a manual transcription silently masks fixed-width `u32`/`u64`
+   overflow, `saturating_add` guard bypasses at `T::MAX`, and debug-vs-release
+   wrapping divergence! Pair small-scope protocol BFS with:
+   - Explicit fixed-width boundary tests over `{0, 1, T::MAX - 1, T::MAX}` on the
+     real target binary (compiled in **both** debug and release profiles where
+     overflow semantics differ), and
+   - Differential trace replay (`SKILL.md` §5 Bridge #3/#4) executing BFS-found
+     and sampled sequences directly against the real SUT.
+3. **Wire `proof_gate.py --freeze` cleanly:** Keep pure predicates in `specs/`
+   named with `spec_*`, `inv_*`, `prop_*`, `pre_*`, or `post_*` and invoke them
+   directly in `assert` / `if not ...` checks in the BFS driver (`proofs/`).
+   `proof_gate.py --freeze` freezes spec-named definitions, their transitively
+   referenced `class`/`type` aliases/helpers/imports, and spec-call
+   `assert`/`if`-guard sites plus their bound constants (`FUNDED`, `MAX_EPOCH`).
+4. **Report bounded fallback as an external taint reason:** Even when
+   `proof_gate.py --strict --check-frozen --json` reports `"tainted": false`
+   (no static gate shortcuts), disclose the finite bounds and manual-model gap
+   as explicit external caveats in the §6 assurance statement/receipt.
 
 ---
 

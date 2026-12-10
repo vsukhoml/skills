@@ -10,7 +10,7 @@ in quoted variables.
 
   FV000 (BLOCKING)  Inline `fv-gate: allow` waiver missing `-- <reason>`
   FV001 (BLOCKING)  Lean 4 `sorry`, `admit`, or `sorryAx` proof hole
-  FV002 (BLOCKING)  Lean 4 `axiom`, `unsafe`, `extern`/`implemented_by` attribute, `#exit`, `run_cmd`/`run_elab`/`run_meta`, or `debug.skipKernelTC`
+  FV002 (BLOCKING)  Lean 4 `axiom`, `unsafe`, `extern`/`implemented_by`/`csimp` attribute, `initialize`/`builtin_initialize`, `#exit`, `run_cmd`/`run_elab`/`run_meta`, or `debug.skipKernelTC`
   FV003 (CHECK)     Lean 4 `native_decide`, `Lean.ofReduceBool`, or `Lean.trustCompiler` (trusts compiled code)
   FV004 (BLOCKING)  Dafny `assume`, `{:axiom}`, `{:verify false}`, bodyless `lemma`/`method`, or bodyless `function`/`predicate` with `ensures`
   FV005 (BLOCKING)  Rust (Verus/Creusot/Prusti) `admit`, `assume`, `assume_specification`, `external*`, `#[trusted]`, or `todo!`/`unimplemented!`
@@ -20,7 +20,7 @@ in quoted variables.
   FV009 (CHECK)     Alloy `.als` has `check` command(s) but zero `run` non-vacuity witnesses
   FV010 (BLOCKING)  Unwinding/TLA+ checks disabled (`--no-unwinding-assertions`, `--partial-loops`, `--no-unwinding-checks`, `--no-invariants`, `--unsafe-symmetry-liveness`) or ACSL `admit` / `assumes \\false`
   FV011 (CHECK)     Z3 Python script proves (`unsat` / `prove`) without an asserted `sat` non-vacuity witness
-  FV012 (CHECK)     Lean 4 `elab`/`macro`/`notation`/local-instance override, or `Classical.choose` outside a theorem
+  FV012 (CHECK)     Lean 4 `elab`/`macro`/`notation`/local-instance override, `opaque`/`partial` declaration, or `Classical.choose` outside a theorem
   FV013 (BLOCKING)  Frozen specification item or frozen file modified or deleted, new constraint added, unscanned
                     local Lean import, or snapshot from an older gate version (`--check-frozen`)
   FV014 (CHECK)     `cbmc` run without explicit `--unwinding-assertions`, default checks disabled, or `warpspec` `--no-deadlock` / exhaustive `--skip-liveness`
@@ -32,8 +32,8 @@ listed in every report so a human can approve or reject each waiver.
 
 Uses only the Python standard library.
 Exit codes:
-  0  No BLOCKING findings (and no CHECK findings when --strict is set).
-  1  At least one BLOCKING finding (or CHECK finding under --strict).
+  0  No BLOCKING findings (no CHECK findings when --strict; no taint when --fail-on-taint).
+  1  At least one BLOCKING finding (or CHECK under --strict, or active taint under --fail-on-taint).
   2  CLI usage error, unreadable input, no supported files, or no usable baseline.
 """
 
@@ -54,12 +54,13 @@ import sys
 import tempfile
 from typing import Final, Never, override
 
-VERSION: Final = "1.8.0"
+VERSION: Final = "1.11.0"
 MAX_FILE_BYTES: Final = 8 * 1024 * 1024  # 8 MiB safety cap per file
 DEFAULT_FROZEN_PATH: Final = ".fv-frozen.json"
-# 4: cross-file Lean closure (instances, notations, `open`, `variable`/`include`, imports), string
-# literals kept in frozen values. Older snapshots froze fewer items and are refused, never extended.
-MANIFEST_VERSION: Final = 4
+# 5: adds Python transitive helper closure, multi-command Lean splitting, Dafny set-literal contract
+# parsing, Rust contract struct literals, and indented TLA+/Alloy/Quint constraints.
+# 6: freezes Python ClassDefs, PEP 695 TypeAliases, spec-call guards/assertions, and referenced imports.
+MANIFEST_VERSION: Final = 6
 
 _SOURCE_KINDS: Final = frozenset({".lean", ".dfy", ".rs", ".tla", ".cfg", ".qnt", ".als", ".c", ".h", ".py"})
 _COMMAND_KINDS: Final = frozenset({".sh", ".mk", ".yml", ".yaml", ".toml"})
@@ -140,8 +141,8 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV002",
         Severity.BLOCKING,
         ".lean",
-        "Lean module uses `axiom`, `unsafe`, an `extern`/`implemented_by` attribute, `#exit`, `run_cmd`/`run_elab`/`run_meta`, "
-        "or `debug.skipKernelTC`.",
+        "Lean module uses `axiom`, `unsafe`, an `extern`/`implemented_by`/`csimp` attribute, "
+        "`initialize`/`builtin_initialize`, `#exit`, `run_cmd`/`run_elab`/`run_meta`, or `debug.skipKernelTC`.",
     ),
     RuleSpec(
         "FV003",
@@ -200,7 +201,8 @@ RULES: Final[tuple[RuleSpec, ...]] = (
         "FV012",
         Severity.CHECK,
         ".lean",
-        "Lean module defines custom `elab`/`macro`/`notation`/local instance, or uses `Classical.choose` outside a theorem.",
+        "Lean module defines custom `elab`/`macro`/`notation`/local instance, an `opaque`/`partial` declaration, "
+        "or uses `Classical.choose` outside a theorem.",
     ),
     RuleSpec(
         "FV013",
@@ -254,7 +256,7 @@ _LEAN_MODS: Final = (
 # `open X in`, `set_option o v in`, `include h in`, `omit h in`, `variable (h : P) in` scope one command.
 _LEAN_IN_PREFIX: Final = r"(?:(?:open|set_option|include|omit|variable)\b[^\n]*?\bin\s+)*"
 _LEAN_DECL_RE: Final = re.compile(
-    rf"^(?P<indent>\s*)(?P<prefix>{_LEAN_IN_PREFIX}){_LEAN_ATTRS}{_LEAN_MODS}"
+    rf"^(?P<indent>\s*)(?P<prefix>{_LEAN_IN_PREFIX}){_LEAN_ATTRS}(?P<mods>{_LEAN_MODS})"
     r"(?P<kind>theorem|lemma|example|def|abbrev|instance|structure|class\s+inductive|inductive|class|opaque|axiom|"
     r"irreducible_def)\b"
     rf"(?:[ \t]+(?P<name>{_LEAN_NAME_PATTERN}|[^\s(){{}}\[\]:⦃⦄]+))?"
@@ -291,20 +293,40 @@ _LEAN_HOLE_RE: Final = re.compile(r"\b(?:sorry|admit|sorryAx)\b")
 # Matched anywhere in code, not only at line start: Lean commands may share a line, and attribute
 # arguments nest brackets (`@[aesop (rule_sets := [S]), extern "f"]`), so `extern` counts anywhere.
 _LEAN_AXIOM_RE: Final = re.compile(
-    r"(?:\b(?:axiom|unsafe|extern|implemented_by)\b|"
+    r"(?:(?<![\w.'!?])(?:axiom|unsafe|extern|implemented_by)(?![\w'!?])|"
     r"(?<![\w#])#exit\b|"
-    r"\brun_(?:cmd|elab|meta)\b|"
+    r"(?<![\w.'!?])run_(?:cmd|elab|meta)\b|"
     r"\bdebug\.skipKernelTC\b)"
 )
+_LEAN_INIT_RE: Final = re.compile(
+    rf"^\s*{_LEAN_IN_PREFIX}(?:(?:public|private|meta)\s+)*(?:builtin_)?initialize(?![\w'!?])"
+)
+_LEAN_CSIMP_ATTR_RE: Final = re.compile(
+    r"(?:@|(?<![\w.'!?])attribute\s*)\[(?:[^\[\]]|\[[^\[\]]*\])*(?<![\w.'!?])csimp(?![\w'!?])"
+)
+_LEAN_CSIMP_TOK_RE: Final = re.compile(r"(?<![\w.'!?])csimp(?![\w'!?])")
+_LEAN_PARTIAL_MOD_RE: Final = re.compile(r"(?<![\w.'!?])partial(?![\w'!?])")
 _LEAN_NATIVE_RE: Final = re.compile(r"\b(?:native_decide|Lean\.ofReduceBool|Lean\.trustCompiler)\b")
 # These are reserved Lean tokens (never plain identifiers), so they are matched anywhere too.
+# `prefix`/`postfix`/`infix*` require a precedence `:prec` or string literal so parameter names like `(prefix : String)` do not false-positive.
 _LEAN_META_RE: Final = re.compile(
     r"(?<![\w.'!?])(?:(?:local|scoped)\s+)?"
-    r"(?:elab|elab_rules|macro|macro_rules|syntax|notation|infix[lr]?|prefix|postfix)(?![\w'!?])|"
+    r"(?:(?:elab|elab_rules|macro|macro_rules|syntax|notation3|notation)(?![\w'!?])|"
+    r"(?:infix[lr]?|prefix|postfix)(?::\S+|\s+\"))|"
     r"(?<![\w.'!?])local\s+instance\b|"
-    r"\battribute\s*\[\s*(?:local\s+|scoped\s+)?instance\b"
+    r"\battribute\s*\[\s*(?:local\s+|scoped\s+)?(?:default_)?instance\b"
 )
 _LEAN_CHOOSE_RE: Final = re.compile(r"\bClassical\.choose\b")
+_LEAN_OPAQUE_RE: Final = re.compile(r"(?<![\w.'!?])opaque(?![\w'!?])")
+_LEAN_INLINE_CMD_RE: Final = re.compile(
+    r"(?<![\w.'!?])(?P<kw>theorem|lemma|example|def|abbrev|instance|structure|inductive|class|"
+    r"opaque|axiom|irreducible_def|import|variable|include|omit|attribute|"
+    r"builtin_initialize|initialize|"
+    r"macro_rules|elab_rules|elab|macro|notation3|notation|syntax|binder_predicate)\b"
+)
+_LEAN_CMD_MOD_TOKENS: Final = frozenset({
+    "private", "protected", "noncomputable", "nonrec", "partial", "unsafe", "local", "scoped", "public", "meta",
+})
 
 # Dafny patterns
 _DAFNY_ATTRS: Final = r"(?:\{:[^}]*\}\s*)*"
@@ -322,6 +344,11 @@ _DAFNY_TOP_CONTINUATION_RE: Final = re.compile(
     r"^\s*(?:(?:ghost|twostate|least|greatest|static|opaque|abstract)\s+)*"
     r"(?:lemma|method|function|predicate|datatype|codatatype|class|module|trait|newtype|type|const|import|include)\b"
 )
+_DAFNY_CLAUSE_KW_RE: Final = re.compile(r"^(?:requires|ensures|reads|modifies|decreases)\b")
+_DAFNY_SET_PREFIX_OP_RE: Final = re.compile(
+    r"(?:==|!=|<=|>=|:=|=>|::|&&|\|\||<==>|<==|==>|[+\-*,(\[<]|"
+    r"(?<![A-Za-z0-9_])(?:!in|in|requires|ensures|reads|modifies|decreases|then|else|return|assert))\s*$"
+)
 _BODY_BRACE_RE: Final = re.compile(r"\{(?!:)")
 
 # Rust (Verus / Creusot / Prusti / Kani) patterns
@@ -331,7 +358,9 @@ _RUST_BYPASS_RE: Final = re.compile(
     r"#\[\s*verifier\s*(?:::\s*|\(\s*)(?:external_body|external_fn_specification|external_type_specification|external|admit|truncate)\b|"
     r"#\[\s*(?:creusot\s*::\s*)?trusted\s*\])"
 )
-_RUST_VERUS_ASSUME_RE: Final = re.compile(r"(?<![:\w])assume\s*\(")
+_RUST_VERUS_ASSUME_RE: Final = re.compile(
+    r"(?:(?<![:\w.])|(?:\b(?:builtin|verus_builtin|vstd(?:\s*::\s*\w+)*)\s*::\s*))assume\s*\("
+)
 _RUST_UNIMPL_RE: Final = re.compile(r"\b(?:unimplemented|todo)\s*!")
 _RUST_KANI_FALSE_RE: Final = re.compile(r"\bkani\s*::\s*assume\s*\(\s*false\s*\)")
 _RUST_FN_RE: Final = re.compile(
@@ -360,6 +389,9 @@ _TLA_THEOREM_RE: Final = re.compile(
 )
 _TLA_KEYWORD_RE: Final = re.compile(
     r"^(?P<kw>VARIABLES?|CONSTANTS?|EXTENDS|ASSUME|ASSUMPTION|AXIOM|RECURSIVE|INSTANCE)\b"
+)
+_TLA_INDENTED_TOP_RE: Final = re.compile(
+    r"^\s*(?:ASSUME|ASSUMPTION|AXIOM|EXTENDS|THEOREM|LEMMA|COROLLARY|PROPOSITION)\b"
 )
 _TLA_PROOF_START_RE: Final = re.compile(r"^\s*(?:PROOF|BY|OBVIOUS|OMITTED|<\d+>)")
 # `pcal.trans` starts at the first line containing `--algorithm` (else `--fair`), by plain substring
@@ -439,6 +471,7 @@ _WARPSPEC_CMD_RE: Final = re.compile(r"(?:^|[\s;&|(/])warpspec(?=\s|$)")
 _WARPSPEC_NO_DEADLOCK_RE: Final = re.compile(r"(?<![\w-])--no-deadlock\b")
 _WARPSPEC_SKIP_LIVENESS_RE: Final = re.compile(r"(?<![\w-])--skip-liveness\b")
 _WARPSPEC_SIMULATE_RE: Final = re.compile(r"(?<![\w-])--simulate\b")
+_YAML_META_LINE_RE: Final = re.compile(r"^\s*(?:-\s+)?(?:name|description|summary|id|uses)\s*:")
 _CMD_SEPARATOR_RE: Final = re.compile(r"&&|\|\||;|\||(?<![<>])&(?!>)")
 _CMD_ASSIGN_RE: Final = re.compile(
     r"^\s*(?:-\s+)?(?:export\s+|override\s+|readonly\s+|local\s+)?(?P<name>[A-Za-z_]\w*)\s*"
@@ -520,21 +553,43 @@ def _logical_commands(lines: Sequence[str]) -> list[tuple[int, str]]:
     return commands
 
 
-def _command_assignments(commands: Sequence[tuple[int, str]]) -> dict[str, list[str]]:
-    """Map variable names to every value assigned to them (shell, Make, YAML `env:`, TOML)."""
-    assignments: dict[str, list[str]] = {}
-    for _, command in commands:
+def _command_assignments(commands: Sequence[tuple[int, str]]) -> dict[str, list[tuple[int, str]]]:
+    """Map variable names to `(line, value)` pairs assigned to them (shell, Make, YAML `env:`, TOML)."""
+    assignments: dict[str, list[tuple[int, str]]] = {}
+    for line_no, command in commands:
         m = _CMD_ASSIGN_RE.match(command)
         if m is not None:
-            assignments.setdefault(m.group("name"), []).append(m.group("value"))
+            assignments.setdefault(m.group("name"), []).append((line_no, m.group("value")))
     return assignments
+
+
+def _resolve_var_values(
+    name: str,
+    assignments: dict[str, list[tuple[int, str]]],
+    *,
+    at_line: int,
+    sequential: bool,
+) -> list[str]:
+    """Return candidate values for `name` at `at_line` (latest prior value in shell; all values in Make/YAML)."""
+    entries = assignments.get(name, ())
+    if not entries:
+        return []
+    if sequential:
+        prior = [val for ln, val in entries if ln <= at_line]
+        if prior:
+            return [prior[-1]]
+    return [val for _, val in entries]
 
 
 def _segment_has_flag(
     segment: str,
     pattern: re.Pattern[str],
-    assignments: dict[str, list[str]],
+    assignments: dict[str, list[tuple[int, str]]],
     seen: set[str],
+    *,
+    at_line: int,
+    sequential: bool,
+    require_all: bool = False,
 ) -> bool:
     """True if this command segment matches `pattern`, directly or through an assigned variable."""
     if pattern.search(segment):
@@ -543,15 +598,39 @@ def _segment_has_flag(
         name = m.group("gh") or m.group("br") or m.group("bare")
         if name in seen:
             continue
-        seen.add(name)
-        if any(_segment_has_flag(value, pattern, assignments, seen) for value in assignments.get(name, ())):
+        values = _resolve_var_values(name, assignments, at_line=at_line, sequential=sequential)
+        if not values:
+            continue
+        next_seen = seen | {name}
+        hits = [
+            _segment_has_flag(
+                value, pattern, assignments, next_seen, at_line=at_line, sequential=sequential, require_all=require_all
+            )
+            for value in values
+        ]
+        if all(hits) if require_all else any(hits):
             return True
     return False
 
 
-def _passes_explicit_unwind(segment: str, assignments: dict[str, list[str]], seen: set[str]) -> bool:
-    """True if this one `cbmc` invocation passes `--unwinding-assertions`, directly or through a variable."""
-    return _segment_has_flag(segment, _CBMC_EXPLICIT_UNWIND_RE, assignments, seen)
+def _passes_explicit_unwind(
+    segment: str,
+    assignments: dict[str, list[tuple[int, str]]],
+    seen: set[str],
+    *,
+    at_line: int,
+    sequential: bool,
+) -> bool:
+    """True if this `cbmc` invocation passes `--unwinding-assertions` under every active assignment."""
+    return _segment_has_flag(
+        segment,
+        _CBMC_EXPLICIT_UNWIND_RE,
+        assignments,
+        seen,
+        at_line=at_line,
+        sequential=sequential,
+        require_all=True,
+    )
 
 
 _IDENT_CHAR_RE: Final = re.compile(r"[\w'!?]")
@@ -564,22 +643,23 @@ _CHAR_LIT_PREFIXES: Final[dict[str, frozenset[str]]] = {
     ".h": frozenset({"", "L", "u", "U", "u8"}),
 }
 _RAW_STRING_RE: Final[dict[str, re.Pattern[str]]] = {
-    ".rs": re.compile(r"b?r(#*)\""),
+    ".rs": re.compile(r"(?:[bc])?r(#*)\""),
     ".lean": re.compile(r"r(#*)\""),
 }
+_MULTILINE_STRING_SUFFIXES: Final = frozenset({".lean", ".rs"})
 
 
 def _literal_span(text: str, i: int, suffix: str) -> tuple[int, bool] | None:
     """If a string or character literal starts at `text[i]`, return `(end, trusted)`, else None.
 
-    `trusted` is False when the literal runs to the end of its line or file without closing
-    (multi-line or malformed) or, in Lean, holds `{` (interpolation can nest code and quotes):
-    the lexer may then be out of phase with the real one, so blanking strings could hide code.
+    `trusted` is False when the literal does not close before its boundary or, in Lean, is an
+    interpolated string (`s!"..."`, `m!"..."`, etc.) containing `{` (which can nest code and quotes):
+    the lexer may then be out of phase with the real one, so stripping comments or strings could hide code.
     """
     ch = text[i]
     n = len(text)
     raw_re = _RAW_STRING_RE.get(suffix)
-    if raw_re is not None and ch in "rb" and (i == 0 or _IDENT_CHAR_RE.match(text[i - 1]) is None):
+    if raw_re is not None and ch in "rbc" and (i == 0 or _IDENT_CHAR_RE.match(text[i - 1]) is None):
         raw = raw_re.match(text, i)
         if raw is not None:
             close = '"' + raw.group(1)
@@ -603,11 +683,16 @@ def _literal_span(text: str, i: int, suffix: str) -> tuple[int, bool] | None:
         lit = _CHAR_LIT_RE.match(text, i) if text[k:i] in prefixes else None
         return (lit.end(), True) if lit is not None else None
     if ch == '"':
+        allow_nl = suffix in _MULTILINE_STRING_SUFFIXES
         j = i + 1
-        while j < n and text[j] not in '"\n':
-            j += 2 if text[j] == "\\" and j + 1 < n and text[j + 1] != "\n" else 1
+        while j < n and text[j] != '"' and (allow_nl or text[j] != "\n"):
+            if text[j] == "\\" and j + 1 < n and (allow_nl or text[j + 1] != "\n"):
+                j += 2
+            else:
+                j += 1
         if j < n and text[j] == '"':
-            return j + 1, not (suffix == ".lean" and "{" in text[i : j + 1])
+            is_lean_interp = suffix == ".lean" and i > 0 and text[i - 1] == "!" and "{" in text[i : j + 1]
+            return j + 1, not is_lean_interp
         return j, False
     return None
 
@@ -615,13 +700,14 @@ def _literal_span(text: str, i: int, suffix: str) -> tuple[int, bool] | None:
 def strip_code_preserving_lines(text: str, suffix: str, *, keep_strings: bool = False) -> list[str]:
     """Replace comments (and, unless `keep_strings`, string literals in source files) with spaces, preserving lines.
 
-    Fails closed: if any literal is untrusted (see `_literal_span`), strings are kept, never blanked.
+    Fails closed: if any literal is untrusted (see `_literal_span`), returns raw lines unstripped so a
+    desynced lexer can never blank code as a comment or string.
     """
     if suffix in _COMMAND_KINDS:
         return _strip_hash_comments(text)
     lines, trusted = _strip_source(text, suffix, keep_strings)
-    if not trusted and not keep_strings:
-        lines, _ = _strip_source(text, suffix, True)
+    if not trusted:
+        return _split_lines(text)
     return lines
 
 
@@ -696,7 +782,7 @@ def _strip_source(text: str, suffix: str, keep_strings: bool) -> tuple[list[str]
                 i = close + 1
                 continue
 
-        if suffix != ".py" and ch in "\"'rb@":
+        if suffix != ".py" and ch in "\"'rbc@":
             span = _literal_span(text, i, suffix)
             if span is not None:
                 end, literal_trusted = span
@@ -815,7 +901,9 @@ def _extract_waivers(
             continue
         reason = tail[2:].strip()
         waivers[(idx, code)] = reason
-        waivers[(idx + 1, code)] = reason
+        # A comment-only waiver line above a target waives the next line; an inline comment waives only its own line.
+        if not masked.strip():
+            waivers[(idx + 1, code)] = reason
     return waivers, errors
 
 
@@ -874,9 +962,35 @@ def _dafny_abstract_lines(joined: str) -> set[int]:
     return lines
 
 
+def _dafny_body_brace(segment: str, start: int) -> int | None:
+    """Find the offset in `segment` of a Dafny declaration body `{`, skipping `{:attr}` and `{...}` set literals."""
+    n = len(segment)
+    depth = 0
+    i = start
+    while i < n:
+        ch = segment[i]
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch == "{":
+            if i + 1 < n and segment[i + 1] == ":":
+                i = _match_brace(segment, i) + 1
+                continue
+            close = _match_brace(segment, i)
+            after = segment[close + 1 :].lstrip()
+            if _DAFNY_CLAUSE_KW_RE.match(after) is not None or _DAFNY_SET_PREFIX_OP_RE.search(segment[start:i]) is not None:
+                i = close + 1
+                continue
+            return i
+        i += 1
+    return None
+
+
 def _check_dafny_bodyless_decls(clean_lines: Sequence[str], emitter: _Emitter) -> None:
     """Flag bodyless `lemma`/`method`, and bodyless `function`/`predicate` with `ensures`, outside abstract scopes."""
-    exempt = _dafny_abstract_lines("\n".join(clean_lines))
+    joined = "\n".join(clean_lines)
+    exempt = _dafny_abstract_lines(joined)
     n = len(clean_lines)
     idx = 0
     while idx < n:
@@ -888,24 +1002,22 @@ def _check_dafny_bodyless_decls(clean_lines: Sequence[str], emitter: _Emitter) -
 
         kind = m.group("kind")
         name = m.group("name")
-        header = [line[m.end():]]
-        found_body = _BODY_BRACE_RE.search(line, m.end()) is not None
+        chunk_lines = [line[m.end() :]]
         scan = idx + 1
-        while not found_body and scan < n:
+        while scan < n:
             sline = clean_lines[scan]
             if not sline.strip():
+                chunk_lines.append(sline)
                 scan += 1
                 continue
             if _DAFNY_TOP_CONTINUATION_RE.match(sline) or sline.strip() == "}":
                 break
-            header.append(sline)
-            if _BODY_BRACE_RE.search(sline):
-                found_body = True
-                break
+            chunk_lines.append(sline)
             scan += 1
-
-        if not found_body:
-            is_axiom = kind in {"lemma", "method"} or re.search(r"\bensures\b", " ".join(header))
+        segment = "\n".join(chunk_lines)
+        body_pos = _dafny_body_brace(segment, 0)
+        if body_pos is None:
+            is_axiom = kind in {"lemma", "method"} or re.search(r"\bensures\b", segment) is not None
             if is_axiom:
                 emitter.emit(
                     "FV004",
@@ -942,6 +1054,13 @@ def _imports_z3(tree: ast.AST) -> bool:
     return False
 
 
+def _assert_call_checks_sat(node: ast.Call) -> bool:
+    """True for `assertEqual(s.check(), z3.sat)` / `assertIs(..., sat)` style witness checks."""
+    if _terminal_name(node.func) not in {"assertEqual", "assertIs"}:
+        return False
+    return any(_terminal_name(arg) == "sat" for arg in node.args[:2])
+
+
 def _z3_vacuity_line(text: str, clean_joined: str) -> int | None:
     """Return the line of the first proof step when a Z3 script never asserts a `sat` witness."""
     try:
@@ -961,8 +1080,11 @@ def _z3_vacuity_line(text: str, clean_joined: str) -> int | None:
     for node in ast.walk(tree):
         if isinstance(node, (ast.Name, ast.Attribute)) and _terminal_name(node) == "unsat":
             proof_lines.append(node.lineno)
-        elif isinstance(node, ast.Call) and _terminal_name(node.func) == "prove":
-            proof_lines.append(node.lineno)
+        elif isinstance(node, ast.Call):
+            if _terminal_name(node.func) == "prove":
+                proof_lines.append(node.lineno)
+            elif _assert_call_checks_sat(node):
+                has_witness = True
         elif isinstance(node, ast.Assert) and _compares_to_sat(node.test, positive=True):
             has_witness = True
         elif (
@@ -1265,7 +1387,11 @@ def _audit_tla_module(
         rhs = "\n".join([line[def_m.end() :], *clean_lines[start + 1 : i]])
         if _TLA_BOX_STEP_RE.search(rhs):
             live_m = _TLA_LIVENESS_OP_RE.search(rhs)
-            if live_m is not None and not _has_top_level_tla_implication(rhs) and "ENABLED" not in rhs:
+            if (
+                live_m is not None
+                and not _has_top_level_tla_implication(rhs)
+                and re.search(r"\bENABLED\b", rhs) is None
+            ):
                 em.emit(
                     "FV016",
                     Severity.CHECK,
@@ -1274,7 +1400,7 @@ def _audit_tla_module(
                     "breaking machine closure and turning a proof obligation into an assumption; keep only "
                     "`WF_`/`SF_` in `Spec` and check liveness via `PROPERTY`.",
                 )
-        elif _TLA_PRIMED_ACTION_RE.search(rhs):
+        if _TLA_PRIMED_ACTION_RE.search(rhs):
             for choose_m in _TLA_CHOOSE_TRUE_RE.finditer(rhs):
                 em.emit(
                     "FV016",
@@ -1284,6 +1410,145 @@ def _audit_tla_module(
                     "(always picks the same element, silently pruning race interleavings); use `\\E x \\in S : ...` "
                     "for nondeterministic selection.",
                 )
+
+
+def _split_lean_line(clean: str, value: str) -> list[tuple[str, str]]:
+    """Split a Lean line that packs multiple top-level commands on one line, preserving offsets."""
+    n = len(clean)
+    lead = n - len(clean.lstrip())
+    if lead == n:
+        return [(clean, value)]
+    depths: list[int] = [0] * (n + 1)
+    d = 0
+    for idx, ch in enumerate(clean):
+        depths[idx] = d
+        if ch in "([{⦃":
+            d += 1
+        elif ch in ")]}⦄":
+            d = max(0, d - 1)
+    depths[n] = d
+
+    splits: list[int] = [0]
+    for m in _LEAN_INLINE_CMD_RE.finditer(clean):
+        pos = m.start()
+        if pos <= lead or depths[pos] > 0:
+            continue
+        kw = m.group("kw")
+        # Walk back over preceding modifiers and `@[...]` attributes that belong to this command.
+        cmd_start = pos
+        while True:
+            before = clean[:cmd_start].rstrip()
+            if not before:
+                break
+            if before.endswith("]"):
+                bdepth = 0
+                k = len(before) - 1
+                while k >= 0:
+                    if before[k] == "]":
+                        bdepth += 1
+                    elif before[k] == "[":
+                        bdepth -= 1
+                        if bdepth == 0:
+                            break
+                    k -= 1
+                if k >= 1 and before[k - 1] == "@":
+                    cmd_start = k - 1
+                    continue
+                break
+            tok_m = re.search(r"([A-Za-z_]\w*)$", before)
+            if tok_m is not None and tok_m.group(1) in _LEAN_CMD_MOD_TOKENS:
+                cmd_start = tok_m.start()
+                continue
+            break
+        if cmd_start <= lead:
+            continue
+        prev = clean[:cmd_start].rstrip()
+        prev_tok_m = re.search(r"([A-Za-z_]\w*)$", prev)
+        prev_tok = prev_tok_m.group(1) if prev_tok_m is not None else ""
+        if prev_tok == "in":
+            continue
+        if kw == "inductive" and prev_tok == "class":
+            continue
+        if kw == "instance" and prev_tok == "deriving":
+            continue
+        if cmd_start > splits[-1]:
+            splits.append(cmd_start)
+    if len(splits) == 1:
+        return [(clean, value)]
+    splits.append(n)
+    return [(clean[a:b], value[a:b]) for a, b in zip(splits, splits[1:])]
+
+
+def _iter_acsl_blocks(text: str) -> Iterator[tuple[str, int]]:
+    """Yield `(body, start_offset)` for ACSL `/*@ ... */` and `//@ ...` blocks outside C strings/chars."""
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        if ch in {'"', "'"}:
+            q = ch
+            i += 1
+            while i < n and text[i] != q and text[i] != "\n":
+                i += 2 if text[i] == "\\" and i + 1 < n and text[i + 1] != "\n" else 1
+            if i < n and text[i] == q:
+                i += 1
+            continue
+        if text.startswith("/*@", i):
+            end = text.find("*/", i + 3)
+            stop = n if end == -1 else end
+            yield text[i + 3 : stop], i + 3
+            i = n if end == -1 else end + 2
+            continue
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i = n if end == -1 else end + 2
+            continue
+        if text.startswith("//@", i):
+            start = i
+            parts: list[str] = []
+            while i < n:
+                eol = text.find("\n", i)
+                line_end = n if eol == -1 else eol
+                parts.append(text[i:line_end])
+                if eol == -1:
+                    i = n
+                    break
+                nxt = eol + 1
+                ws = nxt
+                while ws < n and text[ws] in " \t":
+                    ws += 1
+                if text.startswith("//@", ws):
+                    i = ws
+                    continue
+                i = eol + 1
+                break
+            block = "\n".join(parts)
+            yield re.sub(r"(?m)^[ \t]*//@", "   ", block), start
+            continue
+        if text.startswith("//", i):
+            eol = text.find("\n", i)
+            i = n if eol == -1 else eol + 1
+            continue
+        i += 1
+
+
+def _alloy_depth0_check_and_run(clean_lines: Sequence[str]) -> tuple[int | None, bool]:
+    """Return `(first_check_line, has_run)` considering only top-level Alloy commands at brace depth 0."""
+    depth = 0
+    first_check: int | None = None
+    has_run = False
+    for idx, line in enumerate(clean_lines, start=1):
+        if depth == 0:
+            if first_check is None and _ALLOY_CHECK_RE.match(line) is not None:
+                first_check = idx
+            if _ALLOY_RUN_RE.match(line) is not None:
+                has_run = True
+        for ch in line:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth = max(0, depth - 1)
+    return first_check, has_run
 
 
 def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[list[Finding], list[Finding]]:
@@ -1297,35 +1562,61 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
 
     if suffix == ".lean":
         current_kind: str | None = None
+        pending_extern_attr = False
+        attr_bracket_depth = 0
         for idx, clean in enumerate(clean_lines, start=1):
-            decl = _LEAN_DECL_RE.match(clean)
-            if decl is not None:
-                current_kind = decl.group("kind")
-            if _LEAN_HOLE_RE.search(clean):
-                em.emit("FV001", Severity.BLOCKING, idx, "Unproven `sorry`, `admit`, or `sorryAx` hole leaves proof incomplete.")
-            if _LEAN_AXIOM_RE.search(clean):
-                em.emit(
-                    "FV002",
-                    Severity.BLOCKING,
-                    idx,
-                    "Bypass (`axiom`, `unsafe`, `@[extern]`, `@[implemented_by]`, `#exit`, `run_cmd`, or `debug.skipKernelTC`) subverts kernel verification.",
+            for seg, _ in _split_lean_line(clean, clean):
+                decl = _LEAN_DECL_RE.match(seg)
+                if decl is not None:
+                    current_kind = decl.group("kind")
+                has_axiom = (
+                    _LEAN_AXIOM_RE.search(seg) is not None
+                    or _LEAN_INIT_RE.search(seg) is not None
+                    or _LEAN_CSIMP_ATTR_RE.search(seg) is not None
+                    or (attr_bracket_depth > 0 and _LEAN_CSIMP_TOK_RE.search(seg) is not None)
                 )
-            if _LEAN_NATIVE_RE.search(clean):
-                em.emit(
-                    "FV003",
-                    Severity.CHECK,
-                    idx,
-                    "Native evaluation trusts the compiler and runtime (`<thm>._native.*` axioms); prefer `decide`, `omega`, or `bv_decide`.",
-                )
-            if _LEAN_META_RE.search(clean) or (
-                _LEAN_CHOOSE_RE.search(clean) and current_kind not in _LEAN_PROOF_KINDS
-            ):
-                em.emit(
-                    "FV012",
-                    Severity.CHECK,
-                    idx,
-                    "Custom `elab`/`macro`/`notation`, local instance, or `Classical.choose` in a definition can alter spec elaboration or compute nothing.",
-                )
+                has_partial_decl = decl is not None and _LEAN_PARTIAL_MOD_RE.search(decl.group("mods")) is not None
+                if _LEAN_HOLE_RE.search(seg):
+                    em.emit(
+                        "FV001", Severity.BLOCKING, idx, "Unproven `sorry`, `admit`, or `sorryAx` hole leaves proof incomplete."
+                    )
+                if has_axiom:
+                    em.emit(
+                        "FV002",
+                        Severity.BLOCKING,
+                        idx,
+                        "Bypass (`axiom`, `unsafe`, `@[extern]`/`@[implemented_by]`/`@[csimp]`, `initialize`/`builtin_initialize`, `#exit`, `run_cmd`, or `debug.skipKernelTC`) subverts kernel verification or elaborator containment.",
+                    )
+                if _LEAN_NATIVE_RE.search(seg):
+                    em.emit(
+                        "FV003",
+                        Severity.CHECK,
+                        idx,
+                        "Native evaluation trusts the compiler and runtime (`<thm>._native.*` axioms); prefer `decide`, `omega`, or `bv_decide`.",
+                    )
+                if (
+                    _LEAN_META_RE.search(seg)
+                    or (_LEAN_CHOOSE_RE.search(seg) and current_kind not in _LEAN_PROOF_KINDS)
+                    or (_LEAN_OPAQUE_RE.search(seg) and not has_axiom and not pending_extern_attr)
+                    or (has_partial_decl and not has_axiom and not pending_extern_attr)
+                ):
+                    em.emit(
+                        "FV012",
+                        Severity.CHECK,
+                        idx,
+                        "Custom `elab`/`macro`/`notation`, local instance, `opaque`/`partial` declaration, or `Classical.choose` in a definition can alter spec elaboration, hide definitions from semantic review, or compute nothing.",
+                    )
+                stripped = seg.strip()
+                if stripped:
+                    if attr_bracket_depth > 0 or stripped.startswith("@["):
+                        pending_extern_attr = pending_extern_attr or has_axiom
+                        opens = stripped.count("[")
+                        closes = stripped.count("]")
+                        attr_bracket_depth = max(0, attr_bracket_depth + opens - closes)
+                        if attr_bracket_depth == 0 and not stripped.endswith("]"):
+                            pending_extern_attr = False
+                    else:
+                        pending_extern_attr = False
 
     elif suffix == ".dfy":
         for idx, clean in enumerate(clean_lines, start=1):
@@ -1339,11 +1630,12 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
         _check_dafny_bodyless_decls(clean_lines, em)
 
     elif suffix == ".rs":
+        clean_joined = "\n".join(clean_lines)
         has_verus_or_kani = (
-            "verus!" in text
-            or "#[verifier" in text
-            or "proof fn" in text
-            or "kani::" in text
+            "verus!" in clean_joined
+            or "#[verifier" in clean_joined
+            or "proof fn" in clean_joined
+            or "kani::" in clean_joined
         )
         for idx, clean in enumerate(clean_lines, start=1):
             if _RUST_KANI_FALSE_RE.search(clean):
@@ -1405,22 +1697,18 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                     em.emit("FV015", Severity.CHECK, idx, msg)
 
     elif suffix == ".als":
-        joined_clean = "\n".join(clean_lines)
-        check_match = _ALLOY_CHECK_RE.search(joined_clean)
-        if check_match is not None and _ALLOY_RUN_RE.search(joined_clean) is None:
+        first_check, has_run = _alloy_depth0_check_and_run(clean_lines)
+        if first_check is not None and not has_run:
             em.emit(
                 "FV009",
                 Severity.CHECK,
-                _line_of(joined_clean, check_match.start()),
+                first_check,
                 "Alloy module runs `check` with zero `run` blocks; inconsistent `fact`s pass `check` vacuously.",
             )
 
     elif suffix in {".c", ".h"}:
-        for m in _ACSL_BLOCK_RE.finditer(text):
-            block = m.group(1) if m.group(1) is not None else m.group(2)
-            block_start = m.start(1) if m.group(1) is not None else m.start(2)
-            sub = _ACSL_BYPASS_RE.search(block)
-            if sub is not None:
+        for block, block_start in _iter_acsl_blocks(text):
+            for sub in _ACSL_BYPASS_RE.finditer(block):
                 em.emit(
                     "FV010",
                     Severity.BLOCKING,
@@ -1456,14 +1744,18 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                 )
         commands = _logical_commands(clean_lines)
         assignments = _command_assignments(commands)
+        sequential = suffix == ".sh"
+        is_yaml = suffix in {".yml", ".yaml"}
         for start, command in commands:
+            if is_yaml and _YAML_META_LINE_RE.match(command) is not None:
+                continue
             for m in _CBMC_CMD_RE.finditer(command):
                 segment = _CMD_SEPARATOR_RE.split(command[m.end() :], maxsplit=1)[0]
                 if (
                     _BMC_DISABLE_RE.search(segment)
                     or "--version" in segment
                     or "--help" in segment
-                    or _passes_explicit_unwind(segment, assignments, set())
+                    or _passes_explicit_unwind(segment, assignments, set(), at_line=start, sequential=sequential)
                 ):
                     continue
                 em.emit(
@@ -1476,15 +1768,19 @@ def audit_text_detailed(text: str, *, suffix: str, display_path: str) -> tuple[l
                 segment = _CMD_SEPARATOR_RE.split(command[m.end() :], maxsplit=1)[0]
                 if "--version" in segment or "--help" in segment:
                     continue
-                if _segment_has_flag(segment, _WARPSPEC_NO_DEADLOCK_RE, assignments, set()):
+                if _segment_has_flag(
+                    segment, _WARPSPEC_NO_DEADLOCK_RE, assignments, set(), at_line=start, sequential=sequential
+                ):
                     em.emit(
                         "FV014",
                         Severity.CHECK,
                         start,
                         "`warpspec` run passes `--no-deadlock` on CLI; declare `CHECK_DEADLOCK FALSE \\* <rationale>` in `.cfg` instead.",
                     )
-                if _segment_has_flag(segment, _WARPSPEC_SKIP_LIVENESS_RE, assignments, set()) and not _segment_has_flag(
-                    segment, _WARPSPEC_SIMULATE_RE, assignments, set()
+                if _segment_has_flag(
+                    segment, _WARPSPEC_SKIP_LIVENESS_RE, assignments, set(), at_line=start, sequential=sequential
+                ) and not _segment_has_flag(
+                    segment, _WARPSPEC_SIMULATE_RE, assignments, set(), at_line=start, sequential=sequential
                 ):
                     em.emit(
                         "FV014",
@@ -1734,6 +2030,15 @@ def _parse_lean(clean_lines: Sequence[str], value_lines: Sequence[str]) -> tuple
         prefix = ".".join(nm for kw, nm in scopes if kw == "namespace" and nm)
         return f"{prefix}.{name}" if prefix else name
 
+    expanded_clean: list[str] = []
+    expanded_value: list[str] = []
+    for cl, vl in zip(clean_lines, value_lines):
+        for seg_c, seg_v in _split_lean_line(cl, vl):
+            expanded_clean.append(seg_c)
+            expanded_value.append(seg_v)
+    clean_lines = expanded_clean
+    value_lines = expanded_value
+
     n = len(clean_lines)
     i = 0
     while i < n:
@@ -1781,12 +2086,18 @@ def _parse_lean(clean_lines: Sequence[str], value_lines: Sequence[str]) -> tuple
         first_value = value_lines[i][pre_start:pre_end] + value_lines[i][cut:]
         block_clean = "\n".join([first_clean, *clean_lines[i + 1 : j]])
         block_value = "\n".join([first_value, *value_lines[i + 1 : j]])
-        # Attributes: on the line itself or on attribute-only lines just above it.
+        # Attributes: on the line itself or on attribute-only lines just above it (skipping blank/comment lines).
         attr_text = clean_lines[i][m.start("indent") : cut]
         k = i - 1
-        while k >= 0 and clean_lines[k].strip() and _LEAN_ATTR_ONLY_RE.match(clean_lines[k]):
-            attr_text = clean_lines[k] + " " + attr_text
-            k -= 1
+        while k >= 0:
+            if not clean_lines[k].strip():
+                k -= 1
+                continue
+            if _LEAN_ATTR_ONLY_RE.match(clean_lines[k]):
+                attr_text = clean_lines[k] + " " + attr_text
+                k -= 1
+                continue
+            break
         i = j
 
         if kind in _LEAN_ATOM_KINDS or kind in _LEAN_ROOT_SYNTAX_KINDS:
@@ -1806,7 +2117,7 @@ def _parse_lean(clean_lines: Sequence[str], value_lines: Sequence[str]) -> tuple
             add(f"{kind}@{_short_hash(_norm(block_value))}", kind, _norm(block_value), root=True)
             continue
         if kind == "attribute":
-            if re.search(r"\[[^\]]*\binstance\b", block_clean):
+            if re.search(r"\[[^\]]*\b(?:default_)?instance\b", block_clean):
                 add(f"attribute@{_short_hash(_norm(block_value))}", kind, _norm(block_value), root=True)
             continue
         if kind == "import":
@@ -1821,7 +2132,7 @@ def _parse_lean(clean_lines: Sequence[str], value_lines: Sequence[str]) -> tuple
         head_len = len(_split_top_level_lean_body(block_clean)[0])
         head_value = block_value[:head_len]
         name = groups.get("name")
-        if kind == "instance" or (kind in {"def", "abbrev"} and _LEAN_INSTANCE_ATTR_RE.search(attr_text)):
+        if kind == "instance" or (kind in {"def", "abbrev", "opaque"} and _LEAN_INSTANCE_ATTR_RE.search(attr_text)):
             # An instance (or `@[instance] def`) changes what `≤`, `+`, coercions, ... mean for the
             # types in its signature, so any identifier there pulls it in, not only its name.
             full = qualify(name) if name else ""
@@ -1917,20 +2228,25 @@ def _extract_dafny(clean_lines: Sequence[str], value_lines: Sequence[str]) -> di
         later = [s for s in starts if s > idx]
         limit = offsets[later[0]] if later else len(joined)
         segment = joined[start:limit]
-        brace = _BODY_BRACE_RE.search(segment, m.end())
+        brace_off = _dafny_body_brace(segment, m.end())
         if kind in {"lemma", "method"}:
-            end = start + brace.start() if brace is not None else limit
-        elif brace is not None:
-            end = _match_brace(joined, start + brace.start()) + 1
+            end = start + brace_off if brace_off is not None else limit
+        elif brace_off is not None:
+            end = _match_brace(joined, start + brace_off) + 1
         else:
             end = limit
         _put(items, name, _norm(values[start:end]))
     return items
 
 
+_RUST_STRUCT_LIT_HEAD_RE: Final = re.compile(r"\b[A-Z][A-Za-z0-9_]*\s*$")
+_RUST_CONTRACT_KW_RE: Final = re.compile(r"\b(?:requires|ensures|recommends|decreases|opens_invariants)\b")
+
+
 def _rust_head_and_body(joined: str, start: int) -> tuple[int, int | None]:
-    """From a `fn` at `start`, return `(head_end, body_end)`; body_end is None for bodyless items."""
+    """From a `fn` at `start`, return `(head_end, body_end)`; skips struct literals inside Verus contracts."""
     depth = 0
+    in_contract = False
     i = start
     while i < len(joined):
         ch = joined[i]
@@ -1941,6 +2257,12 @@ def _rust_head_and_body(joined: str, start: int) -> tuple[int, int | None]:
         elif depth == 0 and ch == ";":
             return i, None
         elif depth == 0 and ch == "{":
+            prefix = joined[start:i]
+            if not in_contract and _RUST_CONTRACT_KW_RE.search(prefix) is not None:
+                in_contract = True
+            if in_contract and _RUST_STRUCT_LIT_HEAD_RE.search(prefix) is not None:
+                i = _match_brace(joined, i) + 1
+                continue
             return i, _match_brace(joined, i)
         i += 1
     return len(joined), None
@@ -1961,10 +2283,17 @@ def _extract_rust(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dic
         attrs: list[str] = []
         attr_values: list[str] = []
         j = idx - 1
-        while j >= 0 and clean_lines[j].strip().startswith("#["):
-            attrs.insert(0, clean_lines[j].strip())
-            attr_values.insert(0, value_lines[j].strip())
-            j -= 1
+        while j >= 0:
+            stripped = clean_lines[j].strip()
+            if not stripped:
+                j -= 1
+                continue
+            if stripped.startswith("#["):
+                attrs.insert(0, stripped)
+                attr_values.insert(0, value_lines[j].strip())
+                j -= 1
+                continue
+            break
         attr_text = " ".join(attrs)
         start = offsets[idx]
         head_end, body_end = _rust_head_and_body(joined, start)
@@ -1984,11 +2313,7 @@ def _extract_rust(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dic
 def _extract_c(text: str, clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze ACSL function contracts and logic declarations, and CBMC harness functions (`__CPROVER_*`)."""
     items: dict[str, str] = {}
-    for m in _ACSL_BLOCK_RE.finditer(text):
-        if m.group(1) is not None:
-            body = m.group(1)
-        else:
-            body = re.sub(r"(?m)^[ \t]*//@", " ", m.group(2))
+    for body, body_start in _iter_acsl_blocks(text):
         if _ACSL_INTERNAL_RE.match(body) or not _ACSL_CONTRACT_RE.search(body):
             continue
         glob = _ACSL_GLOBAL_NAME_RE.search(body)
@@ -1998,7 +2323,11 @@ def _extract_c(text: str, clean_lines: Sequence[str], value_lines: Sequence[str]
         elif logic is not None:
             key = f"acsl:logic {logic.group(1)}"
         else:
-            after = re.match(r"\s*(?:/\*@.*?\*/\s*)*([^;{]*?)\b([A-Za-z_]\w*)\s*\(", text[m.end() : m.end() + 600], re.DOTALL)
+            end_pos = body_start + len(body)
+            after_start = end_pos + 2 if text.startswith("*/", end_pos) else end_pos
+            after = re.match(
+                r"\s*(?:/\*@.*?\*/\s*)*([^;{]*?)\b([A-Za-z_]\w*)\s*\(", text[after_start : after_start + 600], re.DOTALL
+            )
             key = f"acsl:contract {after.group(2)}" if after is not None else f"acsl:block {_short_hash(_norm(body))}"
         _put(items, key, _norm(body))
 
@@ -2015,7 +2344,7 @@ def _extract_c(text: str, clean_lines: Sequence[str], value_lines: Sequence[str]
 
 
 def _extract_python(text: str) -> dict[str, str] | None:
-    """Freeze spec-named functions and assignments, and the constraints added to Z3 solvers; None if unparsable."""
+    """Freeze spec-named items, Z3 solver assertions/check args, spec-call checks, and transitive local helpers."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
@@ -2031,23 +2360,128 @@ def _extract_python(text: str) -> dict[str, str] | None:
                 and _terminal_name(node.value.func) in _Z3_SOLVER_CTORS
             ):
                 solver_names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+            elif (
+                isinstance(node, ast.AnnAssign)
+                and isinstance(node.target, ast.Name)
+                and isinstance(node.value, ast.Call)
+                and _terminal_name(node.value.func) in _Z3_SOLVER_CTORS
+            ):
+                solver_names.add(node.target.id)
     solver_adds: dict[str, list[str]] = {}
+    # Local helper defs, classes, type aliases, imports, and bindings frozen when transitively referenced.
+    candidates: dict[tuple[str, str], tuple[str, ast.AST]] = {}
+    pending_refs: list[tuple[str, ast.AST]] = []
+
+    def _record_call_checks(node: ast.AST, scope: str) -> None:
+        if not uses_z3:
+            return
+        for sub in ast.walk(node):
+            if (
+                isinstance(sub, ast.Call)
+                and isinstance(sub.func, ast.Attribute)
+                and sub.func.attr == "check"
+                and (sub.args or sub.keywords)
+                and isinstance(sub.func.value, ast.Name)
+                and sub.func.value.id in solver_names
+            ):
+                key = f"{scope}{sub.func.value.id}.check"
+                solver_adds.setdefault(key, []).append(_norm(ast.unparse(sub)))
+                pending_refs.append((scope, sub))
+
+    def _spec_call_names(node: ast.AST) -> list[str]:
+        names: list[str] = []
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.Call):
+                callee = _terminal_name(sub.func)
+                if callee is not None and _PY_SPEC_NAME_RE.search(callee):
+                    names.append(callee)
+        return sorted(set(names))
+
+    def _record_spec_calls(stmt: ast.stmt, scope: str) -> None:
+        if isinstance(stmt, ast.Assert):
+            callees = _spec_call_names(stmt.test)
+            if callees:
+                key = f"{scope}assert:{','.join(callees)}"
+                solver_adds.setdefault(key, []).append(_norm(ast.unparse(stmt)))
+                pending_refs.append((scope, stmt))
+            return
+        if isinstance(stmt, ast.If):
+            callees = _spec_call_names(stmt.test)
+            if callees:
+                key = f"{scope}guard:{','.join(callees)}"
+                solver_adds.setdefault(key, []).append(_norm(ast.unparse(stmt.test)))
+                pending_refs.append((scope, stmt.test))
+            return
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.Expr, ast.Return)):
+            expr = stmt.value
+            if expr is not None:
+                for sub in ast.walk(expr):
+                    if isinstance(sub, ast.Call):
+                        callee = _terminal_name(sub.func)
+                        if callee is not None and _PY_SPEC_NAME_RE.search(callee):
+                            key = f"{scope}call:{callee}"
+                            solver_adds.setdefault(key, []).append(_norm(ast.unparse(sub)))
+                            pending_refs.append((scope, sub))
 
     def visit(body: Sequence[ast.stmt], scope: str) -> None:
         for stmt in body:
             if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if not isinstance(stmt, ast.ClassDef) and _PY_SPEC_NAME_RE.search(stmt.name):
+                if _PY_SPEC_NAME_RE.search(stmt.name):
                     _put(items, f"{scope}{stmt.name}", _norm(ast.unparse(stmt)))
+                    pending_refs.append((scope, stmt))
                     continue
+                candidates.setdefault((scope, stmt.name), (_norm(ast.unparse(stmt)), stmt))
                 visit(stmt.body, f"{scope}{stmt.name}.")
                 continue
+            if isinstance(stmt, ast.TypeAlias):
+                alias_name = stmt.name.id
+                val_text = _norm(ast.unparse(stmt))
+                if _PY_SPEC_NAME_RE.search(alias_name):
+                    _put(items, f"{scope}{alias_name}", val_text)
+                    pending_refs.append((scope, stmt.value))
+                else:
+                    candidates.setdefault((scope, alias_name), (val_text, stmt.value))
+                continue
+            if isinstance(stmt, ast.Import):
+                stmt_text = _norm(ast.unparse(stmt))
+                for alias in stmt.names:
+                    bound = alias.asname or alias.name.split(".")[0]
+                    candidates.setdefault((scope, bound), (stmt_text, stmt))
+                continue
+            if isinstance(stmt, ast.ImportFrom):
+                stmt_text = _norm(ast.unparse(stmt))
+                for alias in stmt.names:
+                    if alias.name == "*":
+                        continue
+                    bound = alias.asname or alias.name
+                    candidates.setdefault((scope, bound), (stmt_text, stmt))
+                continue
             if isinstance(stmt, ast.Assign):
+                _record_call_checks(stmt.value, scope)
+                _record_spec_calls(stmt, scope)
                 for target in stmt.targets:
-                    if isinstance(target, ast.Name) and _PY_SPEC_NAME_RE.search(target.id):
-                        _put(items, f"{scope}{target.id}", _norm(ast.unparse(stmt.value)))
+                    if isinstance(target, ast.Name):
+                        val_text = _norm(ast.unparse(stmt.value))
+                        if _PY_SPEC_NAME_RE.search(target.id):
+                            _put(items, f"{scope}{target.id}", val_text)
+                            pending_refs.append((scope, stmt.value))
+                        elif target.id not in solver_names:
+                            candidates.setdefault((scope, target.id), (val_text, stmt.value))
+                    elif isinstance(target, (ast.Tuple, ast.List)):
+                        stmt_text = _norm(ast.unparse(stmt))
+                        for elt in target.elts:
+                            if isinstance(elt, ast.Name) and elt.id not in solver_names:
+                                candidates.setdefault((scope, elt.id), (stmt_text, stmt.value))
             elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None:
-                if isinstance(stmt.target, ast.Name) and _PY_SPEC_NAME_RE.search(stmt.target.id):
-                    _put(items, f"{scope}{stmt.target.id}", _norm(ast.unparse(stmt.value)))
+                _record_call_checks(stmt.value, scope)
+                _record_spec_calls(stmt, scope)
+                if isinstance(stmt.target, ast.Name):
+                    val_text = _norm(ast.unparse(stmt.value))
+                    if _PY_SPEC_NAME_RE.search(stmt.target.id):
+                        _put(items, f"{scope}{stmt.target.id}", val_text)
+                        pending_refs.append((scope, stmt.value))
+                    elif stmt.target.id not in solver_names:
+                        candidates.setdefault((scope, stmt.target.id), (val_text, stmt.value))
             elif (
                 uses_z3
                 and isinstance(stmt, ast.Expr)
@@ -2059,6 +2493,10 @@ def _extract_python(text: str) -> dict[str, str] | None:
             ):
                 key = f"{scope}{stmt.value.func.value.id}.add"
                 solver_adds.setdefault(key, []).append(_norm(ast.unparse(stmt.value)))
+                pending_refs.append((scope, stmt.value))
+            else:
+                _record_call_checks(stmt, scope)
+                _record_spec_calls(stmt, scope)
             for child in ("body", "orelse", "finalbody", "handlers"):
                 nested = getattr(stmt, child, None)
                 if isinstance(nested, list) and nested and isinstance(nested[0], ast.stmt):
@@ -2067,6 +2505,26 @@ def _extract_python(text: str) -> dict[str, str] | None:
     visit(tree.body, "")
     for key, calls in solver_adds.items():
         _put(items, key, " | ".join(sorted(calls)))
+
+    # Transitive closure over local helpers, classes, type aliases, and imports referenced by frozen items.
+    while pending_refs:
+        cur_scope, cur_node = pending_refs.pop()
+        names = {n.id for n in ast.walk(cur_node) if isinstance(n, ast.Name)}
+        for name in sorted(names):
+            search_scope = cur_scope
+            while True:
+                hit = candidates.pop((search_scope, name), None)
+                if hit is not None:
+                    val_text, helper_node = hit
+                    key = f"{search_scope}{name}"
+                    if key not in items:
+                        _put(items, key, val_text)
+                        pending_refs.append((search_scope, helper_node))
+                    break
+                if not search_scope:
+                    break
+                parts = search_scope.rstrip(".").split(".")
+                search_scope = ".".join(parts[:-1]) + "." if len(parts) > 1 else ""
     return items
 
 
@@ -2076,19 +2534,23 @@ def _extract_column0_items(
     key_of: Callable[[str], str | None],
     *,
     truncate: Callable[[str], bool] | None = None,
+    indented_start: Callable[[str], bool] | None = None,
 ) -> dict[str, str]:
-    """Split a module into items that start at column 0; `key_of` names an item or returns None to skip it.
+    """Split a module into top-level items; `key_of` names an item or returns None to skip it.
 
     Item boundaries come from `clean_lines`; frozen values from `value_lines` (string literals kept).
+    `indented_start` forces recognized top-level constraint keywords (`ASSUME`, `AXIOM`, etc.) to start
+    a new item even when indented.
     """
     items: dict[str, str] = {}
     n = len(clean_lines)
     i = 0
     while i < n:
         line = clean_lines[i]
-        if not line.strip() or line[0].isspace() or line.startswith("---") or line.startswith("===="):
-            if line.startswith("===="):
-                break
+        if line.lstrip().startswith("===="):
+            break
+        is_indented_kw = indented_start is not None and indented_start(line)
+        if not line.strip() or (line[0].isspace() and not is_indented_kw) or line.lstrip().startswith("---"):
             i += 1
             continue
         buf = [value_lines[i]]
@@ -2097,14 +2559,16 @@ def _extract_column0_items(
         stopped = False
         while i < n:
             nxt = clean_lines[i]
-            if nxt.strip() and not nxt[0].isspace():
+            if nxt.lstrip().startswith("===="):
+                break
+            if nxt.strip() and (not nxt[0].isspace() or (indented_start is not None and indented_start(nxt))):
                 break
             if truncate is not None and not stopped and truncate(nxt):
                 stopped = True
             if not stopped:
                 buf.append(value_lines[i])
             i += 1
-        key = key_of(clean_lines[start])
+        key = key_of(clean_lines[start].lstrip())
         if key is not None:
             _put(items, key, _norm("\n".join(buf)))
     return items
@@ -2154,7 +2618,11 @@ def _ident_keys(text: str) -> set[str]:
 def _extract_tla(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict[str, str]:
     """Freeze TLA+ definitions, declarations, and theorem statements; unreferenced scaffolding stays editable."""
     items = _extract_column0_items(
-        clean_lines, value_lines, _tla_key, truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln))
+        clean_lines,
+        value_lines,
+        _tla_key,
+        truncate=lambda ln: bool(_TLA_PROOF_START_RE.match(ln)),
+        indented_start=lambda ln: bool(_TLA_INDENTED_TOP_RE.match(ln)),
     )
     exempt = {
         key: (key, items.pop(key))
@@ -2165,18 +2633,37 @@ def _extract_tla(clean_lines: Sequence[str], value_lines: Sequence[str]) -> dict
 
 
 def _extract_by_item_regex(
-    clean_lines: Sequence[str], value_lines: Sequence[str], item_re: re.Pattern[str], exemptable: frozenset[str]
+    clean_lines: Sequence[str],
+    value_lines: Sequence[str],
+    item_re: re.Pattern[str],
+    exemptable: frozenset[str],
+    *,
+    constraint_kinds: frozenset[str] = frozenset(),
 ) -> dict[str, str]:
-    """Split a Quint/Alloy module at its outermost item starts; freeze all but unreferenced scaffolding.
+    """Split a Quint/Alloy module at top-level item starts; freeze all but unreferenced scaffolding.
 
     Only definition kinds in `exemptable` can be scaffolding; facts, signatures, assumptions, and
-    imports are always frozen. Unnamed items are keyed by content, so reordering them is harmless.
+    imports are always frozen, even if indented at brace depth 0.
     """
-    starts = [(idx, m) for idx, line in enumerate(clean_lines) if (m := item_re.match(line)) is not None]
-    if not starts:
+    depth = 0
+    matched: list[tuple[int, re.Match[str], int]] = []
+    for idx, line in enumerate(clean_lines):
+        if (m := item_re.match(line)) is not None:
+            matched.append((idx, m, depth))
+        for ch in line:
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth = max(0, depth - 1)
+    if not matched:
         return {}
-    outer = min(len(m.group("indent")) for _, m in starts)
-    starts = [(idx, m) for idx, m in starts if len(m.group("indent")) == outer]
+    outer = min(len(m.group("indent")) for _, m, _ in matched)
+    outer_depth = min(d for _, _, d in matched)
+    starts = [
+        (idx, m)
+        for idx, m, d in matched
+        if len(m.group("indent")) == outer or (d == outer_depth and m.group("kind") in constraint_kinds)
+    ]
     items: dict[str, str] = {}
     exempt: dict[str, tuple[str, str]] = {}
     for pos, (idx, m) in enumerate(starts):
@@ -2217,9 +2704,13 @@ def _extract_single(text: str, suffix: str) -> dict[str, str]:
     if suffix == ".tla":
         return _extract_tla(clean_lines, value_lines)
     if suffix == ".qnt":
-        return _extract_by_item_regex(clean_lines, value_lines, _QNT_ITEM_RE, _QNT_EXEMPTABLE)
+        return _extract_by_item_regex(
+            clean_lines, value_lines, _QNT_ITEM_RE, _QNT_EXEMPTABLE, constraint_kinds=_CONSTRAINT_KINDS[".qnt"]
+        )
     if suffix == ".als":
-        return _extract_by_item_regex(clean_lines, value_lines, _ALS_ITEM_RE, _ALS_EXEMPTABLE)
+        return _extract_by_item_regex(
+            clean_lines, value_lines, _ALS_ITEM_RE, _ALS_EXEMPTABLE, constraint_kinds=_CONSTRAINT_KINDS[".als"]
+        )
     return _whole_file_item(value_lines)  # .cfg: constants, invariants, and properties checked
 
 
@@ -2249,12 +2740,13 @@ def extract_spec_items(text: str, suffix: str) -> dict[str, str]:
 
 
 def _lean_imports(text: str) -> list[tuple[int, str]]:
-    """Return `(line, module)` for each `import` in a Lean file."""
+    """Return `(line, module)` for each `import` in a Lean file (including multi-command lines)."""
     out: list[tuple[int, str]] = []
     for idx, line in enumerate(strip_code_preserving_lines(text, ".lean"), start=1):
-        m = _LEAN_SECTION_CMD_RE.match(line)
-        if m is not None and m.group("kind") == "import":
-            out.extend((idx, module) for module in line[m.end() :].split() if module != "all")
+        for seg, _ in _split_lean_line(line, line):
+            m = _LEAN_SECTION_CMD_RE.match(seg)
+            if m is not None and m.group("kind") == "import":
+                out.extend((idx, module) for module in seg[m.end() :].split() if module != "all")
     return out
 
 
@@ -2347,9 +2839,10 @@ def _display_lexical(path: pathlib.Path, cwd: pathlib.Path) -> str:
 
 
 def _lexical_abs(path: pathlib.Path) -> pathlib.Path:
-    """Absolute path with the parent resolved but the last component kept, even if it is a symlink."""
-    absolute = pathlib.Path(os.path.abspath(path))
-    return absolute.parent.resolve() / absolute.name if absolute.name else absolute.resolve()
+    """Absolute path preserving symlinks inside `path` (only `cwd` is resolved, never intermediate symlinked dirs)."""
+    if path.is_absolute():
+        return pathlib.Path(os.path.normpath(path))
+    return pathlib.Path(os.path.normpath(pathlib.Path.cwd().resolve() / path))
 
 
 def _manifest_key(fpath: pathlib.Path, manifest_dir: pathlib.Path) -> str:
@@ -2652,8 +3145,11 @@ def check_frozen_specs(
     frozen_file: pathlib.Path,
     git_rev: str | None,
     cwd: pathlib.Path,
+    explicit_frozen_file: bool = False,
 ) -> list[Finding]:
     """Compare current spec items against `.fv-frozen.json` or a git revision; fail closed on missing baselines."""
+    if git_rev is None and explicit_frozen_file and not frozen_file.exists():
+        raise ValueError(f"frozen snapshot '{frozen_file}' does not exist; run '--freeze' first or check '--frozen-file'")
     if git_rev is None and frozen_file.exists():
         raw_obj = json.loads(_read_bounded_utf8(frozen_file))
         if not isinstance(raw_obj, dict) or not isinstance(raw_obj.get("files"), dict):
@@ -2735,8 +3231,26 @@ def _use_color(mode: str) -> bool:
     return sys.stdout.isatty()
 
 
+def _compute_taint_reasons(
+    *, waived: Sequence[Finding], check_count: int, strict: bool
+) -> list[str]:
+    """Return deterministic receipt taint reasons for waived or non-strictly skipped checks."""
+    reasons: list[str] = []
+    if waived:
+        codes = ",".join(sorted({f.code for f in waived}))
+        reasons.append(f"waived_findings:{len(waived)} ({codes})")
+    if not strict and check_count > 0:
+        reasons.append(f"non_strict_check_findings:{check_count}")
+    return reasons
+
+
 def _format_human(
-    findings: Sequence[Finding], waived: Sequence[Finding], *, files_checked: int, color: bool
+    findings: Sequence[Finding],
+    waived: Sequence[Finding],
+    *,
+    files_checked: int,
+    taint_reasons: Sequence[str],
+    color: bool,
 ) -> str:
     red = "\033[31m" if color else ""
     yellow = "\033[33m" if color else ""
@@ -2754,11 +3268,12 @@ def _format_human(
     blocking = sum(1 for f in findings if f.severity is Severity.BLOCKING)
     checks = len(findings) - blocking
     waived_note = f", {len(waived)} waived (needs human approval)" if waived else ""
+    taint_note = f" {yellow}[TAINTED: {'; '.join(taint_reasons)}]{reset}" if taint_reasons else ""
     if not findings:
-        lines.append(f"{green}OK{reset} Checked {files_checked} file(s): 0 findings{waived_note}.")
+        lines.append(f"{green}OK{reset} Checked {files_checked} file(s): 0 findings{waived_note}.{taint_note}")
     else:
         lines.append(
-            f"Checked {files_checked} file(s): {blocking} BLOCKING, {checks} CHECK finding(s){waived_note}."
+            f"Checked {files_checked} file(s): {blocking} BLOCKING, {checks} CHECK finding(s){waived_note}.{taint_note}"
         )
     return "\n".join(lines) + "\n"
 
@@ -2802,8 +3317,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--frozen-file",
-        default=DEFAULT_FROZEN_PATH,
-        help=f"Path to frozen spec snapshot JSON (default: {DEFAULT_FROZEN_PATH}).",
+        default=None,
+        help=(
+            f"Path to frozen spec snapshot JSON (default: {DEFAULT_FROZEN_PATH}; under --check-frozen "
+            f"with one directory target, falls back to <dir>/{DEFAULT_FROZEN_PATH} when absent in CWD)."
+        ),
     )
     parser.add_argument(
         "--base-git",
@@ -2815,6 +3333,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         help="Fail (exit 1) on CHECK findings in addition to BLOCKING findings.",
+    )
+    parser.add_argument(
+        "--fail-on-taint",
+        action="store_true",
+        help="Fail (exit 1) when any taint reason is present (active waivers or non-strict skipped CHECK findings).",
     )
     parser.add_argument(
         "--json",
@@ -2898,7 +3421,18 @@ def run(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(no_files_error)
         return 2
     cwd = pathlib.Path.cwd()
-    frozen_path = pathlib.Path(args.frozen_file)
+    if args.frozen_file is not None:
+        frozen_path = pathlib.Path(args.frozen_file)
+    elif (
+        args.check_frozen
+        and not pathlib.Path(DEFAULT_FROZEN_PATH).exists()
+        and len(resolved_targets) == 1
+        and resolved_targets[0].is_dir()
+        and (resolved_targets[0] / DEFAULT_FROZEN_PATH).is_file()
+    ):
+        frozen_path = resolved_targets[0] / DEFAULT_FROZEN_PATH
+    else:
+        frozen_path = pathlib.Path(DEFAULT_FROZEN_PATH)
 
     if args.freeze:
         manifest_dir = frozen_path.resolve().parent
@@ -2957,7 +3491,12 @@ def run(argv: Sequence[str] | None = None) -> int:
             all_findings.extend(_unscanned_lean_imports(files, contents, cwd))
             all_findings.extend(
                 check_frozen_specs(
-                    resolved_targets, files, frozen_file=frozen_path, git_rev=args.base_git, cwd=cwd
+                    resolved_targets,
+                    files,
+                    frozen_file=frozen_path,
+                    git_rev=args.base_git,
+                    cwd=cwd,
+                    explicit_frozen_file=args.frozen_file is not None,
                 )
             )
         except (OSError, UnicodeDecodeError, ValueError) as err:
@@ -2969,6 +3508,7 @@ def run(argv: Sequence[str] | None = None) -> int:
 
     blocking_count = sum(1 for f in all_findings if f.severity is Severity.BLOCKING)
     check_count = len(all_findings) - blocking_count
+    taint_reasons = _compute_taint_reasons(waived=all_waived, check_count=check_count, strict=args.strict)
 
     if args.json:
         report: dict[str, object] = {
@@ -2976,6 +3516,8 @@ def run(argv: Sequence[str] | None = None) -> int:
             "blocking_count": blocking_count,
             "check_count": check_count,
             "waived_count": len(all_waived),
+            "tainted": bool(taint_reasons),
+            "taint_reasons": taint_reasons,
             "findings": [f.to_dict() for f in all_findings],
             "waived": [f.to_dict() for f in all_waived],
         }
@@ -2984,10 +3526,16 @@ def run(argv: Sequence[str] | None = None) -> int:
         sys.stdout.write(_format_plain(all_findings))
     else:
         sys.stdout.write(
-            _format_human(all_findings, all_waived, files_checked=len(files), color=_use_color(args.color))
+            _format_human(
+                all_findings,
+                all_waived,
+                files_checked=len(files),
+                taint_reasons=taint_reasons,
+                color=_use_color(args.color),
+            )
         )
 
-    if blocking_count > 0 or (args.strict and check_count > 0):
+    if blocking_count > 0 or (args.strict and check_count > 0) or (args.fail_on_taint and bool(taint_reasons)):
         return 1
     return 0
 

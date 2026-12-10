@@ -1,6 +1,8 @@
 #!/usr/bin/env -S python3 -P -B
 """Behavioral seam tests for specctl.py."""
 
+from collections.abc import Sequence
+import datetime as dt
 import io
 import json
 import os
@@ -2095,7 +2097,9 @@ class SpecctlDeliveryAndPrecisionTests(CliTestCase):
                 ]
             )
             next_draft = json.loads(self._ok(["next", "--root", str(root), "--json"]))
-            self.assertEqual([n["id"] for n in next_draft["nodes"]], ["K-001"])
+            spike_id = next_draft["nodes"][0]["id"]
+            self.assertEqual([n["id"] for n in next_draft["nodes"]], [spike_id])
+            self.assertEqual(spike_id, "K-001-benchmark-sqlite-fts5")
 
             # Configure fast slice profile where heavy `coverage` would fail if mistakenly run on code slices.
             gates_path = root / "docs" / "gates.json"
@@ -2105,8 +2109,8 @@ class SpecctlDeliveryAndPrecisionTests(CliTestCase):
             cfg["commands"]["coverage"] = ["python3 -c 'import sys; sys.exit(1)'"]
             gates_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 
-            self._ok(["transition", "K-001", "in_progress", "--root", str(root)])
-            self._ok(["transition", "K-001", "done", "--run-gates", "--root", str(root)])
+            self._ok(["transition", spike_id, "in_progress", "--root", str(root)])
+            self._ok(["transition", spike_id, "done", "--run-gates", "--root", str(root)])
 
             # 2. Approve SPEC-0001, schedule m1/P2 ahead in file order and m0/P0 second -> `next` prioritizes m0/P0!
             self._approve_spec(root / "docs" / "specs" / "00-product" / "spec.md")
@@ -2440,6 +2444,10 @@ class SpecctlApprovalHonestyTests(CliTestCase):
             self.assertEqual(
                 specctl._gate_argv(["@doc_lint", "--strict", "notes/*.md"], root),
                 [str(specctl._GATE_ALIASES["@doc_lint"]), "--strict", "notes/a.md", "notes/b.md"],
+            )
+            self.assertEqual(
+                specctl._gate_argv(["@proof_gate", "--strict", "notes"], root),
+                [str(specctl._GATE_ALIASES["@proof_gate"]), "--strict", "notes"],
             )
             # @specctl and plain commands pass their arguments through untouched.
             self.assertEqual(specctl._gate_argv(["@specctl", "verify", "x*"], root)[1:], ["verify", "x*"])
@@ -3055,7 +3063,7 @@ class SpecctlDispatchTests(DispatchTestCase):
             self.assertIn("Done when each item above has a test that names its ID and asserts the behavior it "
                           "states; and these exit 0: `ruff check .`, `pytest -q`.", handoff)
             self.assertIn('Start your reply with the line "Node: T-003"', handoff)
-            self.assertIn('subject "T-003: <change> (REQ-auth-0001)". Past ~250 changed lines', handoff)
+            self.assertIn('subject "T-003: <change> (REQ-auth-0001)". Past ~250 effective SLOC', handoff)
             self.assertIn("Skills: `tdd`, plus the project's coding standards for this stack.", handoff)
             self.assertIn(f"`{specctl._SCRIPT_PATH} brief T-003 --root .`", handoff)
             self.assertLess(len(handoff.split()), 260, handoff)
@@ -3792,21 +3800,23 @@ class SpecctlIterationTests(DispatchTestCase):
                           encoding="utf-8")
             res = json.loads(self._ok(["ack", "SPEC-0001", "T-001", "T-003", "T-004", "--promote-status",
                                        "approved", "--delta", "--root", str(root), "--json"]))
-            self.assertEqual((res["kept_done"], res["deltas"]), (["T-001"], {"T-001": "T-005"}))
+            delta_id = res["deltas"]["T-001"]
+            self.assertEqual(res["kept_done"], ["T-001"])
+            self.assertTrue(delta_id.startswith("T-005-"), delta_id)
             self.assertEqual(res["unplanned"][0]["items"], ["REQ-auth-0002"])
-            self.assertIn("dag-add --id T-006 --kind code --title 'auth: Password lockout' --gov REQ-auth-0002",
+            self.assertIn("dag-add --id T-006-auth-password-lockout --kind code --title 'auth: Password lockout' --gov REQ-auth-0002",
                           res["unplanned"][0]["command"])
             dag = self._dag(root)
             self.assertEqual((dag["T-001"]["status"], dag["T-001"]["finished_at"]), ("done", finished_at))
             self.assertNotIn("requeue", dag["T-001"])
-            delta = dag["T-005"]
+            delta = dag[delta_id]
             self.assertEqual((delta["status"], delta["governing"], delta["targets"], delta["blocked_by"]),
                              ("pending", ["REQ-auth-0001"], ["src/auth/token.py"], []))
-            self.assertEqual(dag["T-004"]["blocked_by"], ["T-001", "T-005"])  # later work waits for the delta
+            self.assertEqual(dag["T-004"]["blocked_by"], ["T-001", delta_id])  # later work waits for the delta
             self.assertEqual(dag["T-003"]["status"], "pending")
 
             # Handoffs say what changed; status routes to the unplanned item.
-            delta_handoff = self._ok(["brief", "T-005", "--handoff", "--root", str(root)])
+            delta_handoff = self._ok(["brief", delta_id, "--handoff", "--root", str(root)])
             # The log starts on the day the DEC was logged, since its edits can predate acceptance.
             logged = specctl.today_utc()
             self.assertIn(f"Re-queued by {dec}, which changed REQ-auth-0001. T-001 already delivers the rest; "
@@ -3819,12 +3829,12 @@ class SpecctlIterationTests(DispatchTestCase):
             step = self._step(root)
             self.assertTrue(step["action"].startswith("Plan REQ-auth-0002: approved items no DAG node delivers."),
                             step)
-            self.assertIn("dag-add --id T-006", step["command"])
+            self.assertIn("dag-add --id T-006-auth-password-lockout", step["command"])
 
             # Finishing the delta clears its record.
-            self._ok(["transition", "T-005", "in_progress", "--root", str(root)])
-            self._ok(["transition", "T-005", "done", "--root", str(root)])
-            self.assertNotIn("requeue", self._dag(root)["T-005"])
+            self._ok(["transition", delta_id, "in_progress", "--root", str(root)])
+            self._ok(["transition", delta_id, "done", "--root", str(root)])
+            self.assertNotIn("requeue", self._dag(root)[delta_id])
             code, _, err = self._run(["ack", "T-002", "--delta", "--dag-status", "blocked", "--root", str(root)])
             self.assertEqual(code, 2)
             self.assertIn("--delta re-queues work as pending delta nodes", err)
@@ -3866,6 +3876,1028 @@ class SpecctlIterationTests(DispatchTestCase):
             self._ok(["transition", "T-003", "done", "--root", str(root)])
             code, out, _ = self._run(check)
             self.assertIn("BLOCKING T-003 is done: it is already done, so this branch is stale", out)
+
+    def test_slice_line_budget_excludes_tests_and_generated_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            base = self._sliced_repo(root)  # already sets slice_line_budget=20
+            self._ok(
+                [
+                    "dag-add", "--id", "T-001", "--update",
+                    "--targets", "src/auth/token.py,src/auth/tables_gen.py",
+                    "--root", str(root),
+                ]
+            )
+            self._claim(root, "--count", "1")  # T-001
+
+            # 10 production lines + 40 test lines + 50 generated lines stays within the 20-line prod budget.
+            self._commit_on(
+                root,
+                base,
+                "slice/T-001",
+                {
+                    "src/auth/token.py": "".join(f"x{i} = {i}\n" for i in range(10)),
+                    "src/auth/tables_gen.py": "".join(f"g{i} = {i}\n" for i in range(50)),
+                    "tests/test_token.py": "".join(f"def test_{i}(): pass\n" for i in range(40)),
+                },
+                "T-001: add token helpers (REQ-auth-0001)",
+            )
+            code, out, err = self._run(
+                ["slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--strict", "--root", str(root), "--json"]
+            )
+            self.assertEqual(code, 0, msg=err + out)
+            report = json.loads(out)
+            self.assertEqual(report["changed_lines"], 100)
+            self.assertEqual(report["prod_changed_lines"], 10)
+            self.assertEqual(report["prod_code_lines"], 10)
+            self.assertEqual(report["test_code_lines"], 40)
+            self.assertEqual(report["effective_lines"], 20)
+            self.assertEqual(report["test_line_weight"], 0.25)
+            self.assertEqual(report["issues"], [])
+
+            code, text_out, _ = self._run(
+                ["slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--root", str(root)]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn("100 changed line(s) (10 prod + 40 test SLOC × 0.25 = 20 effective, budget 20).", text_out)
+
+    def test_fast_code_profile_skips_doc_linters_while_full_runs_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._set_gates(
+                root,
+                slice_gate_profile="fast",
+                commands={
+                    "fast": ["true"],
+                    "lint": ["true", "@doc_lint missing/*.md", "@diagram_lint missing/*.md"],
+                    "typecheck": ["true"],
+                    "test": ["true"],
+                },
+            )
+            self._claim(root, "--count", "1")  # T-001 (code)
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertNotIn("@doc_lint", handoff)
+            self.assertNotIn("@diagram_lint", handoff)
+            self.assertIn("(prod code + 0.25× test code, comments excluded)", handoff)
+            self.assertIn("never compress code to fit", handoff)
+
+            # Fast profile on a code node skips @doc_lint / @diagram_lint and passes.
+            self._ok(["transition", "T-001", "done", "--run-gates", "--root", str(root)])
+
+            # Full profile still executes @doc_lint and fails on missing/*.md.
+            self._ok(["transition", "T-003", "in_progress", "--root", str(root)])
+            code, _, err = self._run(
+                ["transition", "T-003", "done", "--run-gates", "--gate-profile", "full", "--root", str(root)]
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("gate 'lint' exited 2", err)
+
+    def test_claim_create_worktrees_and_land_end_to_end(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._set_gates(
+                root,
+                slice_gate_profile="fast",
+                worktree_setup=["true"],
+                commands={"fast": ["true"], "lint": ["true", "true"], "typecheck": ["true"], "test": ["true"]},
+            )
+            self._git(root, "commit", "-qam", "configure fast gates and setup")
+
+            claimed_out = self._ok(["claim", "--count", "1", "--create-worktrees", "--root", str(root), "--json"])
+            claimed = json.loads(claimed_out)["claimed"][0]
+            self.assertEqual(claimed["id"], "T-001")
+            self.assertEqual(claimed["worktree_status"], "created")
+            wt = root / ".worktrees" / "T-001"
+            self.assertTrue(wt.is_dir())
+
+            # Commit work in the slice worktree, and advance main with an unrelated commit so rebase runs.
+            (wt / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (wt / "src" / "auth" / "token.py").write_text("# Governing: SPEC-0001, REQ-auth-0001\nx = 1\n", encoding="utf-8")
+            self._git(wt, "add", "src/auth/token.py")
+            self._git(wt, "commit", "-q", "-m", "T-001: implement token (REQ-auth-0001)")
+
+            (root / "README.md").write_text("unrelated main change\n", encoding="utf-8")
+            self._git(root, "add", "README.md")
+            self._git(root, "commit", "-q", "-m", "main: unrelated commit")
+
+            landed_out = self._ok(["land", "T-001", "--root", str(root), "--json"])
+            landed = json.loads(landed_out)
+            self.assertTrue(landed["ok"])
+            self.assertTrue(landed["rebased"])
+            self.assertTrue(landed["merged"])
+            self.assertTrue(landed["worktree_removed"])
+            self.assertTrue(landed["branch_deleted"])
+            self.assertFalse(wt.exists())
+            self.assertTrue((root / "src" / "auth" / "token.py").is_file())
+            self.assertEqual(self._dag(root)["T-001"]["status"], "done")
+
+    def test_single_node_spanning_two_specs_routes_serially_in_place(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            # Mark T-003 done so only T-001 is ready, and make T-001 govern both SPEC-0000 and SPEC-0001.
+            self._ok(["transition", "T-003", "in_progress", "--root", str(root)])
+            self._ok(["transition", "T-003", "done", "--root", str(root)])
+            self._ok(["dag-add", "--id", "T-001", "--update", "--gov", "SPEC-0000,REQ-auth-0001", "--root", str(root)])
+            st = json.loads(self._ok(["status", "--root", str(root), "--json"]))
+            self.assertEqual(st["readiness"]["stage"], "brake")
+            self.assertIn("serially in place", st["next"]["action"])
+
+    def test_plan_check_warns_on_coarse_targets_and_linear_chains(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._ok(
+                [
+                    "dag-add", "--id", "T-001", "--update",
+                    "--targets", "internal/a,internal/b,internal/c,internal/d",
+                    "--root", str(root),
+                ]
+            )
+            prev = "T-001"
+            for idx in range(4, 8):
+                nid = f"T-00{idx}"
+                self._ok(
+                    [
+                        "dag-add", "--id", nid, "--kind", "code", "--title", f"Step {idx}",
+                        "--gov", "REQ-auth-0001", "--blocked-by", prev,
+                        "--targets", f"src/step{idx}.py", "--root", str(root),
+                    ]
+                )
+                prev = nid
+            for done_id in ("T-002", "T-003"):
+                self._ok(["transition", done_id, "in_progress", "--root", str(root)])
+                self._ok(["transition", done_id, "done", "--root", str(root)])
+            report = json.loads(self._ok(["plan-check", "--root", str(root), "--json"]))
+            self.assertTrue(report["ok"])
+            warnings_text = " ".join(report["warnings"])
+            self.assertIn("4 whole-directory targets", warnings_text)
+            self.assertIn("depth-5 chain", warnings_text)
+
+    def test_handoff_preserves_long_requirements_and_gates_dedup_verify_specs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            spec_path = root / "docs" / "specs" / "auth" / "spec.md"
+            long_tail = "end-to-end-sentinel-clause"
+            spec_text = spec_path.read_text(encoding="utf-8")
+            padded = ("The system must validate every incoming token strictly across boundaries. " * 6) + long_tail
+            spec_path.write_text(
+                spec_text.replace(
+                    "When a caller invokes `auth`, the `auth` module must reject malformed inputs within 50 ms.",
+                    padded,
+                ),
+                encoding="utf-8",
+            )
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertIn(long_tail, handoff)
+
+            # With verify_specs enabled, @specctl verify in lint is deduplicated and parallel lints succeed.
+            self._set_gates(
+                root,
+                verify_specs=True,
+                slice_gate_profile="fast",
+                commands={"fast": ["true"], "lint": ["@specctl verify --strict", "true", "true"], "typecheck": ["true"]},
+            )
+            self._ok(["transition", "T-001", "in_progress", "--root", str(root)])
+            self._ok(["transition", "T-001", "done", "--run-gates", "--root", str(root)])
+
+    def test_wrapped_verification_clause_and_readonly_ledger_clear(self) -> None:
+        body = (
+            "The service must reject bad UTF-8.\n\n"
+            "- **Enforcement:** Perimeter validator.\n"
+            "- **Verification:** Unit tests verify UTF-8 rejection, NFC equivalence on\n"
+            "  combining marks and grapheme-safe truncation on multi-codepoint sequences.\n"
+            "- **Notes:** Ignore trailing bullet.\n"
+        )
+        ver = specctl._extract_clause_segment(body, "verification")
+        self.assertIn("grapheme-safe truncation on multi-codepoint sequences.", ver)
+        self.assertNotIn("Ignore trailing bullet", ver)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = specctl._SliceLedger(node_id="T-035", common_dir=pathlib.Path(tmp))
+            with mock.patch.object(pathlib.Path, "unlink", side_effect=OSError(30, "Read-only file system")) as unlink_m:
+                ledger.clear()
+                unlink_m.assert_not_called()
+
+    def test_land_dry_run_and_preflight_guards_prevent_partial_merges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._set_gates(root, slice_gate_profile="fast", commands={"fast": ["true"], "test": ["true"]})
+            self._git(root, "commit", "-qam", "configure fast gate")
+            self._ok(["claim", "--count", "1", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-001"
+            (wt / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (wt / "src" / "auth" / "token.py").write_text("x = 1\n", encoding="utf-8")
+            self._git(wt, "add", "src/auth/token.py")
+            self._git(wt, "commit", "-q", "-m", "T-001: token")
+
+            before_head = self._git(root, "rev-parse", "HEAD").strip()
+
+            # 1. --dry-run inspects without merging, transitioning, or removing worktree.
+            dry_report = json.loads(self._ok(["land", "T-001", "--dry-run", "--root", str(root), "--json"]))
+            self.assertTrue(dry_report["dry_run"])
+            self.assertFalse(dry_report["merged"])
+            self.assertEqual(self._git(root, "rev-parse", "HEAD").strip(), before_head)
+            self.assertTrue(wt.is_dir())
+            self.assertEqual(self._dag(root)["T-001"]["status"], "in_progress")
+
+            # 2. Dirty tracked file on integration branch blocks before rebase/merge.
+            (root / "docs" / "gates.json").write_text(
+                (root / "docs" / "gates.json").read_text(encoding="utf-8") + "\n", encoding="utf-8"
+            )
+            code, _, err = self._run(["land", "T-001", "--root", str(root)])
+            self.assertEqual(code, 1)
+            self.assertIn("uncommitted tracked changes", err)
+            self.assertEqual(self._git(root, "rev-parse", "HEAD").strip(), before_head)
+            self._git(root, "checkout", "--", "docs/gates.json")
+
+            # 3. Illegal transition (pending -> done) fails BEFORE merging anything onto main.
+            self._ok(["transition", "T-001", "pending", "--root", str(root)])
+            code, _, err = self._run(["land", "T-001", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("illegal transition", err)
+            self.assertEqual(self._git(root, "rev-parse", "HEAD").strip(), before_head)
+
+            # 4. --base not matching checked-out HEAD fails cleanly.
+            self._ok(["transition", "T-001", "in_progress", "--root", str(root)])
+            code, _, err = self._run(["land", "T-001", "--base", "slice/T-001", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("does not match checked-out HEAD", err)
+
+    def test_claim_explicit_node_ids_checks_readiness_and_overlap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._dispatch_workspace(root)
+            self._ok([
+                "dag-add",
+                "--id", "T-009",
+                "--kind", "code",
+                "--title", "Blocked downstream slice",
+                "--gov", "REQ-0001",
+                "--blocked-by", "T-001",
+                "--targets", "src/other.py",
+                "--root", str(root),
+            ])
+
+            # Explicit ID skips default T-001 ordering and claims T-003 directly.
+            picked = json.loads(self._ok(["claim", "T-003", "--handoff", "--root", str(root), "--json"]))
+            self.assertEqual([c["id"] for c in picked["claimed"]], ["T-003"])
+            self.assertIn("You own DAG node T-003", picked["claimed"][0]["handoff"])
+            self.assertEqual(self._dag(root)["T-003"]["status"], "in_progress")
+            self.assertEqual(self._dag(root)["T-001"]["status"], "pending")
+
+            # Claiming two overlapping explicit IDs picks the first and reports the second as waiting.
+            both = json.loads(self._ok(["claim", "T-002", "T-001", "--root", str(root), "--json"]))
+            self.assertEqual([c["id"] for c in both["claimed"]], ["T-002"])
+            self.assertEqual(both["waiting"], ["T-001"])
+
+            # Error cases: unknown ID, already in_progress ID, and blocked (not ready) ID.
+            code, _, err = self._run(["claim", "T-999", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("unknown DAG node: T-999", err)
+
+            code, _, err = self._run(["claim", "T-003", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("status is 'in_progress'", err)
+
+            code, _, err = self._run(["claim", "T-009", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("not ready", err)
+
+    def test_max_changed_lines_excludes_tests_and_readonly_ledger_save_and_claim_rollback(self) -> None:
+        # 1. escalate.max_changed_lines discounts tests (0.25 default) and excludes generated/testdata fixtures.
+        rules = specctl._EscalateRules(max_changed_lines=10)
+        changes = (
+            specctl._SliceChange(path="internal/desk/issue.go", status="A", lines=8),
+            specctl._SliceChange(path="internal/desk/issue_test.go", status="A", lines=8),
+            specctl._SliceChange(path="internal/desk/testdata/golden.json", status="A", lines=500),
+        )
+        # 8 prod + round(8 * 0.25) = 10 effective (within 10); testdata fixture = 0.
+        self.assertEqual(specctl._escalation_findings(rules, changes), [])
+        # Test bloat (900 test SLOC -> +225 effective) trips max_changed_lines at default 0.25 weight,
+        # while test_weight=0.0 keeps pure production-only sizing available.
+        bloated = (
+            specctl._SliceChange(path="internal/desk/issue.go", status="A", lines=8),
+            specctl._SliceChange(path="internal/desk/issue_test.go", status="A", lines=900),
+            specctl._SliceChange(path="internal/desk/testdata/golden.json", status="A", lines=500),
+        )
+        self.assertEqual(specctl._escalation_findings(rules, bloated, test_weight=0.0), [])
+        findings_bloat = specctl._escalation_findings(rules, bloated)
+        self.assertEqual(findings_bloat[0][0], "size:233")
+        over = (*changes, specctl._SliceChange(path="internal/desk/types.go", status="M", lines=5))
+        findings = specctl._escalation_findings(rules, over)
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0][0], "size:15")
+
+        # 2. _SliceLedger.save() tolerates EROFS/EACCES/EPERM in read-only .git sandboxes.
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = specctl._SliceLedger(node_id="T-025", common_dir=pathlib.Path(tmp))
+            with mock.patch.object(
+                specctl, "atomic_write_text", side_effect=OSError(30, "Read-only file system")
+            ):
+                ledger.save()  # must not raise
+
+        # 3. claim --create-worktrees rolls back dag.jsonl and surfaces git stderr on failure.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            orig_probe = specctl._git_probe
+
+            def _fail_wt_add(r: pathlib.Path, args_list: Sequence[str]) -> tuple[int, str]:
+                if args_list[:2] == ["worktree", "add"]:
+                    return 255, "fatal: Read-only file system"
+                return orig_probe(r, args_list)
+
+            with mock.patch.object(specctl, "_git_probe", side_effect=_fail_wt_add):
+                code, _, err = self._run(["claim", "--wave", "--create-worktrees", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("Read-only file system", err)
+            self.assertEqual(self._dag(root)["T-001"]["status"], "pending")
+            self.assertEqual(self._dag(root)["T-003"]["status"], "pending")
+
+        # 4. cmd_land surfaces GATES failure reason when slice-check gates fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._set_gates(root, slice_gate_profile="fast", commands={"fast": ["false"], "test": ["true"]})
+            self._git(root, "commit", "-qam", "configure failing fast gate")
+            self._ok(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-001"
+            (wt / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (wt / "src" / "auth" / "token.py").write_text("x = 1\n", encoding="utf-8")
+            self._git(wt, "add", "src/auth/token.py")
+            self._git(wt, "commit", "-q", "-m", "T-001: token")
+            code, _, err = self._run(["land", "T-001", "--root", str(root)])
+            self.assertEqual(code, 1)
+            self.assertIn("GATES:", err)
+
+    def test_polyglot_implementer_rules_and_specialist_gates_match_targets_and_stages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._dispatch_workspace(root)
+            self._ok([
+                "dag-add", "--id", "R-001", "--kind", "review",
+                "--title", "Closeout review for auth",
+                "--gov", "SPEC-0001",
+                "--targets", "src/auth",
+                "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "S-001", "--kind", "spec",
+                "--title", "Refine auth spec",
+                "--gov", "SPEC-0001",
+                "--targets", "docs/specs/auth/spec.md",
+                "--root", str(root),
+            ])
+
+            # 1. Polyglot implementer rules: shared core + path-scoped stack files.
+            impl_dir = root / "docs" / "agents" / "implementer"
+            impl_dir.mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "agents" / "implementer.md").write_text("# Shared rules\n", encoding="utf-8")
+            (impl_dir / "backend.md").write_text(
+                "---\ntriggers: [src/auth/**]\n---\n# Backend rules\n",
+                encoding="utf-8",
+            )
+            (impl_dir / "web.md").write_text(
+                "---\ntriggers:\n  - \"web/**\"\n---\n# Web rules\n",
+                encoding="utf-8",
+            )
+
+            h_auth = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertIn("docs/agents/implementer.md, and docs/agents/implementer/backend.md", h_auth)
+            self.assertNotIn("web.md", h_auth)
+
+            # Unmatched target warns to load the matching coding guide.
+            h_bill = self._ok(["brief", "T-003", "--handoff", "--root", str(root)])
+            self.assertIn("docs/agents/implementer.md", h_bill)
+            self.assertIn("no file under docs/agents/implementer/ matched these targets", h_bill)
+            self.assertNotIn("backend.md", h_bill)
+
+            # 2. Path- and stage-scoped domain specialist reviewer gates.
+            gates_dir = root / "docs" / "agents" / "gates"
+            gates_dir.mkdir(parents=True, exist_ok=True)
+            (gates_dir / "auth-code.md").write_text(
+                "---\nstages: [code-review]\ntriggers:\n  - \"src/auth/**\"\n---\n# Auth code gate\n",
+                encoding="utf-8",
+            )
+            (gates_dir / "auth-spec.md").write_text(
+                "---\nstages: [spec-review]\ntriggers:\n  - \"docs/specs/**\"\n---\n# Auth spec gate\n",
+                encoding="utf-8",
+            )
+            (gates_dir / "dual.md").write_text(
+                "---\ntriggers:\n  - \"src/auth/**\"\n  - \"docs/specs/**\"\n---\n# Dual gate\n",
+                encoding="utf-8",
+            )
+
+            h_rev = self._ok(["brief", "R-001", "--handoff", "--root", str(root)])
+            self.assertIn("Specialist gates (run on a heavy-tier model):", h_rev)
+            self.assertIn("docs/agents/gates/auth-code.md", h_rev)
+            self.assertIn("docs/agents/gates/dual.md", h_rev)
+            self.assertNotIn("auth-spec.md", h_rev)
+
+            h_spec = self._ok(["brief", "S-001", "--handoff", "--root", str(root)])
+            self.assertIn("Specialist gates (run on a heavy-tier model):", h_spec)
+            self.assertIn("docs/agents/gates/auth-spec.md", h_spec)
+            self.assertIn("docs/agents/gates/dual.md", h_spec)
+            self.assertNotIn("auth-code.md", h_spec)
+
+    def test_anticheat_scan_loop_doctor_compact_digest_and_outcome_contract(self) -> None:
+        # 1. Compact failure output preserves head and tail with omission marker.
+        long_out = ("HEADER_ERROR\n" + "x" * 900 + "\nFAIL: TestFinalCheck")
+        compact = specctl._compact_failure_output(long_out, "", max_chars=200)
+        self.assertIn("HEADER_ERROR", compact)
+        self.assertIn("FAIL: TestFinalCheck", compact)
+        self.assertIn("chars omitted", compact)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            (root / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (root / "src" / "auth" / "test_token.py").write_text(
+                "def test_keep():\n    assert True\n\ndef test_edit():\n    assert True\n",
+                encoding="utf-8",
+            )
+            self._git(root, "add", "src/auth/test_token.py")
+            self._git(root, "commit", "-q", "-m", "seed auth tests")
+            base = self._git(root, "rev-parse", "HEAD").strip()
+
+            # 2. Handoff includes explicit 5-value Outcome contract.
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertIn("Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK", handoff)
+
+            # 3. Anti-cheat catches lint suppression, skipped test, and deleted test (ignores docs).
+            self._ok(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-001"
+            (wt / "src" / "auth" / "token.py").write_text("x = 1  # type: ignore\n", encoding="utf-8")
+            (wt / "src" / "auth" / "test_token.py").write_text(
+                "@pytest.mark.skip\ndef test_edit():\n    assert 1 == 1\n",
+                encoding="utf-8",
+            )
+            (wt / "README.md").write_text("Never add //nolint or # type: ignore.\n", encoding="utf-8")
+            self._git(wt, "add", "src/auth/token.py", "src/auth/test_token.py", "README.md")
+            self._git(wt, "commit", "-q", "-m", "T-001: trigger anti-cheat")
+
+            code, out, _ = self._run([
+                "slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--root", str(root), "--json"
+            ])
+            self.assertEqual(code, 1)
+            report = json.loads(out)
+            esc_keys = {e["finding"]: e["message"] for e in report["escalations"]}
+            self.assertIn("anticheat:src/auth/token.py", esc_keys)
+            self.assertIn("lint/type suppression", esc_keys["anticheat:src/auth/token.py"])
+            self.assertIn("anticheat:src/auth/test_token.py", esc_keys)
+            self.assertIn("skipped test", esc_keys["anticheat:src/auth/test_token.py"])
+            self.assertIn("deleted test(s): test_keep", esc_keys["anticheat:src/auth/test_token.py"])
+            self.assertNotIn("anticheat:README.md", esc_keys)
+
+            # Explicit approval clears anti-cheat escalation cleanly.
+            self._ok([
+                "slice-check", "T-001", "--base", base, "--head", "slice/T-001",
+                "--approve-escalations", "User approved temporary suppression", "--root", str(root),
+            ])
+
+            # 4. Loop Doctor flags orphaned worktree, leftover slice branch, and missing implementer.md.
+            self._ok(["transition", "T-001", "done", "--root", str(root)])
+            self._ok([
+                "dag-add", "--id", "B-001", "--kind", "brake", "--title", "Wire gates",
+                "--gov", "SPEC-0001", "--root", str(root),
+            ])
+            self._ok(["transition", "B-001", "in_progress", "--root", str(root)])
+            self._ok(["transition", "B-001", "done", "--root", str(root)])
+            rc_doc = json.loads(self._ok(["repo-check", "--stage", "worktree", "--root", str(root), "--json"]))
+            self.assertTrue(rc_doc["ready"])
+            warnings_joined = "\n".join(rc_doc.get("warnings", []))
+            self.assertIn("orphaned worktree .worktrees/T-001", warnings_joined)
+            self.assertIn("leftover branch 'slice/T-001'", warnings_joined)
+            self.assertIn("no docs/agents/implementer.md found after brake", warnings_joined)
+
+    def test_land_dry_run_prints_blocking_issues_and_narrow_wave_beats_wide_bottleneck(self) -> None:
+        # 1. Narrower-target nodes at equal priority/milestone beat wide bottleneck nodes in waves.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._dispatch_workspace(root)
+            self._ok([
+                "dag-add", "--id", "T-041", "--kind", "code", "--title", "Wide bottleneck",
+                "--gov", "REQ-0001", "--targets", "src/a,src/b,src/c,src/d", "--milestone", "m1",
+                "--priority", "1", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-042", "--kind", "code", "--title", "Narrow slice A",
+                "--gov", "REQ-0001", "--targets", "src/a,src/b", "--milestone", "m1",
+                "--priority", "1", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-045", "--kind", "code", "--title", "Narrow slice C",
+                "--gov", "REQ-0001", "--targets", "src/c", "--milestone", "m1",
+                "--priority", "1", "--root", str(root),
+            ])
+            wave = json.loads(self._ok(["next", "--wave", "--milestone", "m1", "--root", str(root), "--json"]))
+            self.assertEqual([n["id"] for n in wave["nodes"]], ["T-042", "T-045"])
+
+        # 2. land --dry-run human output prints production line count and BLOCKING reasons.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._sliced_repo(root)
+            self._set_gates(root, escalate={"max_changed_lines": 5}, commands={"test": ["true"]})
+            self._git(root, "commit", "-qam", "set tight max_changed_lines")
+            self._ok(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-001"
+            (wt / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (wt / "src" / "auth" / "token.py").write_text("a=1\nb=2\nc=3\nd=4\ne=5\nf=6\n", encoding="utf-8")
+            (wt / "src" / "auth" / "test_token.py").write_text("def test_a():\n    assert True\n", encoding="utf-8")
+            self._git(wt, "add", "src/auth/token.py", "src/auth/test_token.py")
+            self._git(wt, "commit", "-q", "-m", "T-001: over escalation cap")
+            code, out, _ = self._run(["land", "T-001", "--dry-run", "--root", str(root)])
+            self.assertEqual(code, 1)
+            self.assertIn("would block", out)
+            self.assertIn("6 prod + 2 test SLOC × 0.25 = 6 effective", out)
+            self.assertIn("BLOCKING", out)
+            self.assertIn("exceed escalate.max_changed_lines (5)", out)
+
+    def test_readable_suffixed_dag_node_ids_are_concise_and_monotonic(self) -> None:
+        self.assertEqual(
+            specctl._next_dag_id(["T-047"], specctl.NodeKind.CODE, "Implement escalate and issue_ruling transitions"),
+            "T-048-escalate-issue-ruling",
+        )
+        self.assertEqual(
+            specctl._next_dag_id(
+                ["T-047", "T-048-escalate-issue-ruling"],
+                specctl.NodeKind.CODE,
+                "Implement CheckQuote, cited findings and stances",
+            ),
+            "T-049-checkquote-cited",
+        )
+        self.assertEqual(
+            specctl._next_dag_id(
+                [], specctl.NodeKind.REVIEW, "Closeout review and traceability audit for SPEC-0001 and SPEC-0002"
+            ),
+            "R-001-spec-0001-0002",
+        )
+        self.assertEqual(
+            specctl._next_dag_id([], specctl.NodeKind.FORMAL, "Model lease fencing in Quint"),
+            "M-001-lease-fencing-quint",
+        )
+        self.assertEqual(specctl._next_dag_id([], specctl.NodeKind.CODE, "!!!"), "T-001")
+        for sample in (
+            specctl._next_dag_id(["T-999"], specctl.NodeKind.CODE, "Superlongidentifiernamewithmanycharacters"),
+            specctl._next_dag_id([], specctl.NodeKind.BRAKE, "Verify gates.json, worktree ignore rules and guardrails"),
+        ):
+            self.assertLessEqual(len(sample), 32)
+            self.assertIsNotNone(specctl._LEDGER_ID_RE.fullmatch(sample), sample)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._dispatch_workspace(root)
+            added = json.loads(self._ok([
+                "dag-add", "--kind", "code", "--title", "Implement quote verification",
+                "--gov", "REQ-0001", "--targets", "src/quote.py", "--root", str(root), "--json",
+            ]))
+            self.assertEqual(added["node"]["id"], "T-004-quote-verification")
+            st_human = self._ok(["status", "--root", str(root)])
+            self.assertIn("T-001 (Slice T-001)", st_human)
+            code, _, err = self._run([
+                "dag-add", "--id", "bad/id", "--kind", "code", "--title", "Bad ID", "--root", str(root),
+            ])
+            self.assertEqual(code, 2)
+            self.assertIn("invalid DAG node ID", err)
+
+    def test_claim_review_without_create_worktrees_uses_in_place_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._dispatch_workspace(root)
+            self._ok([
+                "dag-add", "--id", "R-001", "--kind", "review",
+                "--title", "Closeout review for SPEC-0001",
+                "--gov", "SPEC-0001", "--targets", "src/a.py", "--root", str(root),
+            ])
+            claimed = json.loads(self._ok(["claim", "R-001", "--root", str(root), "--json"]))
+            row = claimed["claimed"][0]
+            self.assertEqual(row["id"], "R-001")
+            self.assertEqual(row["mode"], "in_place")
+            self.assertIn("brief R-001 --root", row["brief_cmd"])
+            self.assertNotIn("worktree", row)
+            self.assertNotIn("branch", row)
+            self.assertNotIn("prompt", row)
+
+    def test_hardened_brake_warnings_arch_allow_anticheat_and_review_coverage_warning(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._git(root, "init", "-q", "-b", "main")
+            self._approved_workspace(root, ("auth", "standard"))
+            spec_p = root / "docs" / "specs" / "auth" / "spec.md"
+            spec_p.write_text(spec_p.read_text(encoding="utf-8").replace("track: lean", "track: hardened"), encoding="utf-8")
+            (root / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+            (root / "scripts").mkdir()
+            (root / "scripts" / "deploy.sh").write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
+            (root / "docs" / "gates.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "enforce_on_done": False,
+                    "verify_specs": False,
+                    "commands": {"fast": ["true"], "lint": [], "typecheck": [], "test": [], "coverage": []},
+                }) + "\n",
+                encoding="utf-8",
+            )
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "baseline")
+            rc_brake = json.loads(self._ok(["repo-check", "--stage", "brake", "--root", str(root), "--json"]))
+            warns = "\n".join(rc_brake.get("warnings", []))
+            self.assertIn("commands.coverage", warns)
+            self.assertIn("scripts/", warns)
+
+            # Anti-cheat flags custom //arch:allow and nosec bypasses added in a slice diff.
+            self._ok([
+                "dag-add", "--id", "T-001", "--kind", "code", "--title", "Add parser",
+                "--gov", "REQ-auth-0001", "--targets", "src/p.go", "--root", str(root),
+            ])
+            (root / "src").mkdir(exist_ok=True)
+            (root / "src" / "p.go").write_text("package p\n", encoding="utf-8")
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "ready")
+            base_sha = self._git(root, "rev-parse", "HEAD").strip()
+            self._ok(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-001"
+            (wt / "src" / "p.go").write_text(
+                "package p\n//arch:allow raw-open\n// #nosec G304\nfunc f() bool { return testing.Testing() }\n",
+                encoding="utf-8",
+            )
+            self._git(wt, "add", "src/p.go")
+            self._git(wt, "commit", "-q", "-m", "T-001: bypass arch (REQ-auth-0001)")
+            code, out, _ = self._run([
+                "slice-check", "T-001", "--base", base_sha, "--head", "slice/T-001",
+                "--worktree", str(wt), "--root", str(root), "--json",
+            ])
+            self.assertEqual(code, 1)
+            rep = json.loads(out)
+            msgs = " ".join(i["message"] for i in rep["issues"])
+            self.assertIn("arch:allow", msgs)
+            self.assertIn("nosec", msgs)
+            self.assertIn("test-mode hook in production code", msgs)
+
+            # Review transition warns when governing spec still has uncovered items.
+            self._ok([
+                "dag-add", "--id", "R-001", "--kind", "review", "--title", "Closeout auth",
+                "--gov", "SPEC-0001", "--targets", "src/p.go", "--root", str(root),
+            ])
+            self._ok(["transition", "R-001", "in_progress", "--root", str(root)])
+            code_r, out_r, err_r = self._run(["transition", "R-001", "done", "--root", str(root), "--json"])
+            self.assertEqual(code_r, 0, err_r)
+            self.assertIn("still has", err_r)
+            payload_r = json.loads(out_r)
+            self.assertIn("SPEC-0001", payload_r.get("coverage_gaps", {}))
+
+    def test_cpm_ordering_wip_cap_milestones_stale_claims_and_waivers_due(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._git(root, "init", "-q", "-b", "main")
+            self._approved_workspace(root, ("auth", "standard"))
+            (root / ".gitignore").write_text(".worktrees/\n", encoding="utf-8")
+            (root / "docs" / "gates.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "enforce_on_done": False,
+                    "verify_specs": False,
+                    "max_parallel_slices": 2,
+                    "commands": {"fast": ["true"], "lint": [], "typecheck": [], "test": []},
+                }) + "\n",
+                encoding="utf-8",
+            )
+            # T-001 has no children; T-002 anchors a 3-node critical chain T-002 -> T-004 -> T-005;
+            # T-003 is also a leaf. At equal priority/milestone, CPM must rank T-002 first!
+            self._ok([
+                "dag-add", "--id", "T-001", "--kind", "code", "--title", "Leaf one",
+                "--milestone", "m1", "--targets", "src/a.py", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-002", "--kind", "code", "--title", "Critical head",
+                "--milestone", "m1", "--targets", "src/b.py", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-003", "--kind", "code", "--title", "Leaf two",
+                "--milestone", "m1", "--targets", "src/c.py", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-004", "--kind", "code", "--title", "Critical mid",
+                "--milestone", "m1", "--blocked-by", "T-002", "--targets", "src/d.py", "--root", str(root),
+            ])
+            self._ok([
+                "dag-add", "--id", "T-005", "--kind", "code", "--title", "Critical tail",
+                "--milestone", "m1", "--blocked-by", "T-004", "--targets", "src/e.py", "--root", str(root),
+            ])
+            # Add an upcoming waiver due in 5 days so status surfaces it.
+            soon = (dt.datetime.now(dt.UTC).date() + dt.timedelta(days=5)).isoformat()
+            self._ok([
+                "decide", "--title", "Temp waiver", "--problem", "p", "--decision", "d",
+                "--rejected", "r", "--cost", "c", "--status", "accepted",
+                "--revisit-by", soon, "--no-cascade", "--root", str(root),
+            ])
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "baseline")
+
+            # Ready ordering puts T-002 (depth 3) ahead of T-001 and T-003 (depth 1).
+            nxt = json.loads(self._ok(["next", "--root", str(root), "--json"]))
+            self.assertEqual([n["id"] for n in nxt["nodes"]], ["T-002", "T-001", "T-003"])
+
+            # claim --wave honors max_parallel_slices=2: claims T-002 and T-001, leaves T-003 waiting.
+            claimed = json.loads(self._ok(["claim", "--wave", "--root", str(root), "--json"]))
+            self.assertEqual([c["id"] for c in claimed["claimed"]], ["T-002", "T-001"])
+
+            # A second claim --wave while 2/2 are in progress claims 0 (WIP cap reached).
+            code_wip, out_wip, err_wip = self._run(["claim", "--wave", "--root", str(root), "--json"])
+            self.assertEqual(code_wip, 0)
+            self.assertEqual(json.loads(out_wip)["claimed"], [])
+            self.assertIn("WIP cap reached (2/2", err_wip)
+
+            # Backdate T-002's claimed_at by 3 hours to trigger stale-claim detection.
+            dag_p = root / "docs" / "dag.jsonl"
+            old_ts = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%MZ")
+            rows = [json.loads(ln) for ln in dag_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            for r in rows:
+                if r["id"] == "T-002":
+                    r["claimed_at"] = old_ts
+            dag_p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+
+            st_json = json.loads(self._ok(["status", "--root", str(root), "--json"]))
+            self.assertEqual(st_json["milestones"]["m1"], {"done": 0, "in_progress": 2, "blocked": 0, "total": 5})
+            self.assertEqual(st_json["critical_path"]["nodes"], ["T-002", "T-004", "T-005"])
+            self.assertEqual([s["id"] for s in st_json["stale_claims"]], ["T-002"])
+            self.assertEqual([w["revisit_by"] for w in st_json["expiring_waivers"]], [soon])
+
+            st_human = self._ok(["status", "--root", str(root)])
+            self.assertIn("Milestones: m1 0/5 done (2 in progress)", st_human)
+            self.assertIn("Critical path (3): T-002 -> T-004 -> T-005", st_human)
+            self.assertIn("Stale claims: T-002", st_human)
+            self.assertIn("Waivers due:", st_human)
+
+    def test_stop_cord_allows_escalate_and_split_and_repo_check_detects_interrupted_ops(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            self._ok(["claim", "T-003", "--create-worktrees", "--root", str(root)])
+            wt = root / ".worktrees" / "T-003"
+            (wt / "src").mkdir(exist_ok=True)
+            (wt / "src" / "billing.py").write_text("x = 1\n", encoding="utf-8")
+            self._git(wt, "add", "src/billing.py")
+            self._git(wt, "commit", "-q", "-m", "T-003: add billing")
+            # Dirty file in worktree would normally trigger stop-cord block, but ESCALATE_* / SPLIT pass through.
+            (wt / "loose.txt").write_text("wip\n", encoding="utf-8")
+            for outcome in ("ESCALATE_SPEC", "ESCALATE_SCOPE", "ESCALATE_STUCK", "SPLIT"):
+                payload = {
+                    "cwd": str(root),
+                    "hook_event_name": "SubagentStop",
+                    "last_assistant_message": f"Node: T-003\nOutcome: {outcome}\nNeeds human choice.",
+                }
+                with mock.patch.object(sys, "stdin", io.StringIO(json.dumps(payload))):
+                    code, out, _ = self._run(["stop-cord"])
+                self.assertEqual((code, out), (0, ""), outcome)
+            (wt / "loose.txt").unlink()
+
+            # Simulate an interrupted rebase inside .worktrees/T-003 AND an already-merged slice branch.
+            self._git(root, "merge", "--ff-only", "slice/T-003")
+            gd = specctl._git_dir_for_worktree(wt)
+            self.assertIsNotNone(gd)
+            assert gd is not None
+            (gd / "rebase-merge").mkdir()
+            rc_wt = json.loads(self._ok(["repo-check", "--stage", "worktree", "--root", str(root), "--json"]))
+            warns = "\n".join(rc_wt.get("warnings", []))
+            self.assertIn("interrupted git rebase in .worktrees/T-003", warns)
+            self.assertIn("slice/T-003 appears already merged into HEAD", warns)
+
+    def test_handoff_scoping_note_split_gov_warning_and_bare_id_hint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            # Bare numeric --id on creation prints a descriptive-ID hint in human mode.
+            code, _, err = self._run([
+                "dag-add", "--id", "T-050", "--kind", "code", "--title", "Implement review views",
+                "--gov", "REQ-auth-0001,REQ-auth-0002", "--targets", "src/views.py", "--root", str(root),
+            ])
+            self.assertEqual(code, 0)
+            self.assertIn("omit --id on new nodes", err)
+
+            # Omitting --id generates a descriptive ID without the hint.
+            code_auto, out_auto, err_auto = self._run([
+                "dag-add", "--kind", "code", "--title", "Implement audit export",
+                "--gov", "REQ-auth-0001", "--targets", "src/export.py", "--root", str(root),
+            ])
+            self.assertEqual(code_auto, 0)
+            self.assertIn("T-051-audit-export", out_auto)
+            self.assertNotIn("omit --id", err_auto)
+
+            # Without substantive notes, brief --handoff omits Scope note (even after claiming).
+            self._ok(["claim", "T-050", "--root", str(root)])
+            handoff_plain = self._ok(["brief", "T-050", "--handoff", "--root", str(root)])
+            self.assertNotIn("Scope note:", handoff_plain)
+
+            # Updating with a split note without narrowing --gov emits a warning AND surfaces Scope note in handoff.
+            code_upd, _, err_upd = self._run([
+                "dag-add", "--id", "T-050", "--update",
+                "--note", "Wave engine moved to T-051; keep only pure view formatting (~250 prod lines).",
+                "--root", str(root),
+            ])
+            self.assertEqual(code_upd, 0)
+            self.assertIn("note mentions a split, but --gov was not narrowed", err_upd)
+
+            handoff_noted = self._ok(["brief", "T-050", "--handoff", "--root", str(root)])
+            self.assertIn("Scope note: Wave engine moved to T-051; keep only pure view formatting", handoff_noted)
+
+            # Narrowing --gov alongside a split note does NOT warn.
+            code_upd2, _, err_upd2 = self._run([
+                "dag-add", "--id", "T-050", "--update",
+                "--gov", "REQ-auth-0001",
+                "--note", "Split into 2 slices: pure view formatting only.",
+                "--root", str(root),
+            ])
+            self.assertEqual(code_upd2, 0)
+            self.assertNotIn("--gov was not narrowed", err_upd2)
+
+            # Adding a cross-slice handoff note preserves earlier substantive scoping notes in order.
+            code_upd3, _, _ = self._run([
+                "dag-add", "--id", "T-050", "--update",
+                "--note", "From T-051: ParseDagJSONL defaults absent priority to 1.",
+                "--root", str(root),
+            ])
+            self.assertEqual(code_upd3, 0)
+
+            handoff_multi = self._ok(["brief", "T-050", "--handoff", "--root", str(root)])
+            self.assertIn("Scope notes:", handoff_multi)
+            self.assertIn("- Wave engine moved to T-051; keep only pure view formatting (~250 prod lines).", handoff_multi)
+            self.assertIn("- Split into 2 slices: pure view formatting only.", handoff_multi)
+            self.assertIn("- From T-051: ParseDagJSONL defaults absent priority to 1.", handoff_multi)
+            self.assertNotIn("dag-add --update changed", handoff_multi)
+            self.assertNotIn("claimed by", handoff_multi)
+            self.assertLess(
+                handoff_multi.index("Wave engine moved to T-051"),
+                handoff_multi.index("From T-051: ParseDagJSONL"),
+            )
+
+    def test_missing_gate_binary_does_not_count_as_gate_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            self._set_gates(root, commands={"lint": ["nonexistent_tool_xyz_999 --check"], "test": []})
+            self._git(root, "add", "docs/gates.json")
+            self._git(root, "commit", "-q", "-m", "wire missing gate binary")
+
+            self._ok(["transition", "T-003", "in_progress", "--root", str(root)])
+            code, _, err = self._run(["transition", "T-003", "done", "--run-gates", "--root", str(root)])
+            self.assertEqual(code, 1)
+            self.assertIn("not found on PATH", err)
+            self.assertIn("not counted as a code gate failure", err)
+            nodes = specctl.load_dag_nodes(root, root / "docs")
+            t3 = next(n for n in nodes if n.node_id == "T-003")
+            self.assertEqual(t3.gate_failures, 0)
+
+            # Contrast: a real non-zero exit DOES increment gate_failures.
+            self._set_gates(root, commands={"lint": [f"{sys.executable} -c 'import sys; sys.exit(2)'"], "test": []})
+            code2, _, _ = self._run(["transition", "T-003", "done", "--run-gates", "--root", str(root)])
+            self.assertEqual(code2, 1)
+            nodes2 = specctl.load_dag_nodes(root, root / "docs")
+            t3_after = next(n for n in nodes2 if n.node_id == "T-003")
+            self.assertEqual(t3_after.gate_failures, 1)
+
+    def test_effective_sloc_excludes_comments_blanks_and_discounts_tests(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            base = self._sliced_repo(root)  # slice_line_budget=20
+            self._ok([
+                "dag-add", "--id", "T-001", "--update",
+                "--targets", "src/auth/token.py,src/auth/guard.go",
+                "--root", str(root),
+            ])
+            self._claim(root, "--count", "1")
+
+            py_src = (
+                '"""Module docstring.\n'
+                "Second docstring line.\n"
+                '"""\n'
+                "\n"
+                "# Governing: SPEC-0001, REQ-auth-0001\n"
+                "def check(v: int) -> bool:\n"
+                '    """Single-line docstring."""\n'
+                "    # explain guard\n"
+                "    return v > 0  # inline comment still counts as code\n"
+            )  # 2 code lines out of 9 raw lines
+            go_src = (
+                "// Package auth verifies tokens.\n"
+                "// Governing: SPEC-0001, REQ-auth-0001\n"
+                "package auth\n"
+                "\n"
+                "/*\n"
+                " * Multi-line block comment.\n"
+                " */\n"
+                "func Valid(x int) bool {\n"
+                "    /* inline block */ return x > 0 // trailing comment\n"
+                "}\n"
+            )  # 4 code lines out of 10 raw lines
+            test_src = (
+                "# Test file header comment\n\n"
+                + "".join(f"# comment {i}\ndef test_case_{i}():\n    assert True\n\n" for i in range(10))
+            )  # 20 code lines out of 42 raw lines (discounted at 0.25 -> 5 effective)
+
+            self._commit_on(
+                root,
+                base,
+                "slice/T-001",
+                {
+                    "src/auth/token.py": py_src,
+                    "src/auth/guard.go": go_src,
+                    "tests/test_token.py": test_src,
+                },
+                "T-001: add token and guard with comments (REQ-auth-0001)",
+            )
+            rep = json.loads(
+                self._ok(["slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--root", str(root), "--json"])
+            )
+            self.assertEqual(rep["changed_lines"], 61)
+            self.assertEqual(rep["prod_code_lines"], 6)
+            self.assertEqual(rep["test_code_lines"], 20)
+            self.assertEqual(rep["effective_lines"], 11)  # 6 + round(20 * 0.25)
+            self.assertEqual(rep["issues"], [])
+
+            # Raising test_line_weight to 1.0 makes 6 + 20 = 26 > 20 and triggers the budget warning.
+            self._set_gates(root, test_line_weight=1.0)
+            rep_full = json.loads(
+                self._ok(["slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--root", str(root), "--json"])
+            )
+            self.assertEqual(rep_full["effective_lines"], 26)
+            self.assertTrue(any("exceed the 20-line slice budget" in i["message"] for i in rep_full["issues"]))
+
+            # Invalid test_line_weight raises a clear usage error.
+            for bad_weight in (-0.1, 1.5, True, "0.25"):
+                self._set_gates(root, test_line_weight=bad_weight)
+                code_bad, _, err_bad = self._run(
+                    ["slice-check", "T-001", "--base", base, "--head", "slice/T-001", "--root", str(root)]
+                )
+                self.assertEqual(code_bad, 2)
+                self.assertIn("test_line_weight must be a number between 0.0 and 1.0", err_bad)
+
+    def test_claim_create_worktrees_refuses_dirty_integration_and_brake_warns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            # Dirtying a tracked file outside DAG bookkeeping triggers a brake warning and blocks
+            # claim --create-worktrees without mutating dag.jsonl or creating a worktree.
+            gates_path = root / "docs" / "gates.json"
+            gates_path.write_text(gates_path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+            rc_brake = json.loads(self._ok(["repo-check", "--stage", "brake", "--root", str(root), "--json"]))
+            self.assertTrue(any("docs/gates.json" in w for w in rc_brake.get("warnings", [])))
+
+            code, _, err = self._run(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            self.assertEqual(code, 2)
+            self.assertIn("uncommitted tracked changes (docs/gates.json)", err)
+            self.assertFalse((root / ".worktrees" / "T-001").exists())
+            t1 = next(n for n in specctl.load_dag_nodes(root, root / "docs") if n.node_id == "T-001")
+            self.assertEqual(t1.status, specctl.NodeStatus.PENDING)
+
+            # Committing the integration edit allows claim --create-worktrees; dirty dag.jsonl alone is fine.
+            self._git(root, "add", "docs/gates.json")
+            self._git(root, "commit", "-q", "-m", "update gates")
+            self._ok(["claim", "T-001", "--create-worktrees", "--root", str(root)])
+            self.assertTrue((root / ".worktrees" / "T-001").exists())
+
+    def test_governing_comment_anchored_ignores_string_literals_and_accepts_doc_comments(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            (root / "src" / "auth").mkdir(parents=True, exist_ok=True)
+            (root / "src" / "auth" / "scanner.go").write_text(
+                "package auth\n"
+                "// Governing: REQ-auth-0001\n"
+                "/// Governing: SPEC-0001\n"
+                "//! Governing: INV-auth-0001\n"
+                'var fake = "// Governing: REQ-ghost-9999"\n'
+                'var fakePy = "# Governing: REQ-ghost-8888"\n',
+                encoding="utf-8",
+            )
+            (root / "tests").mkdir(exist_ok=True)
+            (root / "tests" / "scanner_test.go").write_text(
+                "package auth\n"
+                "// Covers REQ-auth-0001 and INV-auth-0001\n"
+                'const fixture = "// Governing: REQ-nonexistent-0001"\n',
+                encoding="utf-8",
+            )
+            sites = specctl.scan_governing_comments(root, root / "docs")
+            found_ids = {cid for site in sites for cid in site.ids}
+            self.assertIn("REQ-auth-0001", found_ids)
+            self.assertIn("SPEC-0001", found_ids)
+            self.assertIn("INV-auth-0001", found_ids)
+            self.assertNotIn("REQ-ghost-9999", found_ids)
+            self.assertNotIn("REQ-ghost-8888", found_ids)
+            self.assertNotIn("REQ-nonexistent-0001", found_ids)
+            # Strict verify passes with zero SP007 false positives on fixture strings.
+            code, _, err = self._run(["verify", "--strict", "--root", str(root)])
+            self.assertEqual(code, 0, err)
 
 
 if __name__ == "__main__":

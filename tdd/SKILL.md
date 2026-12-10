@@ -4,7 +4,7 @@ description: >-
   Test-driven development: red-green-refactor in vertical slices with
   behavioral tests at public seams. Use when building a feature or fixing a
   bug test-first.
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # Test-Driven Development (`tdd`)
@@ -39,7 +39,7 @@ Before writing the first test:
 
 ---
 
-## Step 1: Lock Public Seams Before Writing Any Test
+## Step 1: Lock Public Seams & Required Test Layers
 
 A **seam** is the public module entry point where callers observe behavior
 without reaching inside private submodules, internal folders, or backing tables.
@@ -49,7 +49,19 @@ without reaching inside private submodules, internal folders, or backing tables.
    `lib/`, `_private`), private helpers, or raw storage tables behind an
    interface's back. Code internals can be rewritten completely; behavioral seam
    tests must survive unchanged.
-2. **Confirm seams upfront:** Unless the user or an approved task definition
+2. **Match test layers to the capability's surfaces** (never ship unit tests
+   alone when real boundaries exist):
+   * **Unit / seam & property tests (fast inner loop):** every pure logic,
+     state-machine, algorithm, and invariant seam.
+   * **Fuzz / adversarial input tests:** every untrusted wire, file, HTTP, or
+     CLI parser/decoder — asserting round-trip or safety invariants (never
+     discarding outputs).
+   * **Integration & concurrency/fault tests:** every persistence, DB, socket/
+     IPC, subprocess, auth, or multi-module seam — exercising real I/O, crash
+     recovery, permissions, and race/sanitizer checks, not only in-memory fakes.
+   * **End-to-end / shipped-default smoke tests:** primary CUJs and failure
+     paths booted against the unmodified shipped default configuration.
+3. **Confirm seams upfront:** Unless the user or an approved task definition
    already fixed the exact target seam, list the **1–3 public seams** you plan
    to test with a one-line note on *(a) what failure modes each catches* and
    *(b) what it intentionally leaves out*, and confirm with the user before
@@ -57,36 +69,46 @@ without reaching inside private submodules, internal folders, or backing tables.
 
 ---
 
-## Step 2: Three Non-Negotiable Guardrails (Hard Bans)
+## Step 2: Non-Negotiable Anti-Cheating & Spec-Grounding Guardrails
 
-Every cycle must obey all three rules:
+Every cycle must obey all four rules:
 
-1. **Ban Tautological Oracles (Never Recompute the Formula):**
+1. **Ban Tautological Oracles & Hollow/Weakened Assertions:**
    * **Forbidden:** Computing `expected` in the test using the same formula,
      rate expression, helper, or constant as production code
-     (`expect(calcTax(x)).toBe(Math.round(x * RATE))`), or snapshotting
-     unverified output from the code just written. Such tests pass by
-     construction even when the formula is wrong.
+     (`expect(calcTax(x)).toBe(Math.round(x * RATE))`), snapshotting unverified
+     output from code just written, weakening an existing assertion to make a
+     failing test pass, asserting only `err == nil` / `len > 0` instead of the
+     spec's exact output/state/error code, or writing `Fuzz*`/property tests
+     that discard return values with zero invariant assertions.
    * **Required:** Derive expected values from an **independent oracle**:
      worked literal examples from the spec/statute/RFC, immutable fixture tables
      in `tests/golden/` / `testdata/golden/`, algebraic invariants
      (conservation, round-trip, idempotency, monotonicity), or a separate
      reference implementation.
-2. **Ban Horizontal Bulk Slicing:**
-   * **Forbidden:** Writing 10 failing tests upfront and then implementing all
-     production code in one batch. Bulk upfront tests lock in *imagined* call
-     shapes before real implementation constraints surface.
-   * **Required:** Work in **vertical tracer-bullet slices**: **one** failing
-     behavioral test -> **minimal** production code to pass -> fast check ->
-     next slice informed by what just ran.
-3. **Ban Internal Collaborator Mocks & Side-Channel Assertions:**
-   * **Forbidden:** Mocking your own internal classes/modules/functions,
-     asserting internal call counts or call order (`toHaveBeenCalledTimes`), or
-     querying raw DB rows to verify a write when the module's public read API
-     can observe the behavior.
-   * **Required:** Isolate **only true system boundaries** (external network
-     APIs, wall-clock time, RNG, hardware/OS I/O) via narrow injected interfaces
-     or realistic in-memory/local test adapters.
+2. **Ban Test-Mode Hooks & Fixture Overfitting in Production Code:**
+   * **Forbidden:** Adding `testing.Testing()`, `NODE_ENV === "test"`,
+     `PYTEST_CURRENT_TEST`, magic test flags, or hardcoded special cases for
+     test fixtures inside production code to make tests pass.
+   * **Required:** Inject true system boundaries via normal interfaces/options
+     and implement the general spec rule cleanly.
+3. **Ban Horizontal Bulk Slicing & Internal Collaborator Mocks:**
+   * **Forbidden:** Writing 10 failing tests upfront before writing code,
+     mocking your own internal classes/modules/functions, asserting internal
+     call counts (`toHaveBeenCalledTimes`), or peeking at raw storage behind a
+     public read API.
+   * **Required:** Work in **vertical tracer-bullet slices** (one failing test
+     -> minimal production code -> fast check -> next slice) and isolate **only
+     true system boundaries** (external network APIs, wall-clock time, RNG,
+     hardware/OS I/O) via narrow injected interfaces or realistic test adapters.
+4. **Ground Behavior in Specs — Escalate Unclear Cases Instead of Guessing:**
+   * **Forbidden:** Silently inventing unspecified externally observable
+     behavior (defaults, tie-breakers, error semantics, retry/auth policy) and
+     baking the guess into a test.
+   * **Required:** Whenever the spec or requirement is unclear or silent on
+     observable behavior, **stop and escalate to the user** with the exact spec
+     gap, **2–3 concrete options** with **pros, cons, and blast radius**, and a
+     **`(Recommended)`** choice.
 
 ---
 
@@ -98,10 +120,16 @@ Execute this exact sequence for each behavioral slice:
    * Express *what* capability or rejection rule holds (`"rejects expired token
      with ErrExpired"`, `"phases out credit above $200,000 MAGI"`), never *how*
      internals execute.
-   * Run the fast single-test command and **verify it fails for the expected
-     behavioral reason**. A test that passes immediately or fails on syntax/type
-     errors does not count as RED — fix the setup until the assertion itself
-     fails cleanly.
+   * Run the fast single-test command with a short timeout (e.g., `go test
+     -timeout 30s`, `pytest --timeout=30`) and **verify it fails for the
+     expected behavioral reason**. A test that passes immediately or fails on
+     syntax/type errors does not count as RED — fix the setup until the
+     assertion itself fails cleanly.
+   * **Bound loop/fake-clock RED tests:** When testing a `for {}` supervisor,
+     retry, or polling loop (especially inside fake clocks or `synctest`), cap
+     iterations inside the test fake/harness (fail or cancel `ctx` after a small
+     turn limit) so an unimplemented backoff or exit branch fails immediately
+     instead of spinning infinitely and exhausting RAM.
 2. **GREEN — Write the minimal production code to pass:**
    * Implement only what the red test demands; do not add speculative branches,
      config flags, or abstractions for unscheduled slices.

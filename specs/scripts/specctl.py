@@ -23,12 +23,14 @@ Exit codes:
 
 import argparse
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+import concurrent.futures
 import contextlib
 import dataclasses
 from dataclasses import dataclass
 import datetime as dt
 import difflib
 import enum
+import errno
 import fcntl
 import io
 import json
@@ -61,7 +63,7 @@ _ID_TOKEN_RE: Final = re.compile(
     r"\b((?:SPEC|DESIGN|DEC|ADR)-\d{4}|(?:REQ|INV|ASM)-(?:[a-z0-9-]+-)?\d{4})\b"
 )
 _GOVERNING_COMMENT_RE: Final = re.compile(
-    r"(?://|#|--|/\*+|\*+)\s*Governing:\s*([^\n*]+)"
+    r"^\s*(?:/{2,}[!/]?|#+|--+|/\*+|\*+)\s*Governing:\s*([^\n*]+)"
 )
 _AMBIGUOUS_MODAL_RE: Final = re.compile(r"\b(should|may|could|would)\b", re.IGNORECASE)
 _OPEN_MARKER_RE: Final = re.compile(r"(?:\bTBD\b|\[Open:)")
@@ -687,14 +689,67 @@ def fenced_line_mask(lines: Sequence[str], start: int = 0) -> list[bool]:
 
 
 def _next_sequential_id(existing_ids: Iterable[str], prefix: str, *, width: int = 4) -> str:
-    """Return `<prefix>-<max+1>` zero-padded to `width` digits (SPEC/DESIGN/DEC: 4, DAG: 3)."""
-    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
+    """Return `<prefix>-<max+1>` zero-padded to `width` digits (SPEC/DESIGN/DEC: 4, DAG: 3).
+
+    Counts both bare (`T-004`) and suffixed (`T-004-quote-check`) IDs monotonically.
+    """
+    pat = re.compile(rf"^{re.escape(prefix)}-(\d+)(?:-[A-Za-z0-9_-]+)?$")
     max_num = 0
     for raw_id in existing_ids:
         m = pat.match(raw_id)
         if m:
             max_num = max(max_num, int(m.group(1)))
     return f"{prefix}-{max_num + 1:0{width}d}"
+
+
+_SLUG_STOPWORDS: Final = frozenset({
+    "implement", "add", "create", "build", "write", "wire", "setup", "set", "up",
+    "update", "fix", "support", "handle", "enable", "ensure", "run",
+    "the", "a", "an", "and", "or", "of", "for", "with", "into", "from", "to", "in", "on", "by", "as", "via",
+})
+_KIND_SLUG_STOPWORDS: Final[Mapping[str, frozenset[str]]] = {
+    "review": frozenset({"closeout", "review", "traceability", "audit"}),
+    "formal": frozenset({"model", "formal", "prove", "verify"}),
+    "brake": frozenset({"verify", "guardrails", "guardrail", "brake"}),
+    "spike": frozenset({"spike", "probe"}),
+}
+
+
+def _dag_slug(title: str, kind: NodeKind, *, max_len: int = 24) -> str:
+    """Build a concise 2–3 word lowercase kebab slug from a DAG node title."""
+    raw_tokens = re.findall(r"[a-z0-9]+", title.lower())
+    if not raw_tokens:
+        return ""
+    skip = _SLUG_STOPWORDS | _KIND_SLUG_STOPWORDS.get(kind.value, frozenset())
+    meaningful = [tok for tok in raw_tokens if tok not in skip]
+    tokens = meaningful or raw_tokens
+    parts: list[str] = []
+    seen: set[str] = set()
+    used_len = 0
+    for tok in tokens:
+        if tok in seen:
+            continue
+        seen.add(tok)
+        sep = 1 if parts else 0
+        if not parts:
+            parts.append(tok[:max_len])
+            used_len = len(parts[0])
+        elif len(parts) < 3 and used_len + sep + len(tok) <= max_len:
+            parts.append(tok)
+            used_len += sep + len(tok)
+        else:
+            break
+        if len(parts) >= 3:
+            break
+    return "-".join(parts).strip("-")
+
+
+def _next_dag_id(existing_ids: Iterable[str], kind: NodeKind, title: str) -> str:
+    """Return a concise readable DAG node ID: `<PREFIX>-<NNN>-<slug>` (<= 32 chars)."""
+    base = _next_sequential_id(existing_ids, _KIND_PREFIX[kind], width=3)
+    max_slug = 32 - len(base) - 1
+    slug = _dag_slug(title, kind, max_len=min(24, max_slug)) if max_slug >= 2 else ""
+    return f"{base}-{slug}" if slug else base
 
 
 # ---------------------------------------------------------------------------
@@ -911,10 +966,17 @@ def _build_normative_item(
 def _extract_clause_segment(body: str, label: str) -> str:
     """Return the Enforcement or Verification text segment from a heading or bullet item body."""
     prefix_re = re.compile(rf"^\s*-\s+\*\*{label}:\*\*\s*(.+)$", re.IGNORECASE)
-    for ln in body.splitlines():
+    lines = body.splitlines()
+    for idx, ln in enumerate(lines):
         m = prefix_re.match(ln)
         if m:
-            return m.group(1).strip()
+            parts = [m.group(1).strip()]
+            for cont in lines[idx + 1 :]:
+                stripped = cont.strip()
+                if not stripped or re.match(r"^\s*(?:[-*+]\s|\d+\.\s|#)", cont):
+                    break
+                parts.append(stripped)
+            return " ".join(parts)
     if label == "enforcement":
         m_inline = re.search(
             r"(?:\bEnforcement:|\bEnforced\s+(?:by|at|in|via)\b)\s*(.+?)(?:(?:\band\s+)?\bVerified\b|\bVerification:|$)",
@@ -1543,6 +1605,7 @@ def _default_gates_json() -> str:
         "verify_specs": False,
         "slice_gate_profile": "auto",
         "slice_line_budget": _SLICE_LINE_BUDGET_DEFAULT,
+        "test_line_weight": _TEST_LINE_WEIGHT_DEFAULT,
         "timeout_seconds": 120,
         "coverage_min_percent": 85,
         "worktree_setup": [],
@@ -1625,6 +1688,20 @@ def _is_test_path(rel_posix: str) -> bool:
         or "_test." in name
         or ".test." in name
         or ".spec." in name
+    )
+
+
+def _is_generated_path(rel_posix: str) -> bool:
+    parts = pathlib.PurePosixPath(rel_posix).parts
+    if any(p in ("generated", "golden", "testdata") for p in parts[:-1]):
+        return True
+    name = parts[-1].lower()
+    return (
+        "_gen." in name
+        or ".gen." in name
+        or "_generated." in name
+        or ".generated." in name
+        or name.endswith((".pb.go", ".pb.ts", "_pb2.py", "_pb2.pyi"))
     )
 
 
@@ -2952,7 +3029,7 @@ def _delta_ids(acked: Sequence[DagNode], nodes: Sequence[DagNode]) -> dict[str, 
     for n in acked:
         rq = n.requeue
         if rq is not None and rq.was == NodeStatus.DONE.value and rq.items:
-            out[n.node_id] = _next_sequential_id(taken, _KIND_PREFIX[n.kind], width=3)
+            out[n.node_id] = _next_dag_id(taken, n.kind, n.title)
             taken.append(out[n.node_id])
     return out
 
@@ -3028,10 +3105,10 @@ def _plan_commands(
     taken = [n.node_id for n in nodes]
     out: list[dict[str, str | list[str]]] = []
     for doc, items in unplanned:
-        node_id = _next_sequential_id(taken, _KIND_PREFIX[NodeKind.CODE], width=3)
-        taken.append(node_id)
         more = f" and {len(items) - 1} more" if len(items) > 1 else ""
         title = f"{doc.capability}: {items[0].title}{more}"
+        node_id = _next_dag_id(taken, NodeKind.CODE, title)
+        taken.append(node_id)
         ids = [it.item_id for it in items]
         out.append({
             "spec": doc.doc_id,
@@ -3285,6 +3362,77 @@ def _has_completed_formal_model(
     return False
 
 
+def _critical_path_info(
+    nodes: Sequence[DagNode],
+) -> tuple[dict[str, int], dict[str, int], list[str]]:
+    """Compute remaining critical-path depth, blocked descendant counts, and longest unfinished chain."""
+    unfinished = {n.node_id: n for n in nodes if n.status not in (NodeStatus.DONE, NodeStatus.SKIPPED)}
+    children: dict[str, list[str]] = {nid: [] for nid in unfinished}
+    for nid, node in unfinished.items():
+        for dep in node.blocked_by:
+            if dep in unfinished:
+                children[dep].append(nid)
+
+    depth_memo: dict[str, int] = {}
+    next_hop: dict[str, str] = {}
+    visiting: set[str] = set()
+
+    def depth_of(nid: str) -> int:
+        if nid in depth_memo:
+            return depth_memo[nid]
+        if nid in visiting:
+            return 1
+        visiting.add(nid)
+        best_child = ""
+        best_depth = 0
+        for ch in children.get(nid, ()):
+            d = depth_of(ch)
+            if d > best_depth:
+                best_depth = d
+                best_child = ch
+        visiting.discard(nid)
+        depth_memo[nid] = 1 + best_depth
+        if best_child:
+            next_hop[nid] = best_child
+        return depth_memo[nid]
+
+    desc_memo: dict[str, frozenset[str]] = {}
+
+    def desc_of(nid: str) -> frozenset[str]:
+        if nid in desc_memo:
+            return desc_memo[nid]
+        if nid in visiting:
+            return frozenset()
+        visiting.add(nid)
+        acc: set[str] = set()
+        for ch in children.get(nid, ()):
+            acc.add(ch)
+            acc.update(desc_of(ch))
+        visiting.discard(nid)
+        res = frozenset(acc)
+        desc_memo[nid] = res
+        return res
+
+    depths = {nid: depth_of(nid) for nid in unfinished}
+    desc_counts = {nid: len(desc_of(nid)) for nid in unfinished}
+
+    best_start = ""
+    best_key = (-1, -1)
+    for nid in unfinished:
+        cand = (depths[nid], desc_counts[nid])
+        if cand > best_key:
+            best_key = cand
+            best_start = nid
+    chain: list[str] = []
+    seen_chain: set[str] = set()
+    cur = best_start
+    while cur and cur not in seen_chain:
+        seen_chain.add(cur)
+        chain.append(cur)
+        cur = next_hop.get(cur, "")
+    return depths, desc_counts, chain
+
+
 def compute_ready_nodes(
     nodes: Sequence[DagNode],
     specs: Sequence[SpecDoc],
@@ -3294,13 +3442,14 @@ def compute_ready_nodes(
     milestone_filter: str = "",
     wave_only: bool = False,
 ) -> list[DagNode]:
-    """Return unblocked `pending` DAG nodes ordered by priority/milestone (or a disjoint wave).
+    """Return unblocked `pending` DAG nodes ordered by priority/milestone/critical-path (or a disjoint wave).
 
     `docs_rel` is the docs directory relative to the root; untargeted spec, formal, and
     brake nodes claim paths inside it.
     """
     by_id = {n.node_id: n for n in nodes}
     lookup = _SpecLookup.of(specs)
+    depths, desc_counts, _ = _critical_path_info(nodes)
 
     def has_suspect_ancestor(nid: str) -> bool:
         seen: set[str] = set()
@@ -3344,6 +3493,8 @@ def compute_ready_nodes(
             pair[1].priority,
             0 if pair[1].milestone else 1,
             pair[1].milestone,
+            -depths.get(pair[1].node_id, 1),
+            -desc_counts.get(pair[1].node_id, 0),
             pair[0],
         )
     )
@@ -3407,6 +3558,53 @@ class _ClaimRound:
     stopped: str = ""
 
 
+def _maximize_wave_order(
+    ready: Sequence[DagNode], held: Sequence[_Claim], docs_rel: str
+) -> list[DagNode]:
+    """Within each equal-(priority, milestone) group, prefer min-overlap order iff it widens the wave."""
+    def _sim(cands: Sequence[DagNode], taken: Sequence[_Claim]) -> list[DagNode]:
+        picked: list[DagNode] = []
+        for c in cands:
+            globs = _claim_globs(c, docs_rel)
+            others = [paths for holder, paths in taken if holder != c.node_id]
+            if any(_paths_overlap(globs, paths) for paths in others) or any(
+                _paths_overlap(globs, _claim_globs(p, docs_rel)) for p in picked
+            ):
+                continue
+            picked.append(c)
+        return picked
+
+    ordered: list[DagNode] = []
+    sim_held: list[_Claim] = list(held)
+    idx = 0
+    while idx < len(ready):
+        key = (ready[idx].priority, 0 if ready[idx].milestone else 1, ready[idx].milestone)
+        end = idx + 1
+        while end < len(ready) and (
+            ready[end].priority, 0 if ready[end].milestone else 1, ready[end].milestone
+        ) == key:
+            end += 1
+        group = list(ready[idx:end])
+        default_pick = _sim(group, sim_held)
+        if len(group) >= 3:
+            globs_list = [_claim_globs(n, docs_rel) for n in group]
+            degrees = [
+                sum(1 for j, gj in enumerate(globs_list) if j != i and _paths_overlap(gi, gj))
+                for i, gi in enumerate(globs_list)
+            ]
+            min_deg_group = [group[i] for i in sorted(range(len(group)), key=lambda i: (degrees[i], i))]
+            min_deg_pick = _sim(min_deg_group, sim_held)
+            if len(min_deg_pick) > len(default_pick):
+                ordered.extend(min_deg_group)
+                sim_held.extend((p.node_id, _claim_globs(p, docs_rel)) for p in min_deg_pick)
+                idx = end
+                continue
+        ordered.extend(group)
+        sim_held.extend((p.node_id, _claim_globs(p, docs_rel)) for p in default_pick)
+        idx = end
+    return ordered
+
+
 def _pick_disjoint(
     ready: Sequence[DagNode],
     held: Sequence[_Claim],
@@ -3422,8 +3620,9 @@ def _pick_disjoint(
     `take` returns the desk's reply: a refusal skips the node, and any other failure
     stops the round with what was already taken.
     """
+    candidates = _maximize_wave_order(ready, held, docs_rel) if limit is None else ready
     rnd = _ClaimRound()
-    for cand in ready:
+    for cand in candidates:
         globs = _claim_globs(cand, docs_rel)
         others = [paths for holder, paths in held if holder != cand.node_id]
         if any(_paths_overlap(globs, paths) for paths in others) or any(
@@ -3495,6 +3694,10 @@ def _updated_dag_node(
     return dataclasses.replace(updated, notes=(*prior.notes, *change_note, *user_notes)), changed
 
 
+_BARE_DAG_ID_RE: Final = re.compile(r"^[A-Za-z]+-\d+$")
+_SPLIT_NOTE_RE: Final = re.compile(r"\b(split|moved to|slice \d+ of|follow-up)\b", re.IGNORECASE)
+
+
 def cmd_dag_add(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """Add a node to `docs/dag.jsonl` (or `--update` one) after verifying DAG acyclicity."""
     root = pathlib.Path(args.root).resolve()
@@ -3532,14 +3735,19 @@ def cmd_dag_add(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
                     next_cmd=f"{_SCRIPT_PATH} dag-add --kind code --title 'Implement X' --root .",
                 )
             kind = NodeKind(str(args.kind))
-            node_id = explicit_id or _next_sequential_id(
-                (n.node_id for n in nodes), _KIND_PREFIX[kind], width=3
-            )
+            title_text = str(args.title).strip()
+            if explicit_id and not _LEDGER_ID_RE.fullmatch(explicit_id):
+                raise SpecctlError(
+                    f"invalid DAG node ID '{explicit_id}'",
+                    why="IDs must match [A-Za-z][A-Za-z0-9_-]{0,31} (e.g., T-001-auth-tokens or T-001).",
+                    next_cmd=f"{_SCRIPT_PATH} dag-add --kind {kind} --title {shlex.quote(title_text)} --root .",
+                )
+            node_id = explicit_id or _next_dag_id((n.node_id for n in nodes), kind, title_text)
             raw_priority = getattr(args, "priority", None)
             new_node = DagNode(
                 node_id=node_id,
                 kind=kind,
-                title=str(args.title).strip(),
+                title=title_text,
                 status=NodeStatus.PENDING,
                 tier=VerificationTier(str(args.tier or VerificationTier.STANDARD.value)),
                 governing=_parse_yaml_list_or_scalar(args.gov or ""),
@@ -3601,6 +3809,20 @@ def cmd_dag_add(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         if dry_run:
             verb = "update" if prior is not None else "write"
             err.write(f"[DRY-RUN] Would {verb} DAG node {node_id} ({kind}).\n")
+        if (
+            prior is not None
+            and user_notes
+            and "governing" not in changed_fields
+            and prior.governing
+            and any(_SPLIT_NOTE_RE.search(n) for n in user_notes)
+        ):
+            err.write(
+                f"warning: '{node_id}' note mentions a split, but --gov was not narrowed "
+                f"(still: {', '.join(prior.governing)}); narrow --gov if items moved to follow-up nodes.\n"
+            )
+        if prior is None and explicit_id and _BARE_DAG_ID_RE.fullmatch(explicit_id) and not args.json and not args.plain:
+            suggested = _next_dag_id((n.node_id for n in nodes), kind, new_node.title)
+            err.write(f"hint: omit --id on new nodes to auto-generate a descriptive ID (e.g., {suggested}).\n")
 
     if args.json:
         json.dump(
@@ -3668,27 +3890,92 @@ def _plan_gaps(
     return [d.doc_id for d in scope], list(dict.fromkeys(gaps))
 
 
+def _is_whole_dir_target(target: str) -> bool:
+    """Return True when a target looks like a directory prefix rather than a specific file."""
+    cleaned = _canonical_target(target)
+    if not cleaned or "*" in cleaned or "?" in cleaned or "[" in cleaned:
+        return False
+    name = pathlib.PurePosixPath(cleaned).name
+    return "." not in name
+
+
+def _plan_parallelism_warnings(nodes: Sequence[DagNode], specs: Sequence[SpecDoc], docs_rel: str) -> list[str]:
+    """Warn on coarse multi-package targets and near-linear pending code chains that choke parallel waves."""
+    warnings: list[str] = []
+    unfinished_code = [
+        n for n in nodes if n.kind == NodeKind.CODE and n.status not in (NodeStatus.DONE, NodeStatus.SKIPPED)
+    ]
+    for n in unfinished_code:
+        dir_targets = [t for t in n.targets if _is_whole_dir_target(t)]
+        if len(dir_targets) >= 4:
+            shown = ", ".join(dir_targets[:4])
+            more = f", +{len(dir_targets) - 4}" if len(dir_targets) > 4 else ""
+            warnings.append(
+                f"{n.node_id} (code): {len(dir_targets)} whole-directory targets ({shown}{more}) block parallel claims; "
+                "split interface seams from leaf wiring or use file-level --targets."
+            )
+    if len(unfinished_code) >= 5:
+        code_ids = {n.node_id for n in unfinished_code}
+        deps = {n.node_id: [b for b in n.blocked_by if b in code_ids] for n in unfinished_code}
+        memo: dict[str, int] = {}
+
+        def _depth(nid: str, visiting: set[str]) -> int:
+            if nid in memo:
+                return memo[nid]
+            if nid in visiting:
+                return 1
+            visiting.add(nid)
+            parents = deps.get(nid, [])
+            best = 1 + max((_depth(p, visiting) for p in parents), default=0)
+            visiting.remove(nid)
+            memo[nid] = best
+            return best
+
+        max_depth = max((_depth(n.node_id, set()) for n in unfinished_code), default=0)
+        ready_code = compute_ready_nodes(nodes, specs, docs_rel=docs_rel, kind_filter=NodeKind.CODE.value)
+        in_prog = sum(1 for n in unfinished_code if n.status == NodeStatus.IN_PROGRESS)
+        if len(ready_code) <= 1 and max_depth >= 5:
+            state_note = f"{len(ready_code)} ready, {in_prog} in progress" if in_prog else f"{len(ready_code)} ready now"
+            warnings.append(
+                f"Parallelism: {len(unfinished_code)} unfinished code nodes form a depth-{max_depth} chain with "
+                f"{state_note}; split small seam/interface slices from leaf wiring to unlock parallel waves."
+            )
+    return warnings
+
+
 def cmd_plan_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """Report REQ/INV items no DAG node delivers, untargeted code nodes, and unmodeled formal specs."""
     _ = err
     root = pathlib.Path(args.root).resolve()
     docs_dir = resolve_contained_path(root, args.docs_dir)
-    checked, gaps = _plan_gaps(
-        load_all_specs(root, docs_dir), load_dag_nodes(root, docs_dir), [str(s) for s in args.spec_ids]
-    )
+    specs = load_all_specs(root, docs_dir)
+    nodes = load_dag_nodes(root, docs_dir)
+    checked, gaps = _plan_gaps(specs, nodes, [str(s) for s in args.spec_ids])
+    warnings = _plan_parallelism_warnings(nodes, specs, docs_dir.relative_to(root).as_posix()) if checked else []
     if args.json:
-        json.dump({"ok": not gaps, "checked_specs": checked, "gaps": gaps}, out, indent=2)
+        payload: dict[str, object] = {"ok": not gaps, "checked_specs": checked, "gaps": gaps}
+        if warnings:
+            payload["warnings"] = warnings
+        json.dump(payload, out, indent=2)
         out.write("\n")
     elif args.plain:
         for gap in gaps:
             out.write(f"{gap}\n")
+        for warn in warnings:
+            out.write(f"WARN\t{warn}\n")
     elif not checked:
         out.write("No approved spec has DAG nodes yet; nothing to check.\n")
     elif gaps:
         out.write(f"Plan check: {len(gaps)} gap(s) in {', '.join(checked)}:\n")
         out.writelines(f"  {gap}\n" for gap in gaps)
+        if warnings:
+            out.write(f"Warnings ({len(warnings)}):\n")
+            out.writelines(f"  {warn}\n" for warn in warnings)
     else:
         out.write(f"Plan check passed for {', '.join(checked)}.\n")
+        if warnings:
+            out.write(f"Warnings ({len(warnings)}):\n")
+            out.writelines(f"  {warn}\n" for warn in warnings)
     return 1 if gaps else 0
 
 
@@ -3859,6 +4146,7 @@ _GATE_ALIASES: Final[Mapping[str, pathlib.Path]] = {
     "@specctl": pathlib.Path(_SCRIPT_PATH),
     "@doc_lint": _SKILLS_DIR / "tech-docs" / "scripts" / "doc_lint.py",
     "@diagram_lint": _SKILLS_DIR / "tech-docs" / "scripts" / "diagram_lint.py",
+    "@proof_gate": _SKILLS_DIR / "formal-verification" / "scripts" / "proof_gate.py",
 }
 
 
@@ -3875,8 +4163,8 @@ def _gate_argv(raw_argv: Sequence[str], root: pathlib.Path) -> list[str]:
     if not alias.is_file():
         raise SpecctlError(
             f"gate alias {raw_argv[0]} needs {alias}, which is not installed",
-            why="@doc_lint and @diagram_lint run scripts of the tech-docs skill, installed next to specs.",
-            next_cmd="Install that skill beside specs, or name the linter's full path in gates.json.",
+            why="Gate aliases resolve sibling skill scripts (tech-docs, formal-verification) installed beside specs.",
+            next_cmd="Install that skill beside specs, or name the script's full path in gates.json.",
         )
     argv = [str(alias)]
     for tok in raw_argv[1:]:
@@ -3899,13 +4187,82 @@ def _gate_profile(node: DagNode, cfg: Mapping[str, object], requested: str = "au
     return "fast" if node.kind == NodeKind.CODE and cfg.get("slice_gate_profile") == "fast" else "full"
 
 
+_DOC_LINT_ALIASES: Final = frozenset({"@doc_lint", "@diagram_lint"})
+
+
+def _is_doc_lint_command(cmd_str: str) -> bool:
+    """Return True when `cmd_str` invokes a Markdown doc linter alias."""
+    try:
+        argv = shlex.split(cmd_str)
+    except ValueError:
+        return False
+    return bool(argv) and argv[0] in _DOC_LINT_ALIASES
+
+
 def _gate_stage_commands(node: DagNode, cfg: Mapping[str, object], profile: str) -> list[tuple[str, str]]:
-    """Return `(stage, command)` pairs in run order: the node's `verify_cmd`, then the profile's stages."""
+    """Return `(stage, command)` pairs in run order: the node's `verify_cmd`, then the profile's stages.
+
+    `code` slices running the `fast` profile skip `@doc_lint` and `@diagram_lint`
+    commands because `code` nodes cannot edit `docs/`; `full` runs still lint docs.
+    """
     gate_cmds = _gate_commands(cfg)
     stages = [("node.verify_cmd", node.verify_cmd)] if node.verify_cmd else []
+    skip_doc_lint = node.kind == NodeKind.CODE and profile == "fast"
     for stage_name in _PROFILE_STAGES[profile]:
-        stages.extend((stage_name, cmd) for cmd in gate_cmds.get(stage_name, []))
+        stages.extend(
+            (stage_name, cmd)
+            for cmd in gate_cmds.get(stage_name, [])
+            if not (skip_doc_lint and _is_doc_lint_command(cmd))
+        )
     return stages
+
+
+_PARALLEL_GATE_STAGES: Final = frozenset({"lint", "typecheck", "proof_gate"})
+
+
+def _is_specctl_verify_command(raw_argv: Sequence[str]) -> bool:
+    """Return True when `raw_argv` invokes `@specctl verify` or `@specctl check`."""
+    return len(raw_argv) >= 2 and raw_argv[0] == "@specctl" and raw_argv[1] in ("verify", "check")
+
+
+def _compact_failure_output(stdout: str, stderr: str, *, max_chars: int = 800) -> str:
+    """Return a bounded head+tail failure digest preserving both the start and final error lines."""
+    parts = [p.strip() for p in (stderr, stdout) if p and p.strip()]
+    combined = "\n".join(parts)
+    if len(combined) <= max_chars:
+        return combined
+    head = max_chars // 2 - 50
+    tail = max_chars - head
+    omitted = len(combined) - head - tail
+    return f"{combined[:head]}\n... ({omitted} chars omitted) ...\n{combined[-tail:]}"
+
+
+def _exec_one_gate(
+    stage_name: str, cmd_str: str, argv_cmd: Sequence[str], root: pathlib.Path, timeout_sec: float
+) -> tuple[str | None, bool]:
+    """Execute one gate command (`shell=False`) and return `(error_message, is_env_error)`."""
+    try:
+        proc = subprocess.run(
+            argv_cmd,
+            shell=False,
+            cwd=str(root),
+            timeout=timeout_sec,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return (
+            f"error: gate '{stage_name}' binary '{argv_cmd[0]}' not found on PATH "
+            "(environment/sandbox error; not counted as a code gate failure).\n",
+            True,
+        )
+    except subprocess.TimeoutExpired:
+        return f"error: gate '{stage_name}' timed out after {timeout_sec:.0f}s: {cmd_str}\n", False
+    if proc.returncode != 0:
+        snippet = _compact_failure_output(proc.stdout or "", proc.stderr or "")
+        return f"error: gate '{stage_name}' exited {proc.returncode} ({cmd_str}).\n{snippet}\n", False
+    return None, False
 
 
 def _run_gate_commands(
@@ -3919,11 +4276,11 @@ def _run_gate_commands(
     allow_empty: bool = False,
     commands: bool = True,
     err: TextIO,
-) -> tuple[bool, tuple[str, ...]]:
+) -> tuple[bool, tuple[str, ...], bool]:
     """Execute node `verify_cmd` and configured `docs/gates.json` checks (`shell=False`).
 
     With `commands` false, only the in-process checks run: the empty-gates and frozen-proof
-    guards and `verify_specs`. Returns whether every check passed and the stages that ran.
+    guards and `verify_specs`. Returns `(ok, ran_stages, is_env_error)`.
     """
     timeout_sec = 120.0
     cfg = _load_gates_config(root, docs_dir)
@@ -3941,18 +4298,20 @@ def _run_gate_commands(
             f"'{node.node_id}' would prove nothing. Wire them in a brake node, or rerun with "
             "--allow-empty-gates to record the exemption on the node.\n"
         )
-        return False, ()
+        return False, (), False
 
     if node.kind == NodeKind.FORMAL:
         for gov_sp in _governing_specs_for_node(node, specs):
             if gov_sp.tier == VerificationTier.FORMAL.value:
                 proof_file = (root / gov_sp.rel_path).parent / "models" / ".fv-frozen.json"
                 if proof_file.is_symlink() or not proof_file.is_file():
+                    rel_proof = proof_file.relative_to(root).as_posix()
+                    rel_models = proof_file.parent.relative_to(root).as_posix()
                     err.write(
-                        f"error: formal node '{node.node_id}' requires frozen proof contract "
-                        f"'{proof_file.relative_to(root).as_posix()}' before done.\n"
+                        f"error: formal node '{node.node_id}' requires frozen proof contract '{rel_proof}' before done.\n"
+                        f"Freeze with: proof_gate.py --freeze --frozen-file {rel_proof} {rel_models}\n"
                     )
-                    return False, ()
+                    return False, (), False
 
     ran_stages: list[str] = []
     if verify_specs_flag and node.kind != NodeKind.SPIKE:
@@ -3969,9 +4328,10 @@ def _run_gate_commands(
                 f"error: gate 'verify_specs' reported {len(scoped_findings)} finding(s) "
                 f"(first: [{top.code}] {top.path}:{top.line}: {top.message}).\n"
             )
-            return False, ()
+            return False, (), False
         ran_stages.append("verify_specs")
 
+    resolved_cmds: list[tuple[str, str, list[str]]] = []
     for stage_name, cmd_str in stages if commands else ():
         try:
             raw_argv = shlex.split(cmd_str)
@@ -3982,37 +4342,44 @@ def _run_gate_commands(
             ) from exc
         if not raw_argv:
             continue
-        argv_cmd = _gate_argv(raw_argv, root)
-        try:
-            proc = subprocess.run(
-                argv_cmd,
-                shell=False,
-                cwd=str(root),
-                timeout=timeout_sec,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except FileNotFoundError:
-            err.write(
-                f"error: gate '{stage_name}' binary '{argv_cmd[0]}' not found on PATH.\n"
-            )
-            return False, ()
-        except subprocess.TimeoutExpired:
-            err.write(
-                f"error: gate '{stage_name}' timed out after {timeout_sec:.0f}s: {cmd_str}\n"
-            )
-            return False, ()
-        if proc.returncode != 0:
-            snippet = (proc.stderr or proc.stdout or "").strip()[:600]
-            err.write(
-                f"error: gate '{stage_name}' exited {proc.returncode} ({cmd_str}).\n"
-                f"{snippet}\n"
-            )
-            return False, ()
+        if effective_profile == "fast" and "verify_specs" in ran_stages and _is_specctl_verify_command(raw_argv):
+            if stage_name not in ran_stages:
+                ran_stages.append(stage_name)
+            continue
+        resolved_cmds.append((stage_name, cmd_str, _gate_argv(raw_argv, root)))
+
+    idx = 0
+    while idx < len(resolved_cmds):
+        stage_name, cmd_str, argv_cmd = resolved_cmds[idx]
+        if stage_name in _PARALLEL_GATE_STAGES:
+            end = idx + 1
+            while end < len(resolved_cmds) and resolved_cmds[end][0] in _PARALLEL_GATE_STAGES:
+                end += 1
+            batch = resolved_cmds[idx:end]
+            if len(batch) > 1:
+                workers = min(4, len(batch))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                    futs = [
+                        (sn, pool.submit(_exec_one_gate, sn, cs, av, root, timeout_sec))
+                        for sn, cs, av in batch
+                    ]
+                    for sn, fut in futs:
+                        err_msg, is_env_err = fut.result()
+                        if err_msg is not None:
+                            err.write(err_msg)
+                            return False, (), is_env_err
+                        if sn not in ran_stages:
+                            ran_stages.append(sn)
+                idx = end
+                continue
+        err_msg, is_env_err = _exec_one_gate(stage_name, cmd_str, argv_cmd, root, timeout_sec)
+        if err_msg is not None:
+            err.write(err_msg)
+            return False, (), is_env_err
         if stage_name not in ran_stages:
             ran_stages.append(stage_name)
-    return True, tuple(ran_stages)
+        idx += 1
+    return True, tuple(ran_stages), False
 
 
 def _find_node(nodes: Sequence[DagNode], node_id: str) -> DagNode:
@@ -4183,7 +4550,7 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
         allow_empty = bool(getattr(args, "allow_empty_gates", False))
         if (args.run_gates or enforce_cfg) and not dry_run:
             reused = _reusable_gate_run(root, docs_dir, target_pre, gate_profile)
-            gates_ok, gates_ran = _run_gate_commands(
+            gates_ok, gates_ran, gates_env_err = _run_gate_commands(
                 root,
                 docs_dir,
                 target_pre,
@@ -4195,7 +4562,8 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
                 err=err,
             )
             if not gates_ok:
-                _count_gate_failure(root, docs_dir, target_id)
+                if not gates_env_err:
+                    _count_gate_failure(root, docs_dir, target_id)
                 return 1
             if reused:
                 err.write(f"Gates passed on this commit in slice-check ({', '.join(reused)}); not running them again.\n")
@@ -4261,13 +4629,27 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
         if ledger is not None:
             ledger.clear()
         implemented: list[str] = []
+        review_gaps: dict[str, list[str]] = {}
         if promote_ctx is not None:
+            gov_specs = _governing_specs_for_node(target_node, promote_ctx.specs)
             implemented = _promote_finished_specs(
                 root,
                 promote_ctx,
                 updated_nodes,
-                (s.doc_id for s in _governing_specs_for_node(target_node, promote_ctx.specs)),
+                (s.doc_id for s in gov_specs),
             )
+            if target_node.kind == NodeKind.REVIEW and new_status == NodeStatus.DONE:
+                for sp in gov_specs:
+                    if sp.doc_id in implemented or sp.status != "approved":
+                        continue
+                    gaps = [item.item_id for item, _ in _coverage_gaps(promote_ctx, sp)]
+                    if gaps:
+                        review_gaps[sp.doc_id] = gaps
+                        sample = ", ".join(gaps[:5]) + (f" (+{len(gaps) - 5} more)" if len(gaps) > 5 else "")
+                        err.write(
+                            f"warning: {target_id} closed while {sp.doc_id} still has {len(gaps)} uncovered "
+                            f"item(s) ({sample}); add Governing: tags or tests before promoting {sp.doc_id}.\n"
+                        )
         if implemented:
             _write_generated_views(root, docs_dir, updated_nodes)
         else:
@@ -4289,6 +4671,8 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
             payload_out["empty_gates_allowed"] = True
         if implemented:
             payload_out["implemented_specs"] = implemented
+        if review_gaps:
+            payload_out["coverage_gaps"] = review_gaps
         json.dump(payload_out, out, indent=2)
         out.write("\n")
     elif args.plain:
@@ -4334,7 +4718,7 @@ def cmd_render(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
 
 
 def _git_probe(root: pathlib.Path, args_list: Sequence[str]) -> tuple[int, str]:
-    """Run a read-only git probe inside `root`, returning `(returncode, stdout_stripped)`."""
+    """Run git inside `root`, returning `(returncode, stdout_stripped)` or stderr on error."""
     try:
         proc = subprocess.run(
             ["git", *args_list],
@@ -4347,6 +4731,8 @@ def _git_probe(root: pathlib.Path, args_list: Sequence[str]) -> tuple[int, str]:
         )
     except (FileNotFoundError, subprocess.TimeoutExpired):
         return 1, ""
+    if proc.returncode != 0:
+        return proc.returncode, (proc.stderr.strip() or proc.stdout.strip())
     return proc.returncode, proc.stdout.strip()
 
 
@@ -4379,13 +4765,14 @@ class _StageReadiness:
     issues: tuple[_ReadinessIssue, ...]
     worktree_setup: tuple[str, ...]
     active_worktrees: int
+    warnings: tuple[str, ...] = ()
 
     @property
     def ready(self) -> bool:
         return not self.issues
 
     def to_dict(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "stage": str(self.stage),
             "ready": self.ready,
             "active_worktrees": self.active_worktrees,
@@ -4393,6 +4780,9 @@ class _StageReadiness:
             "issues": [i.problem for i in self.issues],
             "remediations": [i.fix for i in self.issues],
         }
+        if self.warnings:
+            payload["warnings"] = list(self.warnings)
+        return payload
 
 
 def _porcelain_path(line: str) -> str:
@@ -4403,6 +4793,38 @@ def _porcelain_path(line: str) -> str:
 
 def _unreadable(exc: SpecctlError, fix: str) -> _ReadinessIssue:
     return _ReadinessIssue(f"{exc.message} ({exc.why})" if exc.why else exc.message, fix)
+
+
+def _git_dir_for_worktree(wt: pathlib.Path) -> pathlib.Path | None:
+    """Resolve the git metadata directory for a checkout or linked worktree."""
+    rc, raw = _git_probe(wt, ["rev-parse", "--git-dir"])
+    if rc != 0 or not raw:
+        return None
+    gd = pathlib.Path(raw)
+    return gd.resolve() if gd.is_absolute() else (wt / gd).resolve()
+
+
+def _interrupted_git_op(wt: pathlib.Path) -> str:
+    """Return 'rebase' or 'merge' when `wt` has an unfinished git operation, else ''."""
+    gd = _git_dir_for_worktree(wt)
+    if gd is None:
+        return ""
+    if (gd / "rebase-merge").exists() or (gd / "rebase-apply").exists():
+        return "rebase"
+    if (gd / "MERGE_HEAD").exists():
+        return "merge"
+    return ""
+
+
+def _dirty_integration_files(root: pathlib.Path, docs_dir: pathlib.Path) -> tuple[bool, list[str]]:
+    """Return `(ok, dirty_paths)` for tracked integration changes outside DAG bookkeeping files."""
+    docs_rel = docs_dir.relative_to(root).as_posix()
+    prefix = "" if docs_rel in ("", ".") else f"{docs_rel}/"
+    allowed_dirty = {f"{prefix}dag.jsonl", f"{prefix}{_BACKLOG_REL}", f"{prefix}{_INDEX_REL}"}
+    rc_t, tracked_dirty = _git_probe(root, ["diff", "--name-only", "-z", "HEAD"])
+    if rc_t != 0:
+        return False, []
+    return True, [p for p in tracked_dirty.split("\0") if p and p not in allowed_dirty]
 
 
 def _stage_readiness(root: pathlib.Path, docs_dir: pathlib.Path, stage: ReadinessStage) -> _StageReadiness:
@@ -4429,9 +4851,11 @@ def _stage_readiness(root: pathlib.Path, docs_dir: pathlib.Path, stage: Readines
             _ReadinessIssue("SPECS docs spine (DECISIONS.md and SPEC-0000) is not initialized.", init_cmd, init_cmd)
         )
 
+    has_head = False
     if stage != ReadinessStage.OUTER and has_git:
         rc_head, _ = _git_probe(root, ["rev-parse", "--verify", "HEAD"])
-        if rc_head != 0:
+        has_head = rc_head == 0
+        if not has_head:
             issues.append(_ReadinessIssue(
                 "Git HEAD has no commits yet (required before branching or worktrees).",
                 "Run 'git add -A', then run 'git commit -m \"chore: initial baseline\"' in a separate call.",
@@ -4468,26 +4892,124 @@ def _stage_readiness(root: pathlib.Path, docs_dir: pathlib.Path, stage: Readines
         if isinstance(wt_raw, list):
             worktree_setup = tuple(str(x).strip() for x in wt_raw if str(x).strip())
 
+    dirty_tracked: list[str] = []
+    if stage in (ReadinessStage.BRAKE, ReadinessStage.WORKTREE) and has_git and has_head:
+        # Claims and transitions rewrite dag.jsonl/BACKLOG/INDEX on the integration branch.
+        # Worktrees are cut from a commit, so uncommitted bookkeeping never reaches a slice.
+        ok_dirty, dirty_tracked = _dirty_integration_files(root, docs_dir)
+        if not ok_dirty:
+            dirty_tracked = []
+
     if stage == ReadinessStage.WORKTREE and has_git:
-        rc_st, dirty_out = _git_probe(root, ["status", "--porcelain", "--untracked-files=no"])
-        # Claims and transitions rewrite dag.jsonl on the integration branch. Worktrees are cut
-        # from a commit, so that uncommitted bookkeeping never reaches a slice.
-        dag_rel = f"{docs_rel}/dag.jsonl" if docs_rel not in ("", ".") else "dag.jsonl"
-        dirty_out = "\n".join(ln for ln in dirty_out.splitlines() if _porcelain_path(ln) != dag_rel)
-        if rc_st == 0 and dirty_out:
+        if dirty_tracked:
+            sample = ", ".join(dirty_tracked[:5])
             issues.append(_ReadinessIssue(
-                "Tracked files have uncommitted changes on the integration branch.",
+                f"Tracked files have uncommitted changes on the integration branch ({sample}).",
                 "Commit or stash integration-branch edits before cutting worktrees.",
             ))
         rc_wt, wt_out = _git_probe(root, ["worktree", "list", "--porcelain"])
         if rc_wt == 0 and wt_out:
             active_worktrees = sum(1 for ln in wt_out.splitlines() if ln.startswith("worktree "))
 
+    warnings: list[str] = []
+    if stage == ReadinessStage.BRAKE and dirty_tracked:
+        sample = ", ".join(dirty_tracked[:5])
+        warnings.append(
+            f"uncommitted tracked changes on the integration branch ({sample}); "
+            "commit or stash before cutting worktrees or landing slices"
+        )
+    if stage in (ReadinessStage.BRAKE, ReadinessStage.WORKTREE) and cfg:
+        try:
+            loaded_specs = load_all_specs(root, docs_dir)
+        except SpecctlError:
+            loaded_specs = []
+        has_hardened = any(sp.kind == "SPEC" and sp.track == TRACK_HARDENED for sp in loaded_specs)
+        raw_cmds = cfg.get("commands")
+        cov_cmds = raw_cmds.get("coverage", []) if isinstance(raw_cmds, dict) else []
+        if has_hardened and not (isinstance(cov_cmds, list) and any(str(c).strip() for c in cov_cmds)):
+            warnings.append(
+                f"hardened track has empty commands.coverage in {docs_rel}/gates.json; "
+                "wire a coverage floor or record the rationale in DEC-0001"
+            )
+        if (root / "scripts").is_dir():
+            raw_esc = cfg.get("escalate")
+            esc_paths = raw_esc.get("paths", []) if isinstance(raw_esc, dict) else []
+            norm_esc = tuple(c for p in esc_paths if isinstance(p, str) and (c := _canonical_target(p)))
+            if not _paths_overlap(("scripts",), norm_esc):
+                warnings.append(
+                    f"scripts/ exists without an entry in {docs_rel}/gates.json escalate.paths; "
+                    "protect privileged build/deploy/flash wrappers"
+                )
+    if stage == ReadinessStage.WORKTREE and has_git:
+        try:
+            dag_nodes = load_dag_nodes(root, docs_dir)
+        except SpecctlError:
+            dag_nodes = []
+        status_by_id = {n.node_id: n.status for n in dag_nodes}
+        wt_root = root / ".worktrees"
+        if wt_root.is_dir():
+            for entry in sorted(p for p in wt_root.iterdir() if p.is_dir()):
+                st = status_by_id.get(entry.name)
+                if st != NodeStatus.IN_PROGRESS:
+                    label = str(st) if st is not None else "unknown"
+                    warnings.append(
+                        f"orphaned worktree .worktrees/{entry.name} (node is {label}); "
+                        f"remove with 'git worktree remove .worktrees/{entry.name}'"
+                    )
+        rc_br, br_out = _git_probe(root, ["for-each-ref", "--format=%(refname:short)", "refs/heads/slice/"])
+        if rc_br == 0 and br_out:
+            for br in sorted(ln.strip() for ln in br_out.splitlines() if ln.strip()):
+                nid = br.removeprefix("slice/")
+                st = status_by_id.get(nid)
+                if st in (NodeStatus.DONE, NodeStatus.SKIPPED):
+                    warnings.append(f"leftover branch '{br}' for {st} node {nid}; delete with 'git branch -d {br}'")
+        has_done_brake = any(n.kind == NodeKind.BRAKE and n.status == NodeStatus.DONE for n in dag_nodes)
+        has_impl_rules = (docs_dir / _IMPLEMENTER_RULES).is_file() or (
+            (docs_dir / _IMPLEMENTER_RULES_DIR).is_dir()
+            and any(p.suffix == ".md" for p in (docs_dir / _IMPLEMENTER_RULES_DIR).iterdir() if p.is_file())
+        )
+        if has_done_brake and not has_impl_rules:
+            warnings.append(
+                f"no {docs_rel}/{_IMPLEMENTER_RULES} found after brake; distill stack rules to keep slice contexts lean"
+            )
+        for st_claim in _stale_claims(dag_nodes):
+            warnings.append(
+                f"stale claim on {st_claim['id']} (in_progress for {_minutes_text(int(str(st_claim['age_minutes'])))}, "
+                f"claimed_at {st_claim['claimed_at']}); verify its worker or transition back to pending"
+            )
+        root_op = _interrupted_git_op(root)
+        if root_op:
+            warnings.append(
+                f"interrupted git {root_op} in integration checkout; resolve or run 'git {root_op} --abort'"
+            )
+        if wt_root.is_dir():
+            for entry in sorted(p for p in wt_root.iterdir() if p.is_dir()):
+                wt_op = _interrupted_git_op(entry)
+                if wt_op:
+                    warnings.append(
+                        f"interrupted git {wt_op} in .worktrees/{entry.name}; "
+                        f"resolve or run 'git -C .worktrees/{entry.name} {wt_op} --abort'"
+                    )
+        for n in dag_nodes:
+            if n.status != NodeStatus.IN_PROGRESS:
+                continue
+            br = f"slice/{n.node_id}"
+            if _git_probe(root, ["rev-parse", "--verify", "--quiet", f"refs/heads/{br}"])[0] != 0:
+                continue
+            rc_anc, _ = _git_probe(root, ["merge-base", "--is-ancestor", br, "HEAD"])
+            rc_subj, subj = _git_probe(root, ["log", "-n", "1", "--format=%s", br])
+            if rc_anc == 0 and rc_subj == 0 and subj.startswith(f"{n.node_id}:"):
+                warnings.append(
+                    f"{br} appears already merged into HEAD (interrupted mid-land); "
+                    f"run transition {n.node_id} done --run-gates and remove .worktrees/{n.node_id} and {br}"
+                )
+
     return _StageReadiness(
         stage=stage,
         issues=tuple(issues),
         worktree_setup=worktree_setup,
         active_worktrees=active_worktrees,
+        warnings=tuple(warnings),
     )
 
 
@@ -4507,6 +5029,8 @@ def cmd_repo_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
         out.write(f"{stage}\t{status_tok}\tissues={len(res.issues)}\tworktrees={res.active_worktrees}\n")
         for iss in res.issues:
             out.write(f"issue\t{iss.problem}\n")
+        for warn in res.warnings:
+            out.write(f"warning\t{warn}\n")
     else:
         if res.ready:
             out.write(f"✓ Repo ready for stage '{stage}' (active worktrees: {res.active_worktrees}).\n")
@@ -4514,6 +5038,10 @@ def cmd_repo_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
             out.write(f"✗ Repo not ready for stage '{stage}':\n")
             for iss in res.issues:
                 out.write(f"  - {iss.problem} -> {iss.fix}\n")
+        if res.warnings:
+            out.write(f"Warnings ({len(res.warnings)}):\n")
+            for warn in res.warnings:
+                out.write(f"  - {warn}\n")
     return 0 if res.ready else 1
 
 
@@ -4733,6 +5261,7 @@ def _append_to_decision(text: str, dec_id: str, line: str) -> str:
 # ---------------------------------------------------------------------------
 
 _SLICE_LINE_BUDGET_DEFAULT: Final = 400
+_TEST_LINE_WEIGHT_DEFAULT: Final[float] = 0.25
 # Spine files only `specs` changes; a slice that edits them bypasses Decide Mode.
 _SPINE_ENTRIES: Final = ("DECISIONS.md", "decisions", "specs", "dag.jsonl", "gates.json")
 _HANDOFF_DONE: Final[Mapping[NodeKind, str]] = {
@@ -4747,6 +5276,87 @@ _HANDOFF_DONE: Final[Mapping[NodeKind, str]] = {
     NodeKind.SPEC: "the spec is ready for the user's approval; never approve it yourself",
 }
 _IMPLEMENTER_RULES: Final = "agents/implementer.md"  # under docs/; a brake node writes it
+_IMPLEMENTER_RULES_DIR: Final = "agents/implementer"  # under docs/; optional path-scoped stack rules
+_SPECIALIST_GATES_DIR: Final = "agents/gates"  # under docs/; path-scoped code/spec review gates
+_STAGE_ALIASES: Final[Mapping[str, frozenset[str]]] = {
+    "code": frozenset({"code", "review", "code-review"}),
+    "spec": frozenset({"spec", "spec-review", "grill"}),
+}
+
+
+def _parse_frontmatter_lists(text: str) -> dict[str, tuple[str, ...]]:
+    """Parse leading YAML frontmatter keys (inline lists, block `- item` lists, or scalars)."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end_idx = -1
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx < 0:
+        return {}
+    result: dict[str, list[str]] = {}
+    current_key = ""
+    for line in lines[1:end_idx]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if stripped.startswith("- ") and current_key:
+            item = _strip_yaml_comment(stripped[2:]).strip().strip("\"'")
+            if item:
+                result.setdefault(current_key, []).append(item)
+            continue
+        if ":" in line and not line[0].isspace():
+            key, _, raw_val = line.partition(":")
+            current_key = key.strip()
+            val = _strip_yaml_comment(raw_val).strip()
+            if val:
+                items = [s.strip().strip("\"'") for s in _parse_yaml_list_or_scalar(val)]
+                result[current_key] = [s for s in items if s]
+            else:
+                result.setdefault(current_key, [])
+    return {k: tuple(v) for k, v in result.items()}
+
+
+def _match_agent_docs(
+    ctx: "_DispatchContext",
+    subdir: str,
+    target_paths: Sequence[str],
+    *,
+    stage: str = "",
+) -> tuple[bool, list[str]]:
+    """Return `(any_files_exist, matched_rel_paths)` for `docs/<subdir>/*.md` matching `target_paths`.
+
+    Matches frontmatter `triggers` (or `targets` alias) globs against `target_paths` via
+    `_paths_overlap`. When a file declares `stages`, it matches only if `stage` (or an alias) is
+    listed; omitting `stages` matches any stage whose paths overlap `triggers`.
+    """
+    folder = ctx.docs_dir / subdir
+    if not folder.is_dir():
+        return False, []
+    md_files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix == ".md")
+    if not md_files:
+        return False, []
+    canonical_targets = tuple(c for t in target_paths if (c := _canonical_target(t)))
+    if not canonical_targets:
+        return True, []
+    accepted_stages = _STAGE_ALIASES.get(stage.lower(), frozenset({stage.lower()})) if stage else frozenset()
+    matched: list[str] = []
+    for path in md_files:
+        try:
+            text = safe_read_text(ctx.root, path)
+        except SpecctlError:
+            continue
+        fm = _parse_frontmatter_lists(text)
+        file_stages = {s.lower() for s in fm.get("stages", ())}
+        if accepted_stages and file_stages and not (file_stages & accepted_stages):
+            continue
+        raw_globs = fm.get("triggers", ()) + fm.get("targets", ())
+        globs = tuple(c for g in raw_globs if (c := _canonical_target(g)))
+        if globs and _paths_overlap(canonical_targets, globs):
+            matched.append(ctx.docs_path(f"{subdir}/{path.name}"))
+    return True, matched
 _HANDOFF_SKILLS: Final[Mapping[NodeKind, str]] = {
     NodeKind.CODE: "`tdd`, plus the project's coding standards for this stack",
     NodeKind.REVIEW: "multi-axis code review guidance (correctness, security, spec conformance, design)",
@@ -4832,6 +5442,25 @@ def _slice_line_budget(cfg: Mapping[str, object]) -> int:
     return raw if valid and isinstance(raw, int) else _SLICE_LINE_BUDGET_DEFAULT
 
 
+def _test_line_weight(cfg: Mapping[str, object]) -> float:
+    """Return weight applied to non-comment test code lines in slice sizing (`0.0`..`1.0`)."""
+    if "test_line_weight" not in cfg:
+        return _TEST_LINE_WEIGHT_DEFAULT
+    raw = cfg["test_line_weight"]
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not (0.0 <= float(raw) <= 1.0):
+        raise SpecctlError(
+            "gates.json test_line_weight must be a number between 0.0 and 1.0",
+            next_cmd="Fix test_line_weight in docs/gates.json (default 0.25).",
+        )
+    return float(raw)
+
+
+def _max_parallel_slices(cfg: Mapping[str, object]) -> int:
+    """Return optional WIP cap (`max_parallel_slices` in gates.json); 0 means uncapped."""
+    raw = cfg.get("max_parallel_slices", 0)
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0 else 0
+
+
 def _spine_allowances(node: DagNode, ctx: _DispatchContext) -> tuple[str, ...]:
     """Spine paths `node`'s kind exists to change: spec nodes the specs, formal nodes models, brake gates."""
     match node.kind:
@@ -4911,6 +5540,42 @@ def _requeue_line(
     return f"Re-queued by {', '.join(rq.decisions)}, {what}.{earlier}{show}"
 
 
+_NOTE_DATE_PREFIX_RE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}:\s*")
+_HANDOFF_HOUSEKEEPING_PREFIXES: Final[tuple[str, ...]] = (
+    "claimed by ",
+    "dag-add --update changed ",
+    "marked suspect by ",
+    "acknowledged",
+    "delta of ",
+    "done with no ",
+    "escalations approved:",
+    "recovered interrupted claim",
+    "released claim",
+)
+
+
+def _handoff_scoping_notes(notes: Sequence[str], *, max_notes: int = 3) -> list[str]:
+    """Return up to the latest `max_notes` distinct non-housekeeping DAG notes in chronological order."""
+    kept_rev: list[str] = []
+    seen: set[str] = set()
+    for raw in reversed(notes):
+        cleaned = _NOTE_DATE_PREFIX_RE.sub("", raw.strip()).strip()
+        if not cleaned:
+            continue
+        low = cleaned.lower()
+        if any(low.startswith(prefix) for prefix in _HANDOFF_HOUSEKEEPING_PREFIXES):
+            continue
+        if cleaned in seen:
+            continue
+        seen.add(cleaned)
+        kept_rev.append(cleaned)
+        if len(kept_rev) >= max_notes:
+            break
+    kept = list(reversed(kept_rev))
+    limit = 360 if len(kept) <= 2 else 280
+    return [_clip(note, limit) for note in kept]
+
+
 def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
     """Write the implementer's whole prompt for `node`: contract, scope, done criteria, pointers.
 
@@ -4936,10 +5601,12 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         )
     if must:
         lines.append("Must hold:")
+        stmt_limit = 900 if len(must) <= 4 else 360
+        ver_limit = 360 if len(must) <= 4 else 160
         for it in must:
             ver = _extract_clause_segment(it.body, "verification")
-            ver_part = f" Verified by: {_clip(ver, 160)}" if ver else ""
-            lines.append(f"- {it.item_id}: {_clip(_item_statement(it), 360)}{ver_part}")
+            ver_part = f" Verified by: {_clip(ver, ver_limit)}" if ver else ""
+            lines.append(f"- {it.item_id}: {_clip(_item_statement(it), stmt_limit)}{ver_part}")
     also = [it for sp in gov_specs for it in sp.items if it.kind in ("INV", "ASM") and it.item_id not in must_ids]
     if also:
         shown = ", ".join(f"{it.item_id} ({it.rel_path}:{it.line})" for it in also[:6])
@@ -4960,6 +5627,13 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         more = f"; {len(decs) - 5} more in `brief`" if len(decs) > 5 else ""
         lines.append(f"Decisions: {shown}{more}.")
     lines.append(_handoff_scope(node, ctx))
+    scoping_notes = _handoff_scoping_notes(node.notes)
+    if len(scoping_notes) == 1:
+        lines.append(f"Scope note: {scoping_notes[0]}")
+    elif len(scoping_notes) > 1:
+        lines.append("Scope notes:")
+        for note in scoping_notes:
+            lines.append(f"- {note}")
 
     cmds = [cmd for _, cmd in _gate_stage_commands(node, ctx.cfg, _gate_profile(node, ctx.cfg))]
     criterion = _HANDOFF_DONE[node.kind]
@@ -4973,16 +5647,48 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         gate_part = f"; {ctx.docs_path('gates.json')} has no commands for this node yet, so run the project's own tests"
     lines.append(f"Done when {criterion}{gate_part}.")
     id_part = f" ({must[0].item_id})" if must else ""
+    budget = _slice_line_budget(ctx.cfg)
+    weight = _test_line_weight(ctx.cfg)
+    weight_desc = (
+        f"prod code + {weight:g}× test code, comments excluded"
+        if weight > 0
+        else "prod code, excluding comments/tests"
+    )
     lines.append(
-        f"Commit in small steps that each pass those checks, subject \"{node.node_id}: <change>{id_part}\". "
-        f"Past ~{_slice_line_budget(ctx.cfg)} changed lines, stop and reply with a proposed split instead."
+        f'Commit in small steps that each pass those checks, subject "{node.node_id}: <change>{id_part}". '
+        f"Past ~{budget} effective SLOC ({weight_desc}), stop early and propose a split; never compress code to fit."
     )
     rules = ctx.docs_dir / _IMPLEMENTER_RULES
-    if node.kind == NodeKind.CODE and rules.is_file():
-        # The project's short stack rules replace the full coding standards in the implementer's context.
-        lines.append(f"Rules: `tdd` and {ctx.docs_path(_IMPLEMENTER_RULES)}.")
+    if node.kind == NodeKind.CODE:
+        has_stack_rules, matched_stacks = _match_agent_docs(ctx, _IMPLEMENTER_RULES_DIR, node.targets, stage="code")
+        rule_files = ([ctx.docs_path(_IMPLEMENTER_RULES)] if rules.is_file() else []) + matched_stacks
+        if rule_files:
+            joined = (
+                f"{rule_files[0]}"
+                if len(rule_files) == 1
+                else f"{', '.join(rule_files[:-1])}, and {rule_files[-1]}"
+            )
+            if has_stack_rules and not matched_stacks:
+                lines.append(
+                    f"Rules: `tdd` and {joined} (no file under {ctx.docs_path(_IMPLEMENTER_RULES_DIR)}/ "
+                    "matched these targets; also load the matching `coding` language guide for this stack)."
+                )
+            else:
+                pronoun = "them" if len(rule_files) > 1 else "it"
+                lines.append(
+                    f"Rules: `tdd` and {joined}. "
+                    f"Use {pronoun} as your baseline; load specialist skills only when a trigger there fires."
+                )
+        else:
+            lines.append(f"Skills: {_HANDOFF_SKILLS[NodeKind.CODE]}.")
     elif node.kind in _HANDOFF_SKILLS:
         lines.append(f"Skills: {_HANDOFF_SKILLS[node.kind]}.")
+    if node.kind in (NodeKind.REVIEW, NodeKind.SPEC):
+        gate_stage = "spec" if node.kind == NodeKind.SPEC else "code"
+        gate_paths = (*node.targets, *(sp.rel_path for sp in gov_specs))
+        _, matched_gates = _match_agent_docs(ctx, _SPECIALIST_GATES_DIR, gate_paths, stage=gate_stage)
+        if matched_gates:
+            lines.append(f"Specialist gates (run on a heavy-tier model): {', '.join(matched_gates)}.")
     refs = [f"`{_SCRIPT_PATH} brief {node.node_id} --root .`"]
     if (ctx.docs_dir / "GLOSSARY.md").is_file():
         refs.append(ctx.docs_path("GLOSSARY.md"))
@@ -4997,10 +5703,82 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
             "If the spec is wrong, ambiguous, or blocks you, stop and report it; do not edit it or work around it."
         )
     lines.append(
-        f"Start your reply with the line \"Node: {node.node_id}\", then give the commit SHAs, files changed, "
-        "each command's exit code, and one line per deviation or open question."
+        f"Start your reply with the line \"Node: {node.node_id}\" followed on line 2 by "
+        "\"Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK\", "
+        "then commits, files, exit codes, and deviations/digests; make any ESCALATE_* self-explanatory "
+        "in plain English (expand IDs inline; give options, pros/cons, recommendation)."
     )
     return "\n".join(lines) + "\n"
+
+
+def _setup_claim_worktree(
+    root: pathlib.Path,
+    cfg: Mapping[str, object],
+    node_id: str,
+    base_sha: str,
+    *,
+    branch_exists: bool,
+) -> tuple[bool, str]:
+    """Create `.worktrees/<ID>` on `slice/<ID>` and run configured `worktree_setup` commands."""
+    wt = (root / ".worktrees" / node_id).resolve()
+    branch = f"slice/{node_id}"
+    created_new = False
+    if wt.exists():
+        existing = _worktree_for_branch(root, branch)
+        if existing != wt:
+            raise SpecctlError(
+                f"cannot create worktree '{wt.relative_to(root).as_posix()}': path already exists",
+                next_cmd=f"git worktree remove .worktrees/{node_id}",
+            )
+        action = "reused"
+    else:
+        wt.parent.mkdir(parents=True, exist_ok=True)
+        git_args = (
+            ["worktree", "add", str(wt), branch]
+            if branch_exists
+            else ["worktree", "add", str(wt), "-b", branch, base_sha or "HEAD"]
+        )
+        rc, output = _git_probe(root, git_args)
+        if rc != 0:
+            raise SpecctlError(
+                f"failed to create worktree for {node_id}: {output.strip()}",
+                next_cmd=f"git worktree prune && git worktree add .worktrees/{node_id} -b {branch} {base_sha[:12] or 'HEAD'}",
+            )
+        created_new = True
+        action = "attached" if branch_exists else "created"
+
+    def _rollback_new_worktree() -> None:
+        if created_new:
+            _git_probe(root, ["worktree", "remove", "--force", str(wt)])
+            if not branch_exists:
+                _git_probe(root, ["branch", "-D", branch])
+
+    raw_setup = cfg.get("worktree_setup", [])
+    setup_cmds = [str(c).strip() for c in raw_setup if str(c).strip()] if isinstance(raw_setup, list) else []
+    raw_timeout = cfg.get("timeout_seconds", 120)
+    timeout_sec = float(raw_timeout) if isinstance(raw_timeout, (int, float)) and raw_timeout > 0 else 120.0
+    for cmd_str in setup_cmds:
+        try:
+            argv_cmd = shlex.split(cmd_str)
+        except ValueError as exc:
+            _rollback_new_worktree()
+            raise SpecctlError(f"invalid shell quoting in worktree_setup: {cmd_str}", why=str(exc)) from exc
+        if not argv_cmd:
+            continue
+        try:
+            proc = subprocess.run(
+                argv_cmd, shell=False, cwd=str(wt), timeout=timeout_sec, capture_output=True, text=True, check=False
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            _rollback_new_worktree()
+            raise SpecctlError(f"worktree_setup failed in .worktrees/{node_id} ({cmd_str}): {exc}") from exc
+        if proc.returncode != 0:
+            _rollback_new_worktree()
+            snippet = (proc.stderr or proc.stdout or "").strip()[:400]
+            raise SpecctlError(
+                f"worktree_setup exited {proc.returncode} in .worktrees/{node_id} ({cmd_str}): {snippet}"
+            )
+    return True, action
 
 
 def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
@@ -5021,6 +5799,21 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         )
     label = desk_agent or label
 
+    create_wt = bool(getattr(args, "create_worktrees", False))
+    if create_wt:
+        ok_dirty, dirty_integration = _dirty_integration_files(root, docs_dir)
+        if not ok_dirty:
+            raise SpecctlError("cannot inspect integration checkout cleanliness", next_cmd="git status")
+        if dirty_integration:
+            raise SpecctlError(
+                f"integration checkout has uncommitted tracked changes ({', '.join(dirty_integration[:5])})",
+                why=(
+                    "Worktrees are cut from HEAD and 'land' refuses dirty integration checkouts, "
+                    "so uncommitted edits would be missing from the slice and block landing."
+                ),
+                next_cmd="Commit or stash integration-branch edits, then re-run claim --create-worktrees.",
+            )
+
     docs_rel = docs_dir.relative_to(root).as_posix()
     with workspace_lock(root, dry_run=dry_run):
         nodes = load_dag_nodes(root, docs_dir)
@@ -5029,6 +5822,28 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         ready = compute_ready_nodes(
             nodes, specs, docs_rel=docs_rel, kind_filter=kind_filter, milestone_filter=milestone_filter
         )
+        requested_ids = list(dict.fromkeys(str(nid) for nid in (getattr(args, "node_ids", None) or [])))
+        if requested_ids:
+            by_id = {n.node_id: n for n in nodes}
+            ready_by_id = {n.node_id: n for n in ready}
+            for nid in requested_ids:
+                node = by_id.get(nid)
+                if node is None:
+                    raise SpecctlError(
+                        f"unknown DAG node: {nid}",
+                        next_cmd=f"{_SCRIPT_PATH} status --root .",
+                    )
+                if node.status != NodeStatus.PENDING:
+                    raise SpecctlError(
+                        f"cannot claim {nid}: status is '{node.status}', expected 'pending'",
+                        next_cmd=f"{_SCRIPT_PATH} status --root .",
+                    )
+                if nid not in ready_by_id:
+                    raise SpecctlError(
+                        f"cannot claim {nid}: node is not ready (check blockers, governing specs, or filters)",
+                        next_cmd=f"{_SCRIPT_PATH} brief {nid} --root .",
+                    )
+            ready = [ready_by_id[nid] for nid in requested_ids]
         desk = _desk_claims(root) if desk_agent else _DeskClaims()
         if desk.error:
             raise SpecctlError(
@@ -5040,13 +5855,36 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
             err.write(f"warning: {desk.unsupported}; claiming in dag.jsonl only.\n")
         held = _in_progress_claims(nodes, docs_rel) + [(c.name, c.globs) for c in desk.claims]
         on_desk = bool(desk_agent) and not desk.unsupported and not dry_run
-        rnd = _pick_disjoint(
-            ready,
-            held,
-            docs_rel=docs_rel,
-            limit=None if args.wave else count,
-            take=(lambda cand: _desk_call(root, "issue", "claim", f"dag:{cand.node_id}")) if on_desk else None,
-        )
+        wip_cap = _max_parallel_slices(_gates_config_or_empty(root, docs_dir))
+        active_count = sum(1 for n in nodes if n.status == NodeStatus.IN_PROGRESS)
+        pick_limit: int | None
+        wip_exhausted = False
+        if requested_ids:
+            pick_limit = None
+        elif args.wave:
+            if wip_cap > 0:
+                slots = max(0, wip_cap - active_count)
+                if slots == 0:
+                    wip_exhausted = True
+                pick_limit = slots
+            else:
+                pick_limit = None
+        else:
+            pick_limit = count
+        if wip_exhausted:
+            rnd = _ClaimRound(waiting=[n.node_id for n in ready])
+            err.write(
+                f"WIP cap reached ({active_count}/{wip_cap} slices in progress via max_parallel_slices); "
+                "finish or land an active slice before claiming more.\n"
+            )
+        else:
+            rnd = _pick_disjoint(
+                ready,
+                held,
+                docs_rel=docs_rel,
+                limit=pick_limit,
+                take=(lambda cand: _desk_call(root, "issue", "claim", f"dag:{cand.node_id}")) if on_desk else None,
+            )
         if rnd.stopped and not rnd.picked:
             raise SpecctlError(
                 "the desk could not claim any node, so nothing was claimed",
@@ -5068,11 +5906,13 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         ctx = _DispatchContext.load(root, docs_dir, updated, specs=specs, desk=desk)
     # Ready nodes that wait only because their files overlap held work, this claim included.
     waiting = rnd.waiting
-    claimed = [n for n in updated if n.node_id in picked_ids]
+    updated_by_id = {n.node_id: n for n in updated}
+    claimed = [updated_by_id[n.node_id] for n in rnd.picked]
+    in_place_review = {n.node_id for n in claimed if n.kind == NodeKind.REVIEW and not create_wt}
     # The coordinator forwards a one-line prompt; the implementer fetches its own handoff,
     # so the handoff text never passes through the coordinator's context twice.
     handoffs = {n.node_id: _render_handoff(n, ctx) for n in claimed} if args.handoff else {}
-    prompts = {n.node_id: _implementer_prompt(n.node_id, root) for n in claimed}
+    prompts = {n.node_id: _implementer_prompt(n.node_id, root) for n in claimed if n.node_id not in in_place_review}
     if dry_run:
         err.write(f"[DRY-RUN] Would claim {len(claimed)} node(s).\n")
     for nid, why in rnd.refused.items():
@@ -5081,7 +5921,8 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     leftover = {
         n.node_id
         for n in claimed
-        if _git_probe(root, ["rev-parse", "--verify", "--quiet", f"refs/heads/slice/{n.node_id}"])[0] == 0
+        if n.node_id not in in_place_review
+        and _git_probe(root, ["rev-parse", "--verify", "--quiet", f"refs/heads/slice/{n.node_id}"])[0] == 0
     }
     for nid in sorted(leftover):
         err.write(
@@ -5091,27 +5932,57 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     if rnd.stopped:
         err.write(f"warning: {rnd.stopped}; kept the {len(claimed)} claim(s) made before it.\n")
 
+    wt_status: dict[str, str] = {}
+    if create_wt and not dry_run:
+        created_in_wave: list[tuple[str, str]] = []
+        try:
+            for n in claimed:
+                _, action = _setup_claim_worktree(
+                    root, ctx.cfg, n.node_id, ctx.base_sha, branch_exists=n.node_id in leftover
+                )
+                wt_status[n.node_id] = action
+                created_in_wave.append((n.node_id, action))
+        except Exception:
+            for nid, act in reversed(created_in_wave):
+                if act in ("created", "attached"):
+                    _git_probe(root, ["worktree", "remove", "--force", str((root / ".worktrees" / nid).resolve())])
+                if act == "created":
+                    _git_probe(root, ["branch", "-D", f"slice/{nid}"])
+            if picked_ids:
+                with workspace_lock(root, dry_run=False):
+                    save_dag_nodes(root, docs_dir, nodes, dry_run=False)
+                    _write_backlog(root, docs_dir, nodes, dry_run=False)
+            raise
+
     if args.json:
+        claimed_rows: list[dict[str, object]] = []
+        for n in claimed:
+            row: dict[str, object] = {
+                "id": n.node_id,
+                "kind": str(n.kind),
+                "title": n.title,
+                "targets": list(n.targets),
+                "claimed_by": n.claimed_by,
+                "claimed_at": n.claimed_at,
+            }
+            if n.node_id in in_place_review:
+                row["mode"] = "in_place"
+                row["brief_cmd"] = f"{_SCRIPT_PATH} brief {n.node_id} --root {root}"
+            else:
+                row["branch"] = f"slice/{n.node_id}"
+                row["branch_exists"] = n.node_id in leftover
+                row["worktree"] = f".worktrees/{n.node_id}"
+                if n.node_id in wt_status:
+                    row["worktree_status"] = wt_status[n.node_id]
+                row["prompt"] = prompts[n.node_id]
+            if args.handoff:
+                row["handoff"] = handoffs[n.node_id]
+            claimed_rows.append(row)
         json.dump(
             {
                 "dry_run": dry_run,
                 "base": ctx.base_sha,
-                "claimed": [
-                    {
-                        "id": n.node_id,
-                        "kind": str(n.kind),
-                        "title": n.title,
-                        "targets": list(n.targets),
-                        "claimed_by": n.claimed_by,
-                        "claimed_at": n.claimed_at,
-                        "branch": f"slice/{n.node_id}",
-                        "branch_exists": n.node_id in leftover,
-                        "worktree": f".worktrees/{n.node_id}",
-                        "prompt": prompts[n.node_id],
-                        **({"handoff": handoffs[n.node_id]} if args.handoff else {}),
-                    }
-                    for n in claimed
-                ],
+                "claimed": claimed_rows,
                 "waiting": waiting,
                 "refused": rnd.refused,
                 "stopped": rnd.stopped,
@@ -5122,7 +5993,8 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         out.write("\n")
     elif args.plain:
         for n in claimed:
-            out.write(f"{n.node_id}\t{n.kind}\t{','.join(n.targets)}\tslice/{n.node_id}\n")
+            loc = "in_place" if n.node_id in in_place_review else f"slice/{n.node_id}"
+            out.write(f"{n.node_id}\t{n.kind}\t{','.join(n.targets)}\t{loc}\n")
     elif not claimed and (waiting or rnd.refused):
         parts = [f"{', '.join(waiting)} overlap files that in-progress work holds"] if waiting else []
         if rnd.refused:
@@ -5132,8 +6004,13 @@ def cmd_claim(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         out.write("Nothing to claim: no DAG node is ready. Run 'status' to see what holds work back.\n")
     else:
         for n in claimed:
+            if n.node_id in in_place_review:
+                body = handoffs[n.node_id] if args.handoff else f"Brief: {_SCRIPT_PATH} brief {n.node_id} --root {root}\n"
+                out.write(f"Claimed {n.node_id} ({n.kind}): {n.title} [in place]\n\n{body}\n")
+                continue
+            wt_note = f" [worktree {wt_status[n.node_id]}: .worktrees/{n.node_id}]" if n.node_id in wt_status else ""
             body = handoffs[n.node_id] if args.handoff else f"Implementer prompt: {prompts[n.node_id]}\n"
-            out.write(f"Claimed {n.node_id} ({n.kind}): {n.title}\n\n{body}\n")
+            out.write(f"Claimed {n.node_id} ({n.kind}): {n.title}{wt_note}\n\n{body}\n")
     return 0
 
 
@@ -5214,11 +6091,21 @@ class _SliceLedger:
             "approved": self.approved,
             "tested": self.tested,
         }
-        atomic_write_text(self.common_dir, self.path, json.dumps(body, indent=2) + "\n", dry_run=False)
+        try:
+            atomic_write_text(self.common_dir, self.path, json.dumps(body, indent=2) + "\n", dry_run=False)
+        except OSError as exc:
+            if exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM):
+                return
+            raise
 
     def clear(self) -> None:
-        if self.path is not None:
-            self.path.unlink(missing_ok=True)
+        if self.path is not None and self.path.exists():
+            try:
+                self.path.unlink(missing_ok=True)
+            except OSError as exc:
+                if exc.errno in (errno.EROFS, errno.EACCES, errno.EPERM):
+                    return
+                raise
 
     def approved_findings(self) -> set[str]:
         return {a["finding"] for a in self.approved}
@@ -5267,13 +6154,28 @@ class _EscalateRules:
 class _SliceChange:
     path: str
     status: str  # git's one-letter status: A, M, D, T
-    lines: int  # added plus deleted lines; 0 for binary files
+    lines: int  # added plus deleted lines from numstat; 0 for binary files
+    code_lines: int = -1  # non-blank, non-comment changed lines (-1 falls back to lines)
 
 
-def _escalation_findings(rules: _EscalateRules, changes: Sequence[_SliceChange]) -> list[tuple[str, str, str]]:
+@dataclass(slots=True, frozen=True)
+class _SliceLineMetrics:
+    raw_lines: int
+    prod_code_lines: int
+    test_code_lines: int
+    effective_lines: int
+    test_line_weight: float
+
+
+def _escalation_findings(
+    rules: _EscalateRules,
+    changes: Sequence[_SliceChange],
+    *,
+    test_weight: float = _TEST_LINE_WEIGHT_DEFAULT,
+) -> list[tuple[str, str, str]]:
     """Return `(finding key, path, message)` for each change a person must approve.
 
-    The size finding's key carries the line count, so an approval covers that size only.
+    The size finding's key carries the effective line count, so an approval covers that size only.
     """
     found: list[tuple[str, str, str]] = []
     for ch in changes:
@@ -5284,9 +6186,108 @@ def _escalation_findings(rules: _EscalateRules, changes: Sequence[_SliceChange])
             found.append((f"add-only:{ch.path}", ch.path, f"{verb} a file that may only be added (escalate.add_only)"))
         elif rules.deletions and ch.status == "D":
             found.append((f"delete:{ch.path}", ch.path, "deletes a file (escalate.deletions)"))
-    total = sum(ch.lines for ch in changes)
+    total = _slice_line_metrics(changes, test_weight).effective_lines
     if rules.max_changed_lines and total > rules.max_changed_lines:
         found.append((f"size:{total}", "", f"{total} changed lines exceed escalate.max_changed_lines ({rules.max_changed_lines})"))
+    return found
+
+
+_NON_CODE_SUFFIXES: Final = frozenset({
+    ".md", ".markdown", ".txt", ".rst", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".lock", ".svg", ".csv",
+})
+_ANTICHEAT_SUPPRESS_RE: Final = re.compile(
+    r"//\s*nolint\b|#\s*noqa\b|#\s*type:\s*ignore\b|@ts-ignore\b|@ts-expect-error\b|"
+    r"eslint-disable\b|#\[allow\(|pragma:\s*no\s*cover\b|rubocop:disable\b|"
+    r"(?://|#)\s*arch:allow\b|\bnosemgrep\b|\bnosec\b|\bgosec:disable\b|\bbandit:skip\b"
+)
+_ANTICHEAT_TEST_MODE_RE: Final = re.compile(
+    r"\btesting\.Testing\s*\(|NODE_ENV\s*===?\s*['\"]test['\"]|"
+    r"\b(?:JEST_WORKER_ID|VITEST|PYTEST_CURRENT_TEST)\b|"
+    r"['\"]unittest['\"]\s+in\s+sys\.modules\b|"
+    r"os\.Getenv\(\s*[\"'](?:GO_TEST|TESTING|UNIT_TEST)[\"']\s*\)"
+)
+_ANTICHEAT_SKIP_TEST_RE: Final = re.compile(
+    r"\.(?:Skip|Skipf|SkipNow)\s*\(|@(?:unittest\.skip|pytest\.mark\.skip)\b|"
+    r"\b(?:it|test|describe)\.skip\s*\(|\bx(?:it|test|describe)\s*\(|#\[ignore\b"
+)
+_TEST_DECL_RE: Final = re.compile(
+    r"^\s*(?:func\s+((?:Test|Fuzz|Benchmark)[A-Za-z0-9_]+)\s*\(|"
+    r"(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(|"
+    r"(?:pub\s+)?(?:async\s+)?fn\s+(test_[A-Za-z0-9_]+)\s*\(|"
+    r"(?:it|test)\(\s*['\"`]([^'\"`]+)['\"`])"
+)
+
+
+def _anticheat_findings(
+    root: pathlib.Path, base: str, head: str, changes: Sequence[_SliceChange]
+) -> list[tuple[str, str, str]]:
+    """Scan added/removed diff lines for suppressions, test-mode prod hooks, or skipped/deleted tests."""
+    code_paths = {
+        ch.path
+        for ch in changes
+        if ch.status != "D"
+        and pathlib.PurePosixPath(ch.path).suffix.lower() not in _NON_CODE_SUFFIXES
+        and not _is_generated_path(ch.path)
+    }
+    if not code_paths:
+        return []
+    rc, diff_out = _git_probe(root, ["diff", "-U0", "--no-color", "--no-ext-diff", f"{base}..{head}"])
+    if rc != 0 or not diff_out:
+        return []
+    current = ""
+    suppressions: dict[str, list[str]] = {}
+    test_modes: dict[str, list[str]] = {}
+    skips: dict[str, list[str]] = {}
+    removed_tests: dict[str, set[str]] = {}
+    added_tests: dict[str, set[str]] = {}
+    for line in diff_out.splitlines():
+        if line.startswith("+++ b/"):
+            cand = line[6:]
+            current = cand if cand in code_paths else ""
+            continue
+        if line.startswith("+++ ") or line.startswith("--- ") or not current:
+            continue
+        if line.startswith("+"):
+            body = line[1:]
+            m_sup = _ANTICHEAT_SUPPRESS_RE.search(body)
+            if m_sup:
+                suppressions.setdefault(current, []).append(m_sup.group(0).strip())
+            if _is_test_path(current):
+                m_skip = _ANTICHEAT_SKIP_TEST_RE.search(body)
+                if m_skip:
+                    skips.setdefault(current, []).append(m_skip.group(0).strip())
+                m_decl = _TEST_DECL_RE.match(body)
+                if m_decl:
+                    name = next((g for g in m_decl.groups() if g), "")
+                    if name:
+                        added_tests.setdefault(current, set()).add(name)
+            else:
+                m_tm = _ANTICHEAT_TEST_MODE_RE.search(body)
+                if m_tm:
+                    test_modes.setdefault(current, []).append(m_tm.group(0).strip())
+        elif line.startswith("-") and _is_test_path(current):
+            m_decl = _TEST_DECL_RE.match(line[1:])
+            if m_decl:
+                name = next((g for g in m_decl.groups() if g), "")
+                if name:
+                    removed_tests.setdefault(current, set()).add(name)
+    found: list[tuple[str, str, str]] = []
+    for path in sorted(code_paths):
+        reasons: list[str] = []
+        if path in suppressions:
+            uniq = ", ".join(dict.fromkeys(suppressions[path]))
+            reasons.append(f"lint/type suppression ({uniq})")
+        if path in test_modes:
+            uniq = ", ".join(dict.fromkeys(test_modes[path]))
+            reasons.append(f"test-mode hook in production code ({uniq})")
+        if path in skips:
+            uniq = ", ".join(dict.fromkeys(skips[path]))
+            reasons.append(f"skipped test ({uniq})")
+        deleted = sorted(removed_tests.get(path, set()) - added_tests.get(path, set()))
+        if deleted:
+            reasons.append(f"deleted test(s): {', '.join(deleted[:4])}")
+        if reasons:
+            found.append((f"anticheat:{path}", path, f"anti-cheat check: {'; '.join(reasons)}"))
     return found
 
 
@@ -5332,8 +6333,154 @@ def _git_commit_or_fail(root: pathlib.Path, ref: str) -> None:
         )
 
 
+_C_COMMENT_EXTS: Final = frozenset({
+    ".go", ".rs", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".java", ".kt", ".kts",
+    ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".cs", ".swift", ".dart", ".scala", ".zig",
+    ".proto", ".css", ".scss", ".less", ".jsonc", ".groovy", ".gradle", ".php", ".v", ".sv",
+})
+_PY_COMMENT_EXTS: Final = frozenset({".py", ".pyi"})
+_HASH_COMMENT_EXTS: Final = frozenset({
+    ".sh", ".bash", ".zsh", ".rb", ".pl", ".pm", ".r", ".yaml", ".yml", ".toml", ".mk",
+    ".tf", ".hcl", ".nim", ".cr", ".ex", ".exs", ".nix", ".cmake", ".fish", ".awk", ".ps1",
+})
+_HASH_COMMENT_NAMES: Final = frozenset({
+    "makefile", "dockerfile", "justfile", "vagrantfile", "gemfile", "rakefile",
+})
+_DASH_COMMENT_EXTS: Final = frozenset({".sql", ".lua", ".hs", ".lean", ".elm", ".ada", ".vhdl"})
+_XML_COMMENT_EXTS: Final = frozenset({".html", ".htm", ".xml", ".svg", ".vue", ".svelte", ".xhtml"})
+_SEMI_COMMENT_EXTS: Final = frozenset({".lisp", ".lsp", ".clj", ".cljs", ".cljc", ".edn", ".el", ".scm", ".rkt", ".s", ".asm", ".ini"})
+_PERCENT_COMMENT_EXTS: Final = frozenset({".tex", ".erl", ".hrl", ".pro"})
+
+
+def _comment_style_for_path(path: str) -> str:
+    p = pathlib.PurePosixPath(path)
+    ext = p.suffix.lower()
+    if ext in _C_COMMENT_EXTS:
+        return "c"
+    if ext in _PY_COMMENT_EXTS:
+        return "py"
+    if ext in _HASH_COMMENT_EXTS or p.name.lower() in _HASH_COMMENT_NAMES:
+        return "hash"
+    if ext in _DASH_COMMENT_EXTS:
+        return "dash"
+    if ext in _XML_COMMENT_EXTS:
+        return "xml"
+    if ext in _SEMI_COMMENT_EXTS:
+        return "semi"
+    if ext in _PERCENT_COMMENT_EXTS:
+        return "percent"
+    return ""
+
+
+def _is_comment_or_blank(line: str, style: str, in_block: str) -> tuple[bool, str]:
+    """Return `(skip, next_in_block)` for one diff line, excluding blank and comment-only lines."""
+    s = line.strip()
+    if not s:
+        return True, in_block
+    if in_block:
+        if in_block not in s:
+            return True, in_block
+        after = s.split(in_block, 1)[1].strip()
+        if not after:
+            return True, ""
+        return _is_comment_or_blank(after, style, "")
+    if style == "c":
+        if s.startswith("//"):
+            return True, ""
+        if s.startswith("/*"):
+            rest = s[2:]
+            if "*/" in rest:
+                after = rest.split("*/", 1)[1].strip()
+                return (True, "") if not after else _is_comment_or_blank(after, style, "")
+            return True, "*/"
+        if s.startswith("*/"):
+            after = s[2:].strip()
+            return (True, "") if not after else _is_comment_or_blank(after, style, "")
+        if s == "*" or s.startswith("* "):
+            return True, ""
+    elif style == "py":
+        if s.startswith("#"):
+            return True, ""
+        for q in ('"""', "'''"):
+            for prefix in (q, "r" + q, "R" + q, "u" + q, "U" + q):
+                if s.startswith(prefix):
+                    rest = s[len(prefix):]
+                    return (True, "") if q in rest else (True, q)
+    elif style == "hash":
+        if s.startswith("#"):
+            return True, ""
+    elif style == "dash":
+        if s.startswith("--[["):
+            return (True, "") if "]]" in s[4:] else (True, "]]")
+        if s.startswith("--"):
+            return True, ""
+        for open_d, close_d in (("/-", "-/"), ("{-", "-}"), ("/*", "*/")):
+            if s.startswith(open_d):
+                rest = s[len(open_d):]
+                if close_d in rest:
+                    after = rest.split(close_d, 1)[1].strip()
+                    return (True, "") if not after else _is_comment_or_blank(after, style, "")
+                return True, close_d
+    elif style == "xml":
+        if s.startswith("<!--"):
+            rest = s[4:]
+            if "-->" in rest:
+                after = rest.split("-->", 1)[1].strip()
+                return (True, "") if not after else _is_comment_or_blank(after, style, "")
+            return True, "-->"
+    elif style == "semi":
+        if s.startswith(";"):
+            return True, ""
+    elif style == "percent":
+        if s.startswith("%"):
+            return True, ""
+    return False, ""
+
+
+def _count_diff_code_lines(root: pathlib.Path, span: str) -> dict[str, int]:
+    """Count non-blank, non-comment added/deleted lines per file from a unified-0 git diff."""
+    patch = _git_read_or_fail(
+        root, ["-c", "core.quotepath=false", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", span]
+    )
+    counts: dict[str, int] = {}
+    cur_path = ""
+    style = ""
+    in_hunk = False
+    in_block_add = ""
+    in_block_del = ""
+    for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            cur_path = ""
+            style = ""
+            in_hunk = False
+            in_block_add = ""
+            in_block_del = ""
+        elif not in_hunk and line.startswith("--- a/"):
+            cur_path = line[6:]
+            style = _comment_style_for_path(cur_path)
+            counts.setdefault(cur_path, 0)
+        elif not in_hunk and line.startswith("+++ b/"):
+            cur_path = line[6:]
+            style = _comment_style_for_path(cur_path)
+            counts.setdefault(cur_path, 0)
+        elif line.startswith("@@ "):
+            in_hunk = True
+            in_block_add = ""
+            in_block_del = ""
+        elif in_hunk and cur_path:
+            if line.startswith("+"):
+                skip, in_block_add = _is_comment_or_blank(line[1:], style, in_block_add)
+                if not skip:
+                    counts[cur_path] = counts.get(cur_path, 0) + 1
+            elif line.startswith("-"):
+                skip, in_block_del = _is_comment_or_blank(line[1:], style, in_block_del)
+                if not skip:
+                    counts[cur_path] = counts.get(cur_path, 0) + 1
+    return counts
+
+
 def _slice_changes(root: pathlib.Path, base: str, head: str) -> list[_SliceChange]:
-    """List the files a slice changes, with git's status letter and changed line count.
+    """List the files a slice changes, with git's status letter, raw lines, and non-comment SLOC.
 
     -z keeps paths unquoted, so non-ASCII names match the claims they fall under, and
     --no-renames shows a move as a delete plus an add, so a rename cannot hide either path.
@@ -5345,9 +6492,10 @@ def _slice_changes(root: pathlib.Path, base: str, head: str) -> list[_SliceChang
         if len(parts) == 3:
             added, deleted, path = parts
             lines[path] = sum(int(x) for x in (added, deleted) if x.isdigit())
+    code_counts = _count_diff_code_lines(root, span)
     fields = _git_read_or_fail(root, ["diff", "--name-status", "-z", "--no-renames", span]).split("\0")
     return [
-        _SliceChange(path, status[:1], lines.get(path, 0))
+        _SliceChange(path, status[:1], lines.get(path, 0), code_counts.get(path, 0))
         for status, path in zip(fields[0::2], fields[1::2], strict=False)
         if status and path
     ]
@@ -5372,6 +6520,42 @@ def _worktree_for_branch(root: pathlib.Path, branch: str) -> pathlib.Path | None
         if fields.get("branch") == f"refs/heads/{branch}" and fields.get("worktree"):
             return pathlib.Path(fields["worktree"]).resolve()
     return None
+
+
+def _slice_line_metrics(
+    changes: Sequence[_SliceChange], test_weight: float = _TEST_LINE_WEIGHT_DEFAULT
+) -> _SliceLineMetrics:
+    """Compute raw, production SLOC, test SLOC, and effective weighted SLOC (excluding comments/blanks/generated)."""
+    raw = sum(ch.lines for ch in changes)
+    prod = 0
+    test = 0
+    for ch in changes:
+        if _is_generated_path(ch.path):
+            continue
+        n = ch.lines if ch.code_lines < 0 else ch.code_lines
+        if _is_test_path(ch.path):
+            test += n
+        else:
+            prod += n
+    effective = prod + round(test * test_weight)
+    return _SliceLineMetrics(raw, prod, test, effective, test_weight)
+
+
+def _slice_prod_lines(changes: Sequence[_SliceChange]) -> int:
+    """Count non-blank, non-comment changed lines in hand-written production files."""
+    return _slice_line_metrics(changes, 0.0).prod_code_lines
+
+
+def _format_slice_size(metrics: _SliceLineMetrics, *, budget: int = 0) -> str:
+    """Render concise SLOC breakdown for slice-check and land output."""
+    if metrics.test_code_lines > 0 and metrics.test_line_weight > 0:
+        body = (
+            f"{metrics.prod_code_lines} prod + {metrics.test_code_lines} test SLOC "
+            f"× {metrics.test_line_weight:g} = {metrics.effective_lines} effective"
+        )
+    else:
+        body = f"{metrics.prod_code_lines} prod SLOC"
+    return f"{body}, budget {budget}" if budget > 0 else body
 
 
 def _slice_issues(
@@ -5400,13 +6584,14 @@ def _slice_issues(
             issues.append(_SliceIssue(Severity.CHECK, sha, f"commit subject does not name {node.node_id}: {subject}"))
     if not subjects:
         issues.append(_SliceIssue(Severity.CHECK, "", "no commits between base and head"))
-    changed = sum(ch.lines for ch in changes)
+    metrics = _slice_line_metrics(changes, _test_line_weight(ctx.cfg))
     budget = _slice_line_budget(ctx.cfg)
-    if changed > budget:
+    if metrics.effective_lines > budget:
         issues.append(_SliceIssue(
             Severity.CHECK,
             "",
-            f"{changed} changed lines exceed the {budget}-line slice budget; split the slice or confirm with the user",
+            f"{metrics.effective_lines} effective SLOC ({_format_slice_size(metrics)}) exceed the {budget}-line slice budget; "
+            "land a coherent commit and split remaining work into follow-up nodes, or confirm with the user",
         ))
     return issues
 
@@ -5516,15 +6701,18 @@ def _slice_gate_run(
         return report
     wt_docs = wt / ctx.docs_rel
     effective = _gate_profile(node, ctx.cfg, profile)
-    ok, stages = _run_gate_commands(
+    ok, stages, env_err = _run_gate_commands(
         wt, wt_docs, node, load_all_specs(wt, wt_docs), load_dag_nodes(wt, wt_docs),
         gate_profile=effective, allow_empty=True, err=err,
     )
     report.update({"ran": True, "ok": ok, "commit": head_sha, "profile": effective, "stages": list(stages)})
+    if env_err:
+        report["env_error"] = True
     if ok:
         ledger.tested = {"commit": head_sha, "profile": effective, "stages": list(stages), "at": now_utc_minute()}
     else:
-        ledger.gate_failures += 1
+        if not env_err:
+            ledger.gate_failures += 1
         ledger.tested = {}
     ledger.save()
     return report
@@ -5546,8 +6734,12 @@ def cmd_slice_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> in
     commits = [ln.split("\t", 2) for ln in log.splitlines() if ln.count("\t") >= 2]
     subjects = [(sha, subject) for sha, _, subject in commits]
 
+    test_weight = _test_line_weight(ctx.cfg)
     ledger = _SliceLedger.open(root, node.node_id)
-    findings = _escalation_findings(rules, changes)
+    findings = [
+        *_escalation_findings(rules, changes, test_weight=test_weight),
+        *_anticheat_findings(root, base, head, changes),
+    ]
     note = " ".join(str(args.approve_escalations or "").split())
     if note or args.desk_item:
         unapproved = [k for k, _, _ in findings if not _escalation_approved(k, ledger.approved_findings())]
@@ -5578,7 +6770,7 @@ def cmd_slice_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> in
             root, ctx, node, head, worktree=str(args.worktree or ""), profile=str(args.gate_profile), ledger=ledger, err=err
         )
     failed = bool(blocking) or (bool(args.strict) and bool(issues)) or (bool(gates) and not gates["ok"])
-    changed = sum(ch.lines for ch in changes)
+    metrics = _slice_line_metrics(changes, test_weight)
     budget = _slice_line_budget(ctx.cfg)
 
     if args.json:
@@ -5589,7 +6781,12 @@ def cmd_slice_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> in
             "ok": not failed,
             "commits": len(subjects),
             "files": [ch.path for ch in changes],
-            "changed_lines": changed,
+            "changed_lines": metrics.raw_lines,
+            "prod_changed_lines": metrics.prod_code_lines,
+            "prod_code_lines": metrics.prod_code_lines,
+            "test_code_lines": metrics.test_code_lines,
+            "effective_lines": metrics.effective_lines,
+            "test_line_weight": metrics.test_line_weight,
             "budget": budget,
             "issues": [i.to_dict() for i in issues],
             "escalations": [
@@ -5607,9 +6804,10 @@ def cmd_slice_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> in
         if gates:
             out.write(f"GATES\t{gates.get('commit', '')}\t{'ok' if gates['ok'] else gates.get('why', 'failed')}\n")
     else:
+        size_note = _format_slice_size(metrics, budget=budget)
         out.write(
             f"slice-check {node.node_id}: {len(subjects)} commit(s), {len(changes)} file(s), "
-            f"{changed} changed line(s) (budget {budget}).\n"
+            f"{metrics.raw_lines} changed line(s) ({size_note}).\n"
         )
         for i in issues:
             where = f"{i.path}: " if i.path else ""
@@ -5637,6 +6835,257 @@ def cmd_slice_check(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> in
     return 1 if failed else 0
 
 
+def cmd_land(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
+    """Rebase, slice-check with gates, fast-forward merge, transition done, and clean up one slice worktree."""
+    root = pathlib.Path(args.root).resolve()
+    docs_dir = resolve_contained_path(root, args.docs_dir)
+    dry_run = bool(getattr(args, "dry_run", False))
+    node_id = str(args.node_id).strip()
+    nodes = load_dag_nodes(root, docs_dir)
+    specs = load_all_specs(root, docs_dir)
+    node = _find_node(nodes, node_id)
+
+    # Validate transition legality and SP009 BEFORE rebasing or merging anything.
+    _require_legal_transition(node, NodeStatus.DONE)
+    refusal = _formal_guard_refusal(node, NodeStatus.DONE, nodes, specs)
+    if refusal:
+        err.write(refusal)
+        return 1
+
+    base = str(args.base or "").strip()
+    if not base:
+        rc_b, branch_name = _git_probe(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+        base = branch_name.strip() if rc_b == 0 and branch_name.strip() and branch_name.strip() != "HEAD" else "HEAD"
+    head = str(args.head or "").strip() or f"slice/{node_id}"
+    for ref in (base, head):
+        _git_commit_or_fail(root, ref)
+
+    head_tip = _git_read_or_fail(root, ["rev-parse", "HEAD"]).strip()
+    base_tip = _git_read_or_fail(root, ["rev-parse", f"{base}^{{commit}}"]).strip()
+    if base_tip != head_tip:
+        raise SpecctlError(
+            f"--base '{base}' ({base_tip[:12]}) does not match checked-out HEAD ({head_tip[:12]})",
+            why="'land' merges into the checked-out integration branch.",
+            next_cmd=f"git checkout {base}",
+        )
+
+    ok_dirty, dirty_integration = _dirty_integration_files(root, docs_dir)
+    if not ok_dirty:
+        raise SpecctlError("cannot inspect integration checkout cleanliness", next_cmd="git status")
+    if dirty_integration:
+        err.write(
+            f"error: integration checkout has uncommitted tracked changes ({', '.join(dirty_integration[:5])}); "
+            "commit or stash them before landing.\n"
+        )
+        return 1
+
+    wt_arg = str(args.worktree or "").strip()
+    wt = (root / wt_arg).resolve() if wt_arg else (root / ".worktrees" / node_id).resolve()
+    if not wt.exists():
+        found_wt = _worktree_for_branch(root, head)
+        if found_wt is not None:
+            wt = found_wt
+    rc_list, listing = _git_probe(root, ["worktree", "list", "--porcelain"])
+    registered = {
+        pathlib.Path(ln.removeprefix("worktree ")).resolve() for ln in listing.splitlines() if ln.startswith("worktree ")
+    }
+    if rc_list != 0 or wt not in registered:
+        raise SpecctlError(
+            f"slice worktree '{wt}' is not registered for {node_id}",
+            why="'land' rebases and runs gates inside the slice worktree before merging.",
+            next_cmd="Check 'git worktree list' or pass --worktree <path>.",
+        )
+    wt_dirty = _dirty_paths(wt)
+    if wt_dirty is None or wt_dirty:
+        err.write(f"error: slice worktree '{wt}' has uncommitted changes; commit or clean before landing.\n")
+        return 1
+
+    if dry_run:
+        check_buf = io.StringIO()
+        check_ns = argparse.Namespace(
+            root=str(root),
+            docs_dir=args.docs_dir,
+            node_id=node_id,
+            base=base,
+            head=head,
+            strict=bool(args.strict),
+            run_gates=False,
+            worktree=str(wt),
+            gate_profile=str(args.gate_profile),
+            approve_escalations="",
+            desk_item="",
+            json=True,
+            plain=False,
+        )
+        check_rc = cmd_slice_check(check_ns, out=check_buf, err=err)
+        check_report = json.loads(check_buf.getvalue()) if check_buf.getvalue().strip() else {}
+        if args.json:
+            json.dump(
+                {
+                    "id": node_id,
+                    "dry_run": True,
+                    "ok": check_rc == 0,
+                    "base": base,
+                    "head": head,
+                    "merged": False,
+                    "slice_check": check_report,
+                },
+                out,
+                indent=2,
+            )
+            out.write("\n")
+        elif args.plain:
+            out.write(f"{node_id}\tdry_run\t{'ok' if check_rc == 0 else 'blocked'}\n")
+        else:
+            status_word = "would land" if check_rc == 0 else "would block"
+            changed = int(check_report.get("changed_lines", 0) or 0)
+            size_note = _format_slice_size(
+                _SliceLineMetrics(
+                    changed,
+                    int(check_report.get("prod_code_lines", check_report.get("prod_changed_lines", changed)) or 0),
+                    int(check_report.get("test_code_lines", 0) or 0),
+                    int(check_report.get("effective_lines", check_report.get("prod_changed_lines", changed)) or 0),
+                    float(check_report.get("test_line_weight", _TEST_LINE_WEIGHT_DEFAULT)),
+                )
+            )
+            out.write(
+                f"[DRY-RUN] {node_id} — {_clip(node.title, 56)}: {status_word} {head} onto {base} "
+                f"({check_report.get('commits', 0)} commit(s), {changed} changed line(s), {size_note}).\n"
+            )
+            for issue in check_report.get("issues", []):
+                if isinstance(issue, dict):
+                    where = f"{issue.get('path')}: " if issue.get("path") else ""
+                    out.write(f"  {issue.get('severity')} {where}{issue.get('message')}\n")
+        return check_rc
+
+    rebased = False
+    if not args.no_rebase:
+        rc_reb, reb_out = _git_probe(wt, ["rebase", base])
+        if rc_reb != 0:
+            _git_probe(wt, ["rebase", "--abort"])
+            err.write(f"error: rebase of {head} onto {base} failed (aborted): {reb_out.strip()[:400]}\n")
+            return 1
+        rebased = True
+
+    check_buf = io.StringIO()
+    check_ns = argparse.Namespace(
+        root=str(root),
+        docs_dir=args.docs_dir,
+        node_id=node_id,
+        base=base,
+        head=head,
+        strict=bool(args.strict),
+        run_gates=True,
+        worktree=str(wt),
+        gate_profile=str(args.gate_profile),
+        approve_escalations=str(args.approve_escalations or ""),
+        desk_item=str(args.desk_item or ""),
+        json=True,
+        plain=False,
+    )
+    check_rc = cmd_slice_check(check_ns, out=check_buf, err=err)
+    check_report = json.loads(check_buf.getvalue()) if check_buf.getvalue().strip() else {}
+    if check_rc != 0:
+        if args.json:
+            json.dump({"id": node_id, "ok": False, "stage": "slice-check", "slice_check": check_report}, out, indent=2)
+            out.write("\n")
+        else:
+            err.write(f"error: slice-check failed for {node_id}; slice was not merged.\n")
+            for issue in check_report.get("issues", []):
+                if isinstance(issue, dict):
+                    where = f"{issue.get('path')}: " if issue.get("path") else ""
+                    err.write(f"  {issue.get('severity')} {where}{issue.get('message')}\n")
+            gates_info = check_report.get("gates")
+            if isinstance(gates_info, dict) and not gates_info.get("ok"):
+                why = str(gates_info.get("why") or "gates failed (see output above)")
+                err.write(f"  GATES: {why}\n")
+        return check_rc
+
+    rc_ff, ff_out = _git_probe(root, ["merge", "--ff-only", head])
+    if rc_ff != 0:
+        err.write(f"error: fast-forward merge of {head} into {base} failed: {ff_out.strip()[:400]}\n")
+        return 1
+    commit_sha = _git_read_or_fail(root, ["rev-parse", "HEAD"]).strip()
+
+    tr_buf = io.StringIO()
+    tr_ns = argparse.Namespace(
+        root=str(root),
+        docs_dir=args.docs_dir,
+        dry_run=False,
+        node_id=node_id,
+        status=NodeStatus.DONE.value,
+        note=str(args.note or ""),
+        disputed="",
+        run_gates=True,
+        allow_empty_gates=bool(args.allow_empty_gates),
+        gate_profile=str(args.gate_profile),
+        json=True,
+        plain=False,
+    )
+    tr_rc = cmd_transition(tr_ns, out=tr_buf, err=err)
+    if tr_rc != 0:
+        return tr_rc
+
+    wt_removed = False
+    branch_deleted = False
+    if not args.keep_worktree:
+        rc_rm, rm_out = _git_probe(root, ["worktree", "remove", str(wt)])
+        if rc_rm == 0:
+            wt_removed = True
+            rc_br, br_out = _git_probe(root, ["branch", "-d", head])
+            if rc_br == 0:
+                branch_deleted = True
+            else:
+                err.write(f"warning: merged {node_id}, but could not delete branch '{head}': {br_out.strip()}\n")
+        else:
+            err.write(f"warning: merged {node_id}, but could not remove worktree '{wt}': {rm_out.strip()}\n")
+
+    if args.json:
+        json.dump(
+            {
+                "id": node_id,
+                "ok": True,
+                "base": base,
+                "head": head,
+                "commit": commit_sha,
+                "rebased": rebased,
+                "merged": True,
+                "worktree_removed": wt_removed,
+                "branch_deleted": branch_deleted,
+                "slice_check": check_report,
+            },
+            out,
+            indent=2,
+        )
+        out.write("\n")
+    elif args.plain:
+        out.write(f"{node_id}\t{commit_sha[:12]}\tmerged\tdone\n")
+    else:
+        changed = int(check_report.get("changed_lines", 0) or 0)
+        size_note = _format_slice_size(
+            _SliceLineMetrics(
+                changed,
+                int(check_report.get("prod_code_lines", check_report.get("prod_changed_lines", changed)) or 0),
+                int(check_report.get("test_code_lines", 0) or 0),
+                int(check_report.get("effective_lines", check_report.get("prod_changed_lines", changed)) or 0),
+                float(check_report.get("test_line_weight", _TEST_LINE_WEIGHT_DEFAULT)),
+            )
+        )
+        cleanup = (
+            f"removed {wt.relative_to(root).as_posix() if wt.is_relative_to(root) else wt} and {head}"
+            if wt_removed and branch_deleted
+            else "kept worktree"
+            if args.keep_worktree
+            else "cleanup incomplete (see warnings)"
+        )
+        out.write(
+            f"Landed {node_id} — {_clip(node.title, 56)} ({commit_sha[:12]}): "
+            f"{check_report.get('commits', 0)} commit(s), "
+            f"{changed} changed line(s) ({size_note}); transitioned done; {cleanup}.\n"
+        )
+    return 0
+
+
 def cmd_gates(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """Run a node's gate commands in this checkout without changing dag.jsonl."""
     root = pathlib.Path(args.root).resolve()
@@ -5644,7 +7093,7 @@ def cmd_gates(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     nodes = load_dag_nodes(root, docs_dir)
     node = _find_node(nodes, str(args.node_id).strip())
     profile = _gate_profile(node, _load_gates_config(root, docs_dir), str(args.gate_profile))
-    ok, stages = _run_gate_commands(
+    ok, stages, _ = _run_gate_commands(
         root, docs_dir, node, load_all_specs(root, docs_dir), nodes, gate_profile=profile, allow_empty=True, err=err
     )
     if args.json:
@@ -5659,6 +7108,9 @@ def cmd_gates(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
 
 
 _STOP_CORD_NODE_RE: Final = re.compile(r"^\W*Node:\W*([A-Za-z][A-Za-z0-9_-]{0,31})\b", re.MULTILINE)
+_STOP_CORD_EXEMPT_OUTCOME_RE: Final = re.compile(
+    r"^\W*Outcome:\W*(SPLIT|ESCALATE_SPEC|ESCALATE_SCOPE|ESCALATE_STUCK)\b", re.MULTILINE
+)
 _STOP_CORD_STRIKES: Final = 3
 
 
@@ -5691,6 +7143,10 @@ def cmd_stop_cord(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """
     try:
         payload = json.loads(sys.stdin.read() or "{}")
+        if isinstance(payload, dict) and _STOP_CORD_EXEMPT_OUTCOME_RE.search(
+            str(payload.get("last_assistant_message", ""))
+        ):
+            return 0
         target = _stop_cord_target(payload) if isinstance(payload, dict) else None
         if target is None:
             return 0
@@ -5715,11 +7171,14 @@ def cmd_stop_cord(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
         else:
             wt_docs = resolve_contained_path(worktree, args.docs_dir)
             buf = io.StringIO()
-            ok, _ = _run_gate_commands(
+            ok, _, env_err = _run_gate_commands(
                 worktree, wt_docs, node, load_all_specs(worktree, wt_docs), load_dag_nodes(worktree, wt_docs),
                 gate_profile=str(args.gate_profile), allow_empty=True, err=buf,
             )
             if ok:
+                return 0
+            if env_err:
+                err.write(f"stop-cord: {buf.getvalue().strip()}; letting the agent stop.\n")
                 return 0
             problem = "The gates fail: " + _clip(buf.getvalue(), 1200)
         ledger.stop_cord_strikes += 1
@@ -6478,7 +7937,11 @@ def _readiness_stage_for(life: _Lifecycle, lookup: _SpecLookup) -> ReadinessStag
         return ReadinessStage.BRAKE if any(n.kind == NodeKind.BRAKE for n in life.gating) else ReadinessStage.FORMAL
     if life.stage == LifecycleStage.EXECUTING:
         caps = {sp.capability for n in life.wave for sp in lookup.specs_for(n)}
-        return ReadinessStage.WORKTREE if len(life.wave) >= 3 or len(caps) > 1 else ReadinessStage.BRAKE
+        return (
+            ReadinessStage.WORKTREE
+            if len(life.wave) >= 3 or (len(life.wave) >= 2 and len(caps) > 1)
+            else ReadinessStage.BRAKE
+        )
     return ReadinessStage.OUTER
 
 
@@ -6645,6 +8108,85 @@ def _minutes_text(minutes: int) -> str:
     return f"{hours}h{mins:02d}m" if hours else f"{mins}m"
 
 
+_STALE_CLAIM_MINUTES: Final = 120
+_WAIVER_WARN_DAYS: Final = 14
+
+
+def _stale_claims(
+    nodes: Sequence[DagNode],
+    *,
+    now: dt.datetime | None = None,
+    max_minutes: int = _STALE_CLAIM_MINUTES,
+) -> list[dict[str, object]]:
+    """Return in-progress claims whose `claimed_at` timestamp exceeds `max_minutes`."""
+    cur = now or dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    stale: list[dict[str, object]] = []
+    for n in nodes:
+        if n.status != NodeStatus.IN_PROGRESS or not n.claimed_at:
+            continue
+        try:
+            claimed = dt.datetime.strptime(n.claimed_at, "%Y-%m-%dT%H:%MZ")
+        except ValueError:
+            continue
+        age_min = int((cur - claimed).total_seconds() // 60)
+        if age_min >= max_minutes:
+            stale.append({
+                "id": n.node_id,
+                "title": n.title,
+                "claimed_by": n.claimed_by,
+                "claimed_at": n.claimed_at,
+                "age_minutes": age_min,
+            })
+    return stale
+
+
+def _milestone_progress(nodes: Sequence[DagNode]) -> dict[str, dict[str, int]]:
+    """Roll up done/in_progress/blocked/total counts per milestone when milestones are used."""
+    by_ms: dict[str, dict[str, int]] = {}
+    for n in nodes:
+        if not n.milestone:
+            continue
+        bucket = by_ms.setdefault(n.milestone, {"done": 0, "in_progress": 0, "blocked": 0, "total": 0})
+        bucket["total"] += 1
+        if n.status in (NodeStatus.DONE, NodeStatus.SKIPPED):
+            bucket["done"] += 1
+        elif n.status == NodeStatus.IN_PROGRESS:
+            bucket["in_progress"] += 1
+        elif n.status in (NodeStatus.BLOCKED, NodeStatus.SUSPECT):
+            bucket["blocked"] += 1
+    return dict(sorted(by_ms.items()))
+
+
+def _expiring_waivers(
+    decisions: Sequence[DecisionRecord],
+    *,
+    today: dt.date | None = None,
+    within_days: int = _WAIVER_WARN_DAYS,
+) -> list[dict[str, object]]:
+    """Return accepted decisions whose `revisit_by` date is expired or due within `within_days`."""
+    ref_day = today or dt.datetime.now(dt.UTC).date()
+    due: list[dict[str, object]] = []
+    for dec in decisions:
+        if dec.status.strip().lower() != DEC_STATUS_ACCEPTED or not dec.revisit_by:
+            continue
+        if not _ISO_DATE_RE.match(dec.revisit_by):
+            continue
+        try:
+            rev = dt.date.fromisoformat(dec.revisit_by)
+        except ValueError:
+            continue
+        days_left = (rev - ref_day).days
+        if days_left <= within_days:
+            due.append({
+                "id": dec.dec_id,
+                "title": dec.title,
+                "revisit_by": dec.revisit_by,
+                "days_left": days_left,
+            })
+    due.sort(key=lambda item: (int(str(item["days_left"])), str(item["id"])))
+    return due
+
+
 def cmd_status(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """Summarize lifecycle stage, catalog, coverage, wave, readiness, and the next step."""
     _ = err
@@ -6702,42 +8244,51 @@ def cmd_status(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     step = _next_step(_StatusSnapshot(specs, nodes, lookup, life, readiness, blocking))
     claims = [n for n in nodes if n.status == NodeStatus.IN_PROGRESS]
     yld = _delivery_yield(nodes)
+    _, _, crit_path = _critical_path_info(nodes)
+    milestones = _milestone_progress(nodes)
+    stale = _stale_claims(nodes)
+    waivers_due = _expiring_waivers(decisions)
 
     if args.json:
-        json.dump(
-            {
-                "lifecycle_stage": stage,
-                "next": step.to_dict(),
-                "readiness": readiness.to_dict(),
-                "verify": {
-                    "blocking_count": len(blocking),
-                    "check_count": check_count,
-                    "blocking": [f.to_dict() for f in blocking[:_STATUS_BLOCKING_SHOWN]],
-                },
-                "open_decisions": [
-                    {"id": d.dec_id, "title": d.title, "status": d.status} for d in open_decisions
-                ],
-                "decisions_count": len(decisions),
-                "gates_enforced": gates_enforced,
-                "suspect_count": suspect_count,
-                "specs": spec_summaries,
-                "dag_counts": dag_counts,
-                "active_wave": [n.to_dict() for n in wave_nodes],
-                "claims": [
-                    {
-                        "id": n.node_id,
-                        "claimed_by": n.claimed_by,
-                        "claimed_at": n.claimed_at,
-                        "targets": list(n.targets),
-                        "globs": list(_claim_globs(n, docs_rel)),
-                    }
-                    for n in claims
-                ],
-                "yield": yld,
+        status_payload: dict[str, object] = {
+            "lifecycle_stage": stage,
+            "next": step.to_dict(),
+            "readiness": readiness.to_dict(),
+            "verify": {
+                "blocking_count": len(blocking),
+                "check_count": check_count,
+                "blocking": [f.to_dict() for f in blocking[:_STATUS_BLOCKING_SHOWN]],
             },
-            out,
-            indent=2,
-        )
+            "open_decisions": [
+                {"id": d.dec_id, "title": d.title, "status": d.status} for d in open_decisions
+            ],
+            "decisions_count": len(decisions),
+            "gates_enforced": gates_enforced,
+            "suspect_count": suspect_count,
+            "specs": spec_summaries,
+            "dag_counts": dag_counts,
+            "active_wave": [n.to_dict() for n in wave_nodes],
+            "claims": [
+                {
+                    "id": n.node_id,
+                    "claimed_by": n.claimed_by,
+                    "claimed_at": n.claimed_at,
+                    "targets": list(n.targets),
+                    "globs": list(_claim_globs(n, docs_rel)),
+                }
+                for n in claims
+            ],
+            "yield": yld,
+        }
+        if milestones:
+            status_payload["milestones"] = milestones
+        if crit_path:
+            status_payload["critical_path"] = {"length": len(crit_path), "nodes": crit_path}
+        if stale:
+            status_payload["stale_claims"] = stale
+        if waivers_due:
+            status_payload["expiring_waivers"] = waivers_due
+        json.dump(status_payload, out, indent=2)
         out.write("\n")
     elif args.plain:
         out.write(
@@ -6757,13 +8308,41 @@ def cmd_status(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
                 f"escalations={yld['escalations']}\tmedian_cycle_minutes={yld['median_cycle_minutes']}\n"
             )
     else:
+        wave_desc = ", ".join(f"{n.node_id} ({_clip(n.title, 44)})" for n in wave_nodes) or "none"
         out.write(
             f"Stage: {stage} | Specs: {len(spec_summaries)} | Decisions: {len(decisions)} | "
             f"DAG: {dag_counts.get('done', 0)}/{len(nodes)} done | "
-            f"Active wave: {', '.join(n.node_id for n in wave_nodes) or 'none'}\n"
+            f"Active wave: {wave_desc}\n"
         )
         if claims:
-            out.write(f"In progress: {', '.join(_claim_label(n) for n in claims)}.\n")
+            claim_desc = ", ".join(f"{_claim_label(n)} — {_clip(n.title, 44)}" for n in claims)
+            out.write(f"In progress: {claim_desc}.\n")
+        if milestones:
+            ms_parts: list[str] = []
+            for ms, counts in milestones.items():
+                extra: list[str] = []
+                if counts["in_progress"]:
+                    extra.append(f"{counts['in_progress']} in progress")
+                if counts["blocked"]:
+                    extra.append(f"{counts['blocked']} blocked")
+                suffix = f" ({', '.join(extra)})" if extra else ""
+                ms_parts.append(f"{ms} {counts['done']}/{counts['total']} done{suffix}")
+            out.write(f"Milestones: {' | '.join(ms_parts)}\n")
+        if len(crit_path) >= 2:
+            shown_cp = " -> ".join(crit_path[:6]) + (f" -> (+{len(crit_path) - 6} more)" if len(crit_path) > 6 else "")
+            out.write(f"Critical path ({len(crit_path)}): {shown_cp}\n")
+        if stale:
+            stale_desc = ", ".join(
+                f"{s['id']} ({_minutes_text(int(str(s['age_minutes'])))})" for s in stale
+            )
+            out.write(f"Stale claims: {stale_desc}.\n")
+        if waivers_due:
+            w_parts: list[str] = []
+            for w in waivers_due[:5]:
+                days_left = int(str(w["days_left"]))
+                rem = "expired" if days_left < 0 else f"{days_left}d"
+                w_parts.append(f"{w['id']} ({w['revisit_by']}, {rem})")
+            out.write(f"Waivers due: {', '.join(w_parts)}.\n")
         if yld["measured"]:
             out.write(
                 f"Yield: {yld['first_pass']} of {yld['measured']} finished node(s) passed first time "
@@ -6778,6 +8357,8 @@ def cmd_status(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
                 + ", ".join(f"{d.dec_id} ({d.status})" for d in open_decisions)
                 + ".\n"
             )
+            for d in open_decisions:
+                out.write(f"  - {d.dec_id}: {_clip(d.title, 72)}\n")
         out.write(f"Next ({step.skill}): {step.action}\n")
         if step.command:
             out.write(f"  {step.command}\n")
@@ -7049,6 +8630,7 @@ _KNOWN_SUBCOMMANDS: Final[tuple[str, ...]] = (
     "brief",
     "claim",
     "slice-check",
+    "land",
     "gates",
     "stop-cord",
     "verify",
@@ -7387,6 +8969,12 @@ def build_parser() -> _FriendlyArgumentParser:
     )
     _add_common_io_flags(p_cl, mutating=True)
     p_cl.add_argument(
+        "node_ids",
+        nargs="*",
+        metavar="ID",
+        help="Optional explicit ready DAG node IDs to claim (e.g., T-037). Still checks target overlaps and helmdesk claims.",
+    )
+    p_cl.add_argument(
         "--handoff",
         action="store_true",
         help="Also print each node's full handoff, for an implementer that cannot run commands, or "
@@ -7402,6 +8990,11 @@ def build_parser() -> _FriendlyArgumentParser:
         default="",
         help="Label recorded as the claim's owner (e.g., worker-2); shown by status. When HELMDESK_AGENT "
         "is set, the claim belongs to that agent, and --as may only repeat it.",
+    )
+    p_cl.add_argument(
+        "--create-worktrees",
+        action="store_true",
+        help="Create `.worktrees/<ID>` on `slice/<ID>` from base and run `worktree_setup` for each claimed node.",
     )
 
     p_sc = sub.add_parser(
@@ -7434,6 +9027,31 @@ def build_parser() -> _FriendlyArgumentParser:
         "also pass --desk-item with the operator's answer.",
     )
     p_sc.add_argument("--desk-item", default="", help="Desk question (key esc:<ID>) the operator approved.")
+
+    p_ld = sub.add_parser(
+        "land",
+        help="Rebase a finished slice worktree, run slice-check --run-gates, fast-forward merge, transition done, and clean up.",
+    )
+    _add_common_io_flags(p_ld, mutating=True)
+    p_ld.add_argument("node_id", help="DAG node to land (e.g., T-001).")
+    p_ld.add_argument("--base", default="", help="Integration branch or commit (default: current branch or HEAD).")
+    p_ld.add_argument("--head", default="", help="Slice branch to land (default: slice/<ID>).")
+    p_ld.add_argument("--worktree", default="", help="Slice worktree path (default: .worktrees/<ID>).")
+    p_ld.add_argument("--strict", action="store_true", help="Fail (exit 1) on slice-check warnings as well as BLOCKING.")
+    p_ld.add_argument("--no-rebase", action="store_true", help="Skip rebasing the slice onto --base before checking.")
+    p_ld.add_argument("--keep-worktree", action="store_true", help="Keep the worktree and branch after landing.")
+    p_ld.add_argument("--note", default="", help="Optional note recorded on the done transition.")
+    p_ld.add_argument("--allow-empty-gates", action="store_true", help="Allow done transition when profile has no gate commands.")
+    p_ld.add_argument(
+        "--gate-profile", choices=["auto", "fast", "full"], default="auto", help="Gate profile (default: auto)."
+    )
+    p_ld.add_argument(
+        "--approve-escalations",
+        default="",
+        metavar="WORDS",
+        help="Record the user's approval of every escalation now listed, in their words.",
+    )
+    p_ld.add_argument("--desk-item", default="", help="Desk question (key esc:<ID>) the operator approved.")
 
     p_gt = sub.add_parser(
         "gates", help="Run a node's gate commands in this checkout, without changing dag.jsonl."
@@ -7536,6 +9154,8 @@ def main(
             return cmd_claim(ns, out=out, err=err)
         if ns.command == "slice-check":
             return cmd_slice_check(ns, out=out, err=err)
+        if ns.command == "land":
+            return cmd_land(ns, out=out, err=err)
         if ns.command == "gates":
             return cmd_gates(ns, out=out, err=err)
         if ns.command == "stop-cord":

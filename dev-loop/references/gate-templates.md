@@ -7,15 +7,19 @@ conventions. Keep every file concise and deterministic.
 
 ## 1. Canonical Cold-Diff Domain Gate (`docs/agents/gates/<role>.md`)
 
-Store domain-specialist review gates in `docs/agents/gates/<role>.md`. Code
-review workflows discover this directory automatically, match `triggers` globs
-against changed files, and spawn one fresh-context read-only subagent per
-matched gate.
+Store domain-specialist review gates in `docs/agents/gates/<role>.md`. Both
+`code-review` (`R-NNN` / PR) and spec review (`S-NNN` / Grill) discover this
+directory automatically via `specctl.py`, match `triggers` globs against
+changed or target files, and spawn one fresh-context heavy-tier read-only
+subagent per matched gate. Add an optional `stages: [code-review, spec-review]`
+field to scope a gate to one stage (omitting `stages` matches any stage whose
+paths overlap `triggers`).
 
 ```markdown
 ---
 name: cpa-tax-reviewer
 role: Senior CPA & Statutory Tax Calculation Reviewer
+stages: [code-review, spec-review]
 triggers:
   - "src/tax/**"
   - "internal/tax/**"
@@ -101,8 +105,11 @@ boundary tool.*
 
 ### Illustrative Multi-Language AST Rule Example (`ast-grep`)
 
-*(Shown for Python; the same purpose applies in any language via its native
-linter, compiler diagnostics, `ast-grep`/`semgrep` grammar, or a repo script.)*
+*(Use ecosystem linters like `ruff`, `golangci-lint`, `semgrep`, `ast-grep`, or
+`cargo-deny` when the project's `DEC-0001` / maintenance policy permits external
+dev-tools. When security, privacy, supply-chain, or minimal-maintenance policy
+restricts dependencies, enforce the same banned-sink and invariant rules with
+native compiler/stdlib AST tests below.)*
 
 ```yaml
 id: no-float-in-money
@@ -118,6 +125,22 @@ rule:
     - kind: float
 ```
 
+### Zero-Dependency & Native AST Brake Recipes (Tier 2)
+
+When external linters are banned or overkill, write `< 100`-line stdlib AST
+tests that run inside `commands.fast` (`< 300 ms`) and protect them in
+`docs/gates.json` `escalate.paths`:
+
+| Stack | Native Mechanism | High-EV Checks to Wire |
+| --- | --- | --- |
+| **Go** | `go/parser` + `go/ast` in `arch_test.go` | Ban raw `os.Open`/`os.ReadFile`/`json.Unmarshal`/`bufio.NewScanner` outside vetted wrappers (`StrictDecodeJSON`, `ReadRegularBounded`); ban `os.*`/`io.*` inside `Mutex.Lock()` scopes; scan exported names against `docs/GLOSSARY.md` `Avoid:` terms; reject `Fuzz*` bodies that discard return values (`_ = ...`) or omit assertions; verify CLI help lists every registered subcommand. |
+| **Python** | Stdlib `ast` in `tests/test_arch.py` (or `ruff` `TID251` when approved) | Ban `float(...)` in monetary modules, `subprocess(..., shell=True)`, `yaml.load` without `SafeLoader`, or direct DB/open calls outside vetted wrappers; enforce package import seams. |
+| **Rust** | `clippy.toml` `disallowed-methods` / `disallowed-types` + `#![forbid(unsafe_code)]` | Ban `std::fs::File::open`, `SystemTime::now`, `f64` in exact modules, or `unwrap()` in production crates; keep custom bypasses escalated. |
+| **TypeScript / JS** | `eslint` `no-restricted-syntax` / `no-restricted-imports` (or TS compiler API script) | Ban `as any` / unvalidated casts at API boundaries, raw `dangerouslySetInnerHTML`, or deep cross-module imports. |
+
+*Table 2: Match the enforcement tool to the project's dependency and maintenance
+policy — never skip Tier 2 just because external linters are disallowed.*
+
 ---
 
 ## 3. Two-Speed Gates in `docs/gates.json` (Purpose & Example)
@@ -132,17 +155,27 @@ CI. It holds two speeds:
 
 `specctl.py transition <ID> done --run-gates` runs the node's `verify_cmd`,
 then one profile. With `"slice_gate_profile": "fast"`, `code` slices run the
-fast profile (`fast`, `lint`, `typecheck`). `review`, `formal`, and `brake`
-nodes, every node under the default `"auto"`, and any run with
-`--gate-profile full` get the full profile (`lint`, `typecheck`, `test`,
-`coverage`, `proof_gate`).
+fast profile (`fast`, `lint`, `typecheck`), automatically skipping `@doc_lint`
+and `@diagram_lint` commands because `code` slices cannot edit `docs/`.
+`review`, `formal`, and `brake` nodes, every node under the default `"auto"`,
+and any run with `--gate-profile full` get the full profile (`lint`,
+`typecheck`, `test`, `coverage`, `proof_gate`) including every doc linter.
 
-`slice_line_budget` (default `400`) caps one slice's added plus deleted lines.
-The handoff tells the implementer to stop and propose a split past it, and
-`slice-check` warns when a slice's diff exceeds it.
+`slice_line_budget` (default `400`) caps one slice's **effective SLOC**:
+non-blank, non-comment production lines plus discounted non-comment test lines
+(`prod_code_lines + round(test_code_lines * test_line_weight)`, default
+`test_line_weight: 0.25`, range `0.0`–`1.0`). Comments, docstrings, blank lines,
+and generated files never count against the budget, so clear documentation and
+`Governing:` tags are never penalized while runaway test bloat still triggers a
+split signal. The handoff tells the implementer to stop and propose a split
+past it, `slice-check` warns when effective SLOC exceeds it, and
+`escalate.max_changed_lines` enforces the hard cap on the same effective SLOC.
+Optional `max_parallel_slices` (e.g., `3` or `4`; `0` = uncapped) sets a Kanban
+WIP limit honored by `specctl.py claim --wave` so parallel waves maximize
+throughput without CPU/RAM thrash or rebase churn.
 
 The optional `escalate` block lists changes a person must approve. `slice-check`
-blocks a slice that matches one until the user approves it (Table 1).
+blocks a slice that matches one until the user approves it (Table 3).
 
 | Key | Escalates |
 | --- | --- |
@@ -151,7 +184,7 @@ blocks a slice that matches one until the user approves it (Table 1).
 | `deletions` | Deleting any file, when `true` |
 | `max_changed_lines` | A slice larger than this hard cap; `0` means no cap |
 
-*Table 1: Escalation rules. Globs follow `--targets`: each claims its subtree.*
+*Table 3: Escalation rules. Globs follow `--targets`: each claims its subtree.*
 
 Show the user the findings, then record their approval in their own words with
 `slice-check <ID> ... --approve-escalations "<words>"`. Under helmdesk, the
@@ -171,13 +204,19 @@ command, nothing enforces the floor, so leave the key out.
 `specctl.py` runs each entry without a shell (`shell=False`), so an entry is one
 command with arguments — no pipes, `&&`, globs, or `$VARS`. Point an entry at an
 existing build target (`make lint`) or an executable repo script when a stage
-needs shell logic.
+needs shell logic. Give test commands an explicit per-test timeout (e.g., `go
+test -timeout 60s`) and, where a runaway RED loop or fuzzer could exhaust RAM,
+wrap them in a memory-capped `scripts/test` entrypoint (`GOMEMLIMIT`,
+`ulimit`, container `--memory`, or a dedicated cgroup scope) so a faulty test
+crashes only itself rather than OOM-killing the terminal or agent session.
 
 An entry may start with an alias instead of an install path: `@specctl` runs
 `specctl.py`, `@doc_lint` runs the technical-writing guidance's `doc_lint.py`,
-and `@diagram_lint` runs the diagram guidance's `diagram_lint.py`. Those two
-lint aliases expand file globs themselves, relative to the repo root, for
-example `"@doc_lint --strict docs/specs/*/spec.md"`:
+`@diagram_lint` runs the diagram guidance's `diagram_lint.py`, and `@proof_gate`
+runs the formal-verification guidance's `proof_gate.py`. Non-`@specctl` aliases
+expand file globs themselves, relative to the repo root, for example
+`"@doc_lint --strict docs/specs/*/spec.md"` or
+`"@proof_gate --strict --fail-on-taint --check-frozen --frozen-file docs/specs/auth/models/.fv-frozen.json docs/specs/auth/models"`:
 
 ```json
 {
@@ -186,6 +225,7 @@ example `"@doc_lint --strict docs/specs/*/spec.md"`:
   "verify_specs": true,
   "slice_gate_profile": "fast",
   "slice_line_budget": 400,
+  "test_line_weight": 0.25,
   "timeout_seconds": 120,
   "coverage_min_percent": 85,
   "worktree_setup": ["uv sync --locked --offline"],
@@ -224,7 +264,7 @@ gates). Point to files on disk rather than inlining checklists:
 
 Wire only the checks relevant to the project's distribution and compliance
 profile into the `docs/gates.json` `lint` or `test` stage, defining the **verification purpose** first and
-picking a tool or lightweight script that fits the stack (Table 2):
+picking a tool or lightweight script that fits the stack (Table 4):
 
 | Verification Purpose | What It Must Enforce | Illustrative Tool / Script Examples (`e.g.`) |
 | --- | --- | --- |
@@ -233,7 +273,7 @@ picking a tool or lightweight script that fits the stack (Table 2):
 | **Native Binary & Store Manifest Conformance** | Verify required binary alignment, signing/entitlements, and privacy-manifest schema before store upload | ELF program-header check (`readelf -l` / `llvm-readobj` verifying `>= 16 KB` `PT_LOAD` alignment on Android `.so` files), `plutil -lint` on Apple `PrivacyInfo.xcprivacy`, manifest schema validator |
 | **Store Listing Caps & Required URL Check** | Verify every localized field in `store/listing/*` fits exact store character/byte limits and required Privacy / Support / Web-Deletion URLs resolve | Zero-dependency repo script (`scripts/check-store-metadata.*`) validating lengths and required files across locales |
 
-*Table 2: Wire only the checks the product's distribution channels and
+*Table 4: Wire only the checks the product's distribution channels and
 compliance profile need.*
 
 ---
@@ -437,4 +477,59 @@ update/config channels against governing `SPEC-NNNN` and `DEC-NNNN` contracts.
 
 `VERDICT: PASS | WARN | BLOCK` with `[file:line]`, concrete exploit or downgrade
 scenario, blast radius, and cited `REQ-NNNN` / `DEC-NNNN`.
+```
+
+### E. `formal-boundary-reviewer.md` (Install ONLY for `tier: formal` Tier B Specs)
+
+*(Skip this gate when the repository has no `tier: formal` specs or only a
+small Tier A single-file check. When a `tier: formal` Tier B model exists under
+`docs/specs/*/models/`, wire this gate in `B-NNN` so `R-NNN` closes the loop
+between the pre-code `M-NNN` model and the shipped `T-NNN` implementation.)*
+
+```markdown
+---
+name: formal-boundary-reviewer
+role: Principal Formal Verification & Boundary-Seam Auditor
+stages: [code-review]
+triggers:
+  - "docs/specs/*/models/**"
+  - "tests/golden/**"
+  - "<target-kernel-and-unsafe-parser-globs>"
+sources:
+  - "docs/specs/"
+  - "docs/DECISIONS.md"
+---
+
+# Domain Gate: Formal-to-Deployed Boundary & Semantic Alignment Audit
+
+Audit the verified-to-deployed boundary cold after `commands.proof_gate` exits
+`0`. Do not trust declaration names, comments, or green bounded checks without
+inspecting expanded bodies and production code side by side.
+
+## Blocking Checks (`BLOCKING` if violated)
+
+1. **Model-to-code parity & fixed-width arithmetic:** Every transition in
+   `docs/specs/<cap>/models/` matches production code (`Model <-> file:line`),
+   with zero silent divergence on fixed-width overflow (`saturating_add` at
+   `T::MAX`, wrapping `+`, `Nat.sub` clamping, or debug-vs-release `assert` /
+   overflow semantics); `tests/golden/` covers `{0, 1, T::MAX - 1, T::MAX}`
+   where fixed-width integers exist.
+2. **Spec attribution & non-vacuity:** Formal postconditions bind command/action
+   inputs to concrete state deltas (not invariant-only or branch-for-branch AST
+   echoes), and every dropped RFC subclaim has an approved `DEV-XX` / `DEC-NNNN`.
+3. **Unmodeled `unsafe`, FFI, wire-parser & encapsulation seams:** Every
+   `unsafe` block, raw-pointer/slice parser, FFI shim, non-canonical wire input
+   (trailing bytes, padding), or `pub` field bypassing `Init`/`ValidRep` is
+   either verified or explicitly bounded, scrubbed, and guarded by fuzzers /
+   sanitizers / runtime checks (not release-stripped `debug_assert!`).
+4. **Receipt & taint honesty:** `docs/specs/<cap>/models/receipt.json` (when
+   present) accurately records commit, bounds, build profile, and every
+   external `taint_reasons` (bounded fallback, unverified `unsafe`/FFI, manual
+   model-to-code gap), with zero unapproved `proof_gate` waivers.
+
+## Output Contract (`<= 350` words)
+
+`VERDICT: PASS | WARN | BLOCK`, grouping `BLOCKING` then `WARNING` with
+`[file:line]`, formal declaration, concrete breaking input/interleaving, and
+cited `INV-*` / `REQ-*`.
 ```

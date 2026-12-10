@@ -12,14 +12,41 @@ for every future feature upfront. Table 1 lists the node kinds:
 | --- | --- | --- |
 | **`spike` (`K-NNN`)** | Time-boxed **Track 0** empirical probe in `spikes/<id>/` validating an `ASM-*`, SDK/hardware quirk, or perf bound (runnable while `SPEC` is still `draft`). Add the node only when other nodes wait on its result; otherwise just run the probe | `node.verify_cmd` (if set) + measured finding logged in `DEC`/`SPEC`; excluded from `gates.json` & `SP007`/`SP008` |
 | **`spec` (`S-NNN`)** | Draft and grill a follow-up low-level capability spec (the spec-driven development outer loop's Grill Mode) once parent seams settle | `SPEC-NNNN` `approved`, `doc_lint.py` clean, `ack`ed |
-| **`formal` (`M-NNN`)** | **Mandatory pre-code gate** for `tier: formal` specs (state machines, async/distributed protocols, retries/leases, concurrency, RBAC graphs, bit/fixed-point math) | Formal-verification check (model checking or proof) + saboteur mutation + `proof_gate.py --freeze` + MBT/golden export |
+| **`formal` (`M-NNN`)** | **Mandatory pre-code gate** for `tier: formal` kernels: state machines, async/distributed/crash-recovery protocols (`TLA+`/`Quint`), concurrency/leases, complex algorithms & non-trivial data structures (`Lean 4`/`Dafny`/`Verus`), relational/RBAC/DAG rules (`Alloy 6`/`Z3`), or binary/wire parsers & `unsafe` loops (`Kani`/`CBMC`) | Formal-verification check matching the failure mode + saboteur mutation + `proof_gate.py --freeze` + MBT/golden export |
 | **`brake` (`B-NNN`)** | Prepare worktree setup, `docs/gates.json`, AST/boundary/license checks, golden vectors, `docs/agents/gates/`, and `docs/agents/implementer.md` (sized to `lean` vs `hardened` track) | Passes on clean tree (`exit 0`); each **custom** check also **fails (`exit != 0`)** on a synthetic fault |
 | **`code` (`T-NNN`)** | Cohesive vertical TDD slice (`~100–400` LOC, 1 PR-sized seam increment) with explicit `--targets`, `--milestone`, `--priority`, and `--verify-cmd` | Seam tests citing their `REQ`/`INV` IDs (plus public-seam `Governing:` tags on Track 2) + `transition T-NNN done --run-gates` (`exit 0`, fast profile) |
 | **`review` (`R-NNN`)** | Track 2 capability or milestone closeout, blocked by all `code` slices in scope. Track 1 adds none: a multi-axis code review runs once on the PR | Cold-diff multi-axis code review + domain gates + full gate profile + `verify --strict` (`exit 0`) |
 
 *Table 1: `SP009` blocks any `tier: formal` `code` node until its governing
 `formal` (`M-NNN`) node reaches `done`. `next` orders ready nodes by
-`--priority` then `--milestone` so `m0` walking-skeleton slices ship first.*
+`--priority` then `--milestone` so `m0` walking-skeleton slices ship first.
+Omit `--id` on `dag-add` so `specctl.py` auto-generates a concise, readable
+suffixed ID (`<PREFIX>-<NNN>-<slug>`, `<= 32` chars, e.g. `T-004-quote-check`,
+`R-001-desk-core`, `M-002-issues-model`), or pass an explicit suffixed `--id`.
+When omitting `--id` across a chain of new nodes, wire downstream edges via
+`--blocks <ID>` or read the created `id` from `dag-add --json` before passing
+it to `--blocked-by` or `claim` — never guess the auto-generated suffix.*
+
+**Decompose and formally model only the active milestone:** Keep `dag.jsonl`
+focused on the milestone currently shipping (`m0`, then `m1`, ...). Do not build
+and freeze `formal` (`M-NNN`) models for future capabilities upfront before
+earlier milestones merge and prove their seams; leave downstream capabilities as
+coarse `S-NNN` nodes or unexpanded specs until the preceding milestone closes.
+
+**Schedule every required test layer:** Unit/seam tests live inside each `code`
+slice, and any capability touching persistence, DBs, IPC/sockets, subprocesses,
+auth, or CLI/HTTP entry points must also include explicit integration/fault/
+concurrency coverage and an unmodified shipped-default end-to-end smoke check
+(inside the boundary slice or as a dedicated integration slice before `R-NNN`),
+matching the coverage level (`none`, `function`, `line`, or `branch`) specified
+in `SPEC-0000` / `DEC-0001`.
+
+**Unlock parallel waves (avoid linear snakes & coarse targets):** Split small
+interface/seam slices first so they unblock `2–4` parallel leaf slices, and
+keep cross-package CLI/wiring slices at the end instead of chaining every node
+linearly. Use file-level `--targets` when multiple slices share a package;
+`plan-check` warns on nodes claiming `4+` whole-package directories or on
+near-linear pending code chains.
 
 Work invalidated by an accepted `DEC-NNNN` is re-done on its original node:
 acceptance marks the node `suspect`, and `ack` re-queues it as `pending`.

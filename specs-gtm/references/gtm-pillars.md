@@ -59,15 +59,35 @@ after launch.
   parent-to-child while Google Search Favorites eligibility applies only to
   domains and subdomains.
 
-## 3. Security Posture & Target Certifications
+## 3. Security Posture, Regulations & Target Certifications
 
-* Target bar: *Baseline / Enterprise Security Questionnaire / SOC 2 Type II /
-  ISO 27001 / HIPAA / PCI-DSS*?
-* **Architectural impact:** **Scope isolation first** (tokenize/offload PCI
-  or PHI at the edge so core services stay out of scope); mandatory
-  `TenantContext` / RLS isolation; enterprise SSO (OIDC/SAML), SCIM, MFA;
-  tamper-evident **security audit log** (distinct from debug logs) capturing
-  actor, tenant, target, reason, and before/after state.
+* Target bar & applicable regimes (skip those that do not apply):
+  * **Enterprise / cloud / payments / health:** *Baseline / Enterprise Security
+    Questionnaire / SOC 2 Type II / ISO 27001 / HIPAA / PCI-DSS / FedRAMP /
+    FIPS 140-3* (validated crypto modules only — a Day-0 library one-way door).
+  * **Connected products, software supply chain & AI:** *EU Cyber Resilience
+    Act (CRA)* (SBOM, signed updates, vulnerability-handling window, zero default
+    credentials), *NIST SSDF*, *EU AI Act* (risk-tier classification,
+    human-oversight hooks, provenance/disclosure, evaluation evidence).
+  * **Hardware, RF, OT & safety-critical:** *FCC / CE / EU RED (EN 18031
+    wireless cybersecurity) / UL / RoHS* (regulatory TX-power/domain locks,
+    secure boot, hardware root of trust), *IEC 62443* (industrial/OT), *IEC
+    62304 / FDA* (medical), *ISO 26262* (automotive) — driving formal modeling
+    and `branch` / `MC/DC` coverage levels.
+  * **Accessibility law (user-facing apps/web):** *WCAG 2.2 AA / ADA / EU
+    Accessibility Act (EAA)*.
+* **Architectural & evidence impact:**
+  * **Scope isolation first** (tokenize/offload PCI, PHI, or high-risk
+    subsystems at the edge so core services stay out of scope); mandatory
+    `TenantContext` / RLS isolation; enterprise SSO (OIDC/SAML), SCIM, MFA;
+    FIPS-validated crypto seams when required; hardware/RF regulatory-domain
+    locks and signed boot/OTA on devices.
+  * **Tamper-evident runtime audit log** (distinct from debug logs) capturing
+    actor, tenant, target, reason, and before/after state.
+  * **SDLC & release-evidence artifacts:** Map required certifications to
+    repeatable build/audit outputs — CycloneDX/SPDX SBOM + OpenVEX, signed
+    build provenance (SLSA), `specctl.py` `REQ/INV -> test -> coverage`
+    traceability matrices, and human-approved `DECISIONS.md` change records.
 
 ## 4. IP Protection, Trade Secrets & Licensing
 

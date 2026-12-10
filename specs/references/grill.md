@@ -68,27 +68,61 @@ Prime context (`GLOSSARY.md`, `specctl.py status --root . --json`, `specctl.py b
 superseded `DECISIONS.md` dumps). Scale audit depth to the capability's track:
 
 * **`Track 1 (Lean)`:** Audit **Lenses 1, 3, 4, 5, 7, and 10** (plus Day-0
-  license/PII seams from Lens 9 and input-grammar bounds from Lens 11 only when
-  untrusted input or external release applies).
+  license/PII/regulatory-certification seams from Lens 9 and
+  input-grammar/sandboxing bounds from Lens 11 when untrusted input,
+  subprocess/agent execution, regulated domains, or external release applies).
 * **`Track 2 (Hardened)`:** Sweep **all 12 Lenses** in Table 2.
+* **Both tracks — Hermetic builds, sandboxing, project scripts, coverage & guardrail policy:**
+  Always define a **hermetic build & test contract** in `DEC-0001` /
+  `SPEC-0000` (pinned toolchains, locked dependencies, offline-reproducible
+  build/test commands). Also state the project's **dependency, maintenance,
+  security, privacy, and verification/coverage posture** so inner-loop
+  guardrails match reality rather than dogma:
+  * **Dependencies & tooling:** whether external packages and dev-linters
+    (`ruff`, `golangci-lint`, `semgrep`, `ast-grep`) are welcome or restricted
+    for supply-chain or maintenance reasons, and which `INV-*` / Trust-Boundary
+    rows need compile-time newtypes or AST banned-sink checks.
+  * **Code coverage level & test layers:** specify per capability (or in
+    `SPEC-0000` / `DEC-0001`) the required coverage metric — **`none`**
+    (throwaway spikes/thin glue), **`function`**, **`line`** (with floor), or
+    **`branch` / `MC/DC`** (for safety-critical, auth, protocol, or financial
+    kernels so every conditional branch traces to a specified requirement or
+    failure row) — plus which test layers apply (unit/property, fuzz/parser,
+    integration/fault/race, end-to-end/shipped-default smoke).
+  * **Project scripts & sandboxing:** identify the project's common
+    build/test/smoke/deploy/hardware sequences to abstract into
+    **project-specific scripts (`scripts/`)**, and whenever untrusted inputs,
+    external deploys, hardware targets, autonomous workers, or sensitive
+    credentials apply, **ask the user about sandboxing** using
+    [sandboxing-and-scripts.md](sandboxing-and-scripts.md).
 
 | Lens | What You Hunt For |
 | --- | --- |
 | **1. Contradictions & `suspect` drift** | Claims conflicting within `spec.md`, between `spec.md` and `design.md`, against `GLOSSARY.md` / active `DEC-NNNN`, against real code (`file:line`), or flagged `suspect` (`SP004`). |
 | **2. Capability sprawl & history leaks** | Feature-ticket specs duplicating an existing capability boundary, or changelog/historical rationale embedded inside `spec.md` instead of `DECISIONS.md`. |
-| **3. Formal-modeling triage (`tier: formal`)** | State machines, async/distributed protocols, retries/leases, concurrency, RBAC/DAG rules, or fixed-point/bit math left at `tier: standard` instead of `tier: formal` (formal-verification guidance: model checking and proofs) or `tier: property`. |
+| **3. Formal-modeling triage (`tier: formal`)** | State machines, async/distributed/crash-recovery protocols (`TLA+`/`Quint`), retries/leases/concurrency, complex algorithms or non-trivial data structures — trees, indexes, ring buffers, CRDTs, schedulers, automata, fixed-point/bit math (`Lean 4`/`Dafny`/`Verus`), relational/RBAC/graph/DAG rules (`Alloy 6`/`Z3`), or untrusted binary/wire parsers & `unsafe` memory loops (`Kani`/`CBMC` + fuzz) left at `tier: standard` instead of `tier: formal` or `tier: property`. Match the tool family to the failure mode (never use a pure algebraic proof alone to cover concurrent interleavings), and scope `tier: formal` to the tricky kernel even inside a `lean` track capability. |
 | **4. Lifecycle, fault & skew silence** | Missing behavior on restart mid-write, timeout, duplicate/reordered events, concurrent writers, partial failure, `N-1` version skew, or rollback. |
 | **5. Unmarked one-way doors & bloat** | Destructive/locking DDL, unversioned wire/Flash layouts, auth/crypto boundaries, or unnecessary DBs/daemons/dependencies where atomic OS files or existing primitives suffice (data-modeling and storage guidance). |
 | **6. Refuted premises & calculator fallacy** | Unverified SDK/OS/hardware claims, vendor self-benchmarks treated as fact, or clean arithmetic resting on unverified input rates or missing write/network amplification. |
 | **7. Non-EARS / untestable `REQ`s** | Ambiguous modals (`should`, `may`, `could`, `would`) inside normative `REQ`/`INV` clauses (`SP005`), actorless passives, praise words without units, or `REQ`/`INV` missing `Enforcement` + `Verification` (`SP006`, `SP012`). Use explicit `gate:<name>` / `type-system` / `config:<path>` / `ci-gate` / `linker-script` enforcement for non-code invariants (`SP008`). |
 | **8. Unicode, units & i18n (`Tier 0–3`)** | Byte-slicing UTF-8, missing `NFC`/`NFKC` normalization, float money, local wall-clock strings, or pulling heavyweight runtime i18n where `Tier 0`/`Tier 1` suffices. |
-| **9. Telemetry & GTM blind spots** | Blocking hot-path logs, flash wear, PII/secret coredump leaks (telemetry design guidance), or missing erasure/SPDX/store-review seams (go-to-market engineering requirements, Mode A). |
+| **9. Telemetry, regulatory, certification & GTM blind spots** | Blocking hot-path logs, flash wear, PII/secret coredump leaks (telemetry design guidance), or missing erasure, SPDX, store-review, accessibility (`WCAG`/`EAA`), regulatory/certification (`SOC 2`, `ISO 27001`, `HIPAA`, `PCI-DSS`, `FIPS 140-3`, `EU CRA`, `EU AI Act`, `FCC`/`CE`/`RED`, safety standards), or SDLC audit-evidence seams (go-to-market engineering requirements, Mode A). |
 | **10. Reviewability (`doc_lint.py`)** | Missing answer-first summary, `> 5`-column tables, branching `if/else` prose instead of tables, or technical-writing / diagram (Mermaid, Graphviz) guidance findings. |
 | **11. Trust boundaries, privilege split & input grammars** | Unmapped trust boundaries or abuse cases; monolithic process/DB privileges where untrusted parsers or workers need isolated least-privilege sandboxes/roles; custom authn/crypto/audit code instead of standardized security services; undocumented debug/admin commands; or loose parsers lacking strict input grammars (accepting duplicate keys/params or unknown fields). |
 | **12. Secure defaults & resilient update channels** | Default passwords or hardcoded keys, `0.0.0.0` admin/metrics binds, unlogged auth or config mutations, undocumented blast radius on security-weakening knobs, or silent insecure overrides without startup warnings/fail-closed refusal; self-updaters or dynamic rule/config channels missing monotonic anti-downgrade version floors, atomic Last-Known-Good (`LKG`) health-checked auto-revert, or overload load-shedding. |
 
 *Table 2: Separate missing codebase/literature facts (look them up yourself)
 from genuine trade-off forks (ask the user).*
+
+**Cost-vs-constraint check (lenses are risk detectors, not mandatory checklists):**
+Before turning any Lens finding (especially Lens 8 Unicode/i18n, Lens 9
+GTM/telemetry, or Lenses 11–12 hardening) into a normative `REQ-*`, check its
+implementation cost against `DEC-0001` and the product's CUJs. If satisfying a
+lens item conflicts with an existing constraint (such as a zero-dependency rule)
+or requires `> 1` slice of non-domain plumbing (for example hand-rolling Unicode
+UAX #15/#29 tables or crypto primitives), **never** add it silently: either
+record it as `Deferred / N/A` in `SPEC-0000` with a 1-line rationale, or present
+the concrete implementation cost to the user as an explicit trade-off fork.
 
 ---
 
@@ -153,6 +187,18 @@ Once the **frontier is empty**:
      secure-by-default loopback binds/audit logging, startup warning or
      fail-closed refusal on insecure overrides, and (for updaters/dynamic config)
      monotonic anti-downgrade floors, atomic `LKG` auto-revert, and load-shedding.
+   * **Identify and run specialized domain reviewers:** For high-risk domains
+     (security boundaries, tax/ledger, protocols, hardware/firmware safety,
+     privacy/store compliance), name any required specialist review gate
+     (`docs/agents/gates/<role>.md`, run on a heavy-tier model) in `design.md`
+     or `spec.md` during Grill so the `brake` node wires it before coding
+     starts. If `docs/agents/gates/<role>.md` files already exist with
+     `triggers:` matching `docs/specs/<cap>/**` (and `stages:` omitting
+     exclusions or including `spec-review`), run them cold on the drafted spec
+     and design before the approval checkpoint. `specctl.py` attaches matched
+     gates automatically on `spec` (`S-NNN`) and `review` (`R-NNN`) handoffs.
+     (Run specification, detailed design, and trade-off resolution on a heavy
+     model.)
    * Lint each drafted spec and fix its findings before review:
 
 ```bash
@@ -168,8 +214,8 @@ Once the **frontier is empty**:
    round instead of adding a round-trip. Wait for the user's yes (via
    [decision-desk.md](decision-desk.md) when an external decision desk is
    active).
-4. **Record that approval and verify** (one command per tool call, no env/shell
-   variables or interpreter prefixes). Accept each approved DEC first, since a
+4. **Record that approval and verify** (invoke `specctl.py` directly by its
+   literal resolved path). Accept each approved DEC first, since a
    spec governed by a `proposed` DEC cannot be approved:
 
 ```bash
@@ -197,3 +243,38 @@ Once the **frontier is empty**:
 5. **Hand off:** State `"fixpoint of shared understanding reached — frontier
    empty"` and route approved specs to the **inner loop**, which adds the
    approved Track 1 slices as DAG nodes without asking again.
+
+---
+
+## Drafting Standards (Loaded Only While Drafting or Grilling)
+
+**Unicode & i18n tier ladder:** Pick the lightest tier that meets known locale
+requirements (Table 3).
+
+| Tier | Scope | Mechanism |
+| --- | --- | --- |
+| **0 — Locale-neutral spine** *(mandatory default)* | Every product, even single-language | UTF-8 end to end, `NFC` at compare/store seams (`NFKC` casefold on identifiers), grapheme-safe truncation (`UAX #29`), BiDi isolation of interpolated names, `UTC` + IANA zone, integer minor units + ISO-4217, SI base units; format only at the presentation edge |
+| **1 — Static catalogs** | `2–N` LTR languages | Build-time compiled catalogs and plural rules (`MessageFormat 2`, `Fluent`, `gettext`, typed keys) + OS locale formatters; no runtime ICU blobs |
+| **2 — Multi-script & BiDi** | RTL, CJK/Indic, TUI/Wasm/embedded | Logical `start`/`end` layout and compact generated Unicode tables (`libgrapheme`, `unicode-width`, data-sliced `ICU4X`) |
+| **3 — Dynamic bundles** | Hot-swapped translations without redeploy | OTA locale bundles; only when that requirement exists |
+
+*Table 3: Tier 0 prevents one-way schema debt; each higher tier adds size and
+runtime cost.*
+
+**Pre-Code Validation & Secure-by-Default Matrix:** Apply proportionally to
+track:
+* **`Track 1: Lean`:** Invariants, Trust Boundaries, Strict Input Grammars,
+  Size/Timeout Bounds, Public Seam Contracts, and `Tier 0` UTF-8/UTC.
+* **`Track 2: Hardened`:** All Track 1 items plus full Abuse Cases & Privilege
+  Separation, Secure-by-Default Config (zero default passwords/hardcoded keys,
+  loopback admin binds, audit logging, documented blast radius + startup
+  warnings or fail-closed overrides), Resilient Update Channels (monotonic
+  anti-downgrade floors, atomic `LKG` auto-revert, load-shedding), Restart/Skew
+  Failure Modes, and `tier: formal` modeling where triggered.
+
+**Minimum writing bar (when no technical-writing skill is available):**
+answer-first summary; one topic per screen-sized section; a table instead of
+branching `if/else` prose; a lead-in sentence for each table, diagram, and code
+block; short code blocks with a language tag and no tabs; one claim per
+sentence with the acting component as subject; numbers with units instead of
+praise words; and zero `should`, `may`, `could`, or `would`.

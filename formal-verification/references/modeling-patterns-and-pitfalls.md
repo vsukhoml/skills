@@ -1,16 +1,18 @@
 # Modeling Real Systems, Taming State Explosion & Debugging Failures
 
 Load this reference when translating messy asynchronous, persistent, or
-concurrent systems into clean formal abstractions, when a model checker or SMT
-solver times out, or when analyzing a counterexample trace.
+concurrent systems into clean formal abstractions, when a model checker, SMT
+solver, or proof script hits a scaling cliff, or when analyzing a counterexample
+trace. For spec-authoring anti-echo/client-sufficiency checks, TCB isolation,
+and post-green boundary audits, load
+[spec-integrity-and-boundary-audits.md](spec-integrity-and-boundary-audits.md).
 
 ## Contents
 
 1. [Codebase Intake: Bug Archaeology, What to Hide & Correspondence Maps](#1-codebase-intake-bug-archaeology-what-to-hide--correspondence-maps)
 2. [Idiomatic Abstractions for Messy Systems](#2-idiomatic-abstractions-for-messy-systems)
-3. [Defeating State-Space Explosion & Solver Timeouts](#3-defeating-state-space-explosion--solver-timeouts)
+3. [Defeating State-Space Explosion, Solver Timeouts & Proof-Scaling Cliffs](#3-defeating-state-space-explosion-solver-timeouts--proof-scaling-cliffs)
 4. [Counterexample Forensics & Proof-Guided Optimization / Simplification](#4-counterexample-forensics--proof-guided-simplification)
-5. [Why "Verified" Systems Still Break: Real-World Seam Checklist](#5-why-verified-systems-still-break-real-world-seam-checklist)
 
 ---
 
@@ -19,6 +21,10 @@ solver times out, or when analyzing a counterexample trace.
 
 When extracting a formal model from an existing repository (`Intake Mode 2` or `3`):
 
+0. **Draft the Specification Body-Last:** Synthesize the initial `Pre`/`Post`
+   contract from `>= 2` non-body channels (docstrings/`# Safety` comments,
+   tests/callers, RFC/ABI specs) *before* reading the implementation body to
+   avoid encoding bugs into the spec (`spec-integrity-and-boundary-audits.md` §1).
 1. **Bug Archaeology (Find Where Bugs Cluster Before Modeling):**
    - Scan `git log` (`fix`, `race`, `deadlock`, `corrupt`, `lease`, `stale`,
      `panic`, `retry`) and open bug issues/PRs on core stateful modules.
@@ -131,18 +137,25 @@ When extracting a formal model from an existing repository (`Intake Mode 2` or `
 
 ---
 
-<a id="3-defeating-state-space-explosion--solver-timeouts"></a>
-## 3. Defeating State-Space Explosion & Solver Timeouts
+<a id="3-defeating-state-space-explosion-solver-timeouts--proof-scaling-cliffs"></a>
+## 3. Defeating State-Space Explosion, Solver Timeouts & Proof-Scaling Cliffs
 
 ### Small-Scope Discipline in Model Checkers (`TLC`, `Alloy`, `Loom`)
 Combinatorial state spaces grow as $|S_{\text{node}}|^N \times |M|^K$. Keep
 exhaustive models small and abstract:
 
-1. **Apply the Small-Scope Hypothesis:** Start with `2–3` nodes/threads, `1–2`
-   distinct data values (`Values = {v1, v2}`), `1–2` keys, and `2–3` epochs.
-   Industrial reports (for example, AWS's use of TLA+ on its storage and
-   replication protocols) found the subtle protocol bugs in configurations this
-   small, provided every action was exercised.
+1. **Apply the Small-Scope Hypothesis (and Pair with Fixed-Width Boundary Checks):**
+   Start with `2–3` nodes/threads, `1–2` distinct data values (`Values = {v1, v2}`),
+   `1–2` keys, and `2–3` epochs. Industrial reports (for example, AWS's use of
+   TLA+ on its storage and replication protocols) found subtle protocol bugs in
+   configurations this small, provided every action was exercised. **Warning:**
+   small-scope protocol BFS (`FUNDED = 4`) **never** catches fixed-width integer
+   boundary bugs—notably the `saturating_add` guard-bypass trap
+   (`a.saturating_add(b) > limit` evaluates `T::MAX > T::MAX == false` when
+   `limit == T::MAX`, bypassing the guard and overflowing `+` in debug or
+   silently wrapping in release; use `checked_add` or `b <= limit - a`). Always
+   pair small-scope protocol BFS with a `Z3`/`BitVec` check or explicit boundary
+   probe over `{0, 1, T::MAX - 1, T::MAX}` against real production code.
 2. **Exploit Data Independence:** If the protocol routes/commits payloads without
    inspecting their bytes, replace arbitrary byte arrays or JSON records with a
    2-element abstract constant set `{v1, v2}` (enough to detect lost updates,
@@ -193,13 +206,45 @@ When an SMT-backed proof hangs or fluctuates wildly on minor edits:
    quantifier again forever! *Fix:* Hide recursive/quantified definitions behind
    `opaque`, bound fuel, and instantiate explicitly in small helper lemmas.
 2. **Nonlinear arithmetic (`x * y`, `x / y`, `x % y` with both sides variable):**
-   Nonlinear integer arithmetic is undecidable in general. *Fix:* Factor bit/div/mul
-   identities into a self-contained lemma over primitive integers (or prove over
-   fixed-width `BitVec 64` with `bv_decide` / `Z3` bit-blasting).
+   Nonlinear integer arithmetic is undecidable in general, and SAT bit-blasting
+   (`bv_decide` / Z3 `BitVec 64`) times out on wide variable `*`/`/`/`%`
+   dividers (reserve `BitVec` bit-blasting for bitwise, shift, mask, and add/sub
+   goals). *Fix:* Lift wide variable `mul`/`div`/`mod` to `Nat` + `omega`
+   (`Lean 4`) or unbounded `Int` with an explicit overflow obligation (`Z3`), or
+   factor nonlinear identities into small standalone lemmas
+   (`by (nonlinear_arith)` in `Verus`).
 3. **Case-split explosion (`> 5` sequential `if`/`match` branches):** Break one
    monolithic 150-line function into smaller verified helpers with crisp
    `requires`/`ensures` contracts so VC size grows additively instead of
    multiplicatively ($2^k$ paths).
+
+### Escaping Interactive & WP Proof-Scaling Cliffs (`Lean 4`, `Dafny`, `Verus`)
+When direct symbolic execution, weakest-precondition (`WP`) simplification, or
+`simp` hits heartbeat/memory cliffs—especially on low-level loops, MIR, or
+vectorized code:
+
+1. **Quantitative anti-thrashing triggers:** Stop adding ad-hoc `simp` rules or
+   manual case splits as soon as **either** the proof-to-code ratio crosses
+   **`> 15:1` LOC** **or** **`2` focused attempts fail to shrink the remaining
+   goal** (and always stay within the `<= 3` retry cap per obstruction class).
+2. **Rollback before switching strategy:** Revert failed exploratory proof edits
+   cleanly (e.g., on a scratch branch) rather than piling lemmas onto a polluted
+   context, then switch **algebraic representation** instead of pushing harder
+   on the same tactic path.
+3. **Use the `Model + DomainProof` representation shift:**
+   - Separate a clean pure mathematical model $M$ from low-level imperative/MIR
+     execution: prove `ImplRefinesModel` once via WP/lifting, then prove
+     `Spec (M x)` purely mathematically over $M$.
+   - For `unsafe`, bit-twiddling, or SIMD fastpaths, prove equivalence or
+     refinement against a simple **scalar reference model** rather than
+     rewriting production code into slow "verifiable" shapes.
+   - Where available, reach for certificate/abstract-interpretation proof
+     libraries (e.g., interval/`tnum`/reduced-product PCC) rather than manual
+     per-instruction WP stepping.
+4. **Never silently edit specs or out-of-scope production code:** If a small
+   helper extraction or loop split in production code would make WP cleanly
+   separable, **propose** that refactor to the human explicitly—never weaken
+   frozen `Specs/` or modify out-of-scope source files unilaterally.
 
 ---
 
@@ -254,70 +299,3 @@ Validate one change at a time:
      invariants across verified callers, ship it (keeping `debug_assert!` where
      cheap) and run the saboteur gate to confirm the remaining protocol still
      catches violations.
-
----
-
-<a id="5-why-verified-systems-still-break-real-world-seam-checklist"></a>
-## 5. Why "Verified" Systems Still Break: Real-World Seam Checklist
-
-Even systems with machine-checked C and binary proofs suffer crashes and
-isolation bypasses when reality diverges from the formal model's boundary.
-`seL4`'s release notes are a good case study: most advisories hit unverified
-configurations, and some hit verified ones through assumptions outside the
-proofs (for example, cache maintenance on unmapped frames in 16.0.0; see
-<https://docs.sel4.systems/releases/sel4/16.0.0> and the
-[verified-configurations](https://docs.sel4.systems/projects/sel4/verified-configurations.html)
-page for what the proofs exclude). Run this checklist before signing off on any
-formal assurance claim:
-
-1. **Inventory omitted state (deny/trap by default):**
-   - *Failure pattern:* An information-flow or isolation proof models architectural
-     general-purpose registers and page tables, but omits debug registers, PMU
-     counters, FPU/vector control bits (`CPACR`, `FPEXC`), interrupt-controller
-     group registers (`GICv3`), or implementation-defined registers — letting an
-     unprivileged guest crash the host or interfere with sibling threads while
-     every theorem over modeled state still holds.
-   - *Check:* List every hardware register, OS handle, thread-local variable,
-     shared cache, or SQL session setting reachable from untrusted code that is
-     **absent** from $\Sigma$, and verify the boundary traps, scrubs, or resets
-     it unconditionally.
-2. **Audit entry/exit assembly, FFI shims, and compiler ABI assumptions:**
-   - *Failure pattern:* User code enters verified C code with x86 `RFLAGS.NT`
-     (Nested Task) or `RFLAGS.DF` (Direction Flag) set — violating both the C
-     compiler's implicit ABI assumption (`DF = 0` on function entry) and `IRET`
-     semantics (triple fault!) — or an assembler pseudo-mnemonic (`spsr` vs.
-     `spsr_fsxc`) restores only half a status word.
-   - *Check:* Inspect every line of entry/exit assembly, `unsafe` FFI wrapper,
-     and wire deserializer by hand and with fuzzers; explicitly scrub flags,
-     canonicalize addresses/lengths, and establish ABI invariants *before*
-     entering verified functions.
-3. **Verify `Init(s_0)` in startup/boot/migration code — never assume the loader did it:**
-   - *Failure pattern:* Proofs start after boot (`Init` assumed), while boot code
-     leaves hypervisor trap registers (`CPTR_EL2`, `HCPTR`) at whatever value the
-     bootloader chose, initializes only controller `0` of `N`, or hands partial
-     kernel-device MMIO pages to user space.
-   - *Check:* Programmatically write every assumed initial value during startup
-     and assert `ValidRep(s_0)` at runtime before enabling untrusted execution.
-4. **Stress-test idealized platform axioms on teardown and reuse paths:**
-   - *Failure pattern:* Abstract models treat `uint64_t` addresses as unconstrained
-     64-bit numbers (missing x86-64 non-canonical address faults in `WRMSR`/`SYSRET`),
-     abstract away split I-caches (`fence.i` missing on frame reallocation),
-     truncate 16-bit ASIDs to `uint8_t` or flush the current VMID instead of the
-     target VMID during TLB shootdowns, leave hardware virtual timers ticking
-     after deleting a VCPU (IRQ livelock!), or allow `Execute` without `Read` on
-     CPUs where execution discloses page contents.
-   - *Check:* Every `unmap`, `delete`, `revoke`, `reset`, and `context_switch`
-     operation must explicitly flush/stop **all** cached hardware/engine projections
-     (TLB by target ASID/VMID, I-cache, IOMMU/DMA IOTLB, pending timers/IRQs) and
-     validate hardware-specific domain constraints (canonical addresses, alignment,
-     physical window bounds).
-5. **Lock CI to the exact `#ifdef`, fastpath, SMP, and property matrix:**
-   - *Failure pattern:* `X64` is verified with `fastpath=OFF`, `SMP=OFF`,
-     `VT-x=OFF`, and proves C functional correctness without confidentiality —
-     yet users deploy `X64` with `fastpath=ON` or `SMP=ON` (hitting unverified
-     ASID-revocation bypasses and SMP TLS races) assuming "verified kernel"
-     covers every CMake flag.
-   - *Check:* Maintain an explicit table mapping **each build configuration** to
-     the exact theorems proved on that build; require full sanitizer, fuzzing,
-     and concurrency testing on every unverified `#ifdef`, fastpath, and
-     multi-core path.

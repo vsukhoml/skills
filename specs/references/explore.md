@@ -47,8 +47,14 @@ drifted codebase.*
    * Compare **at least 2 distinct designs** (plus `"No change"` when viable) in
      a framed table (`<= 5` columns) across latency/memory bounds, operational
      cost, reversal cost, and the **concrete disqualifier** per option.
-   * Flag whether the capability needs `tier: formal` modeling (`Quint`/`TLA+`,
-     `Alloy 6`, `Z3`, `Lean 4`, `Kani`) before coding.
+   * Flag whether a capability's core kernel needs `tier: formal` modeling before
+     coding, matching tool family to failure mode: `Quint`/`TLA+` for
+     concurrency, distributed protocols, and crash-recovery interleavings;
+     `Lean 4`/`Dafny`/`Verus` for complex algorithms, bit/fixed-point math, and
+     non-trivial data structures (trees, indexes, ring buffers, CRDTs,
+     automata); `Alloy 6`/`Z3` for relational/RBAC/graph/scheduling rules; and
+     `Kani`/`CBMC` (+ fuzzing) for untrusted binary/wire parsers and `unsafe`
+     loops.
    * Draw a framed Mermaid diagram (`<= 9` nodes, one relation type) when
      component boundaries or state transitions clarify the trade-off.
 4. **Spot empirical unknowns (Track 0 Spike escape hatch):** If an option's

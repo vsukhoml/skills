@@ -4,7 +4,7 @@ description: >-
   Go-to-market engineering requirements: privacy and AI-data policy,
   licensing, SLOs, compliance, App Store and Google Play submission. Use when
   scoping commercial requirements or store listings.
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # SPECS Go-To-Market, Compliance & Marketplace Synthesis (`specs-gtm`)
@@ -84,6 +84,15 @@ Scope table:
    deletion URL (Google Play), Sign in with Apple when offering third-party
    login on iOS (`4.8`), and a billing adapter for the store's in-app purchase
    API with server-side entitlement checks and purchase restore.
+4. **Regulatory & certification one-way doors (when applicable):** Identify
+   early any binding regime that locks architecture — e.g., `FIPS 140-3`
+   validated crypto, `EU CRA` / `NIST SSDF` (SBOM + signed updates + zero
+   default passwords), `EU AI Act` (risk tier, human oversight, disclosure),
+   `FCC`/`CE`/`EU RED (EN 18031)` hardware/RF locks & secure boot, safety
+   standards (`IEC 62304`, `ISO 26262`, `IEC 62443`), or accessibility law
+   (`WCAG 2.2 AA`/`EAA`) — and link target certifications to SDLC evidence
+   artifacts (SBOM/VEX, signed provenance, `REQ -> test -> coverage`
+   traceability, and `DECISIONS.md` approvals).
 
 Write each seam as a `REQ`/`INV` in `SPEC-0000`, with declarative `Enforcement:
 gate:<name> | config:<path> | ci-gate` where no code enforces it, and record the

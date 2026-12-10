@@ -176,7 +176,10 @@ _COVERAGE_FILES: Final[Mapping[str, str]] = {
     "internal/billing/round_test.go": (
         "package billing\n\n// Covers REQ-billing-0002 by test only; hardened needs a source trace too.\n"
     ),
-    "src/billing/ledger.py": "# Governing: REQ-billing-0001, INV-billing-0001\n",
+    "src/billing/ledger.py": (
+        "# Governing: REQ-billing-0001, INV-billing-0001\n"
+        'fixture = "// Governing: REQ-billing-0002"\n'
+    ),
     "src/auth/revoke.py": '"""Cites REQ-auth-0003 outside any test, which covers nothing."""\n',
 }
 

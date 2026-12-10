@@ -4,7 +4,7 @@ description: >-
   Multi-axis code review with parallel subagents: correctness, security, spec
   conformance, and design. Use when reviewing a diff, commit, branch, or pull
   request, or as a pre-merge gate.
-last_updated: 2026-12-06
+last_updated: 2026-12-08
 ---
 
 # Multi-Axis Cold-Diff Code Review (`code-review`)
@@ -49,7 +49,9 @@ errors that deterministic checks catch in seconds:
 
 * Inspect `AGENTS.md` / `CLAUDE.md` or the project's build/task configuration
   for its deterministic gate command (e.g., `check-gates` running compilation/
-  types, linter, module-boundary checks, and golden tests).
+  types, linter, module-boundary checks, and golden tests; for an SDD `R-NNN`
+  closeout, run `specctl.py gates <R-NNN> --gate-profile full --root .` so
+  formal proof gates and toolchain/sandbox issues fail fast).
 * When reviewing a local working tree or branch and the command runs locally
   without external side effects, execute it first and record its exit status and
   any failures under `## Structural Gates`.
@@ -75,8 +77,10 @@ do not exist):
      `.claude/agents/`, deduplicating by `name` when `.claude/agents/<name>.md`
      wraps `docs/agents/gates/<name>.md`).
    * Match each gate's `triggers` path globs (or documented scope) against
-     `CHANGED_FILES`. Every matched gate (for example `cpa-tax-reviewer` when
-     `src/tax/**` changed) runs as its own parallel specialist axis!
+     `CHANGED_FILES`, skipping gates whose optional `stages:` field restricts
+     them to `spec-review` only. Every matched gate (for example
+     `cpa-tax-reviewer` when `src/tax/**` changed) runs as its own parallel
+     specialist axis!
 
 ---
 
@@ -90,7 +94,18 @@ Otherwise, spawn **fresh-context read-only subagents in parallel** so no axis
 pollutes another. Pass **lean context pointers** (the exact git diff command,
 `CHANGED_FILES`, and relevant doc paths), instructing every subagent to **read
 full modified files** because diff hunks in isolation hide broken callers and
-surrounding invariants:
+surrounding invariants.
+
+**Model tiering:** General axes (1–3) may run on a light/worker model first to
+clear routine defects cheaply, **but a light-model pass alone never approves a
+closeout review (`R-NNN`), a pre-merge gate, or any diff authored by a
+light/worker model**. Once routine issues are clean, always run a heavy-tier
+confirmation pass for subtle invariants, security boundaries, and design
+regressions, and always run matched specialized domain gates (Axis 4..N) on a
+heavy-tier model. Where the harness supports per-subagent model selection, pin
+the confirmation and specialist passes to the heavy tier (or inherit from a
+heavy coordinator); where it does not, run the confirmation pass directly in a
+heavy-tier reviewer session.
 
 ### Axis 1: Correctness, Security & Test Integrity (Always Runs)
 * **Prompt focus:** Audit `CHANGED_FILES` (reading full files) using the Bug,
@@ -128,6 +143,12 @@ surrounding invariants:
   [references/smell-and-bug-catalog.md](references/smell-and-bug-catalog.md).
   * **Repo overrides baseline:** Documented repo conventions always win; skip
     anything linters/formatters already enforce.
+  * **Language & surface checklists (heavy pass):** Walk the `coding`
+    Red-Team Review Checklist for every language in the diff, and check `ui`
+    (for CLI/TUI/screen diffs), `web-hardening` (for HTTP routes/headers/CSP),
+    or `api-design` (for public API changes) whenever those surfaces changed
+    and are not already covered by a matched `docs/agents/gates/<role>.md`
+    specialist gate.
   * **Comments & contracts:** Apply the comment and docstring review checklist
     from the code readability and comment review guidance, when available, to
     changed comments and public docstrings (contradictory comments are

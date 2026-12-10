@@ -46,6 +46,26 @@ deterministically (Table 1):
 
 ### 2. Map Domain Failure Modes to Structural Brakes
 
+**Respect project-specific policy first:** Derive mechanisms from `DEC-0001`,
+`SPEC-0000`, and the product's actual security, privacy, supply-chain, and
+maintenance constraints — never impose one-size-fits-all tooling. When external
+packages and dev-tools are approved, reach for proven ecosystem linters/SAST/SCA
+(`ruff`, `golangci-lint`, `semgrep`, `ast-grep`, `cargo-deny`, `syft`); when
+security, privacy, or minimal-maintenance policy restricts dependencies, enforce
+the same invariants with **Tier 1 domain newtypes** and **Tier 2 zero-dependency
+stdlib AST tests** (Go `go/ast`, Python `ast`, Rust `clippy.toml`).
+
+* **Invariant & Trust-Boundary -> Brake Matrix:** Walk every `INV-*` in
+  `spec.md` and every row of `design.md`'s Trust-Boundary table and map each one
+  to a Tier 1 (newtype/visibility) or Tier 2 (AST/banned-sink/script) check.
+  Explicitly note any row that genuinely requires Tier 4 (cold-diff specialist
+  review) instead of silently dropping it to prose.
+* **Single vetted security-primitive seams:** For recurring trust-boundary
+  operations (confined file reads, strict untrusted JSON/wire decoding, secret
+  redaction, NFC normalization), define **one vetted helper or taint newtype**
+  (e.g., `ReadRegularBounded`, `StrictDecodeJSON`, `RedactedText`, `NFCText`)
+  and ban raw stdlib calls (`os.Open`, `json.Unmarshal`, raw `bufio.Scanner`)
+  outside it via a Tier 2 AST/linter rule.
 * **Module seam drift:** Enforce `DEC-NNNN` / `design.md` boundaries so callers
   and tests import only public module entry points (Go `internal/`, Rust/Kotlin/
   Swift visibility, C/C++ header split, or import linters like `tach` /
@@ -55,9 +75,16 @@ deterministically (Table 1):
   raw PII/secret dumps (telemetry design guidance), denied SPDX/ML-weight
   licenses, locking SQL migrations, or unaligned mobile `.so` binaries
   (go-to-market engineering requirements).
-* **Coverage & anti-tautology floor:** Wire branch/line coverage enforcement in
-  `docs/gates.json` (e.g., `>= 85–90%` on domain modules) paired with immutable
-  `tests/golden/` vectors citing external sources.
+* **Fast self-consistency & anti-tautology checks (`commands.fast`, `< 1 s`):**
+  Run structural AST tests on **every slice** (not only at closeout): banned
+  unsafe sinks, `GLOSSARY.md` `Avoid:` term scans on exported APIs, CLI help vs
+  subcommand parity, doc-comment prefixes, and fuzz/property anti-tautology
+  (flagging `Fuzz*` functions that discard return values or assert zero
+  round-trip invariants).
+* **Coverage & anti-tautology floor (`commands.coverage`):** Wire branch/line
+  coverage enforcement in `docs/gates.json` (e.g., `>= 80–90%` on domain
+  modules, via native coverage flags or a small stdlib wrapper script) paired
+  with immutable `tests/golden/` vectors citing external sources.
 * **Baseline SAST, secret & VEX-SCA gates + structured evidence:** Wire fast
   secret detection, targeted AST/SAST security rules, and lockfile/SBOM
   vulnerability checks (honoring only non-expired CI-checked OpenVEX waivers)
@@ -82,7 +109,11 @@ deterministically (Table 1):
 Present a compact proposal table (`Risk | Tier | Mechanism | Speed`) and confirm
 any new dev-tool installs with the user before mutating files, then execute:
 
-1. **Populate `docs/gates.json`** (`"enforce_on_done": true`,
+1. **Create project scripts & populate `docs/gates.json`:** Abstract common
+   build, test, smoke, deploy, and hardware command sequences into
+   self-contained `scripts/` entrypoints (protecting privileged deploy/flash
+   wrappers in `escalate.paths` and keeping secrets/devices outside the agent
+   sandbox), then wire `docs/gates.json` (`"enforce_on_done": true`,
    `"verify_specs": true`, `"slice_gate_profile": "fast"` so `code` slices run
    `fast` + `lint` + `typecheck` while `review` `R-NNN` runs the full suite,
    `"worktree_setup"` — adding decision-desk hooks per the outer loop's

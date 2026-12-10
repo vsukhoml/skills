@@ -10,10 +10,35 @@ your worktree and one command. Run that command first. It prints your handoff:
 what must hold, which files you can change, when you are done, how to commit,
 and what to reply. It also names the project's stack rules file, if any.
 
-Fetch more context only when the work needs it.
+Fetch more context only when the work needs it. When the handoff names
+`docs/agents/implementer.md` (or path-scoped files under
+`docs/agents/implementer/`), use them as your baseline and load full `coding`
+guides, specialist skills (`ui`, `web-hardening`, `api-design`), or full
+`spec.md` only when a trigger there fires or a cited `INV`/`ASM` requires it.
 
 How you do the work is up to you, but the handoff's scope, commit, and reply
 rules are fixed. `slice-check` rejects a slice that edits files other slices
-hold, or spec files the handoff does not open to you. Your reply ends your
-task, unless a stop hook sends you back because the gates fail or work is
-uncommitted.
+hold, touches spec files outside scope, or introduces lint/type suppressions,
+skipped tests, or deleted tests without approval.
+
+Before editing code, check feasibility against active decisions and the slice
+line budget: if the slice requires a banned dependency, hand-rolling `> 150`
+lines of non-domain plumbing/tables, or clearly exceeds the effective SLOC
+budget (production code + discounted test code; comments/blanks excluded), stop
+immediately and reply with `Outcome: SPLIT` or `Outcome: ESCALATE_SPEC` — never
+compress code or strip tests/comments to fit. Mid-flight, before starting a
+second major file or subsystem, check your committed and unstaged diff against
+the handoff's effective SLOC budget; once a coherent green commit reaches
+~80–100% of that budget, commit it and return `Outcome: SPLIT` with the
+remaining scope instead of growing to 1.5–2× the budget. Never repeat the same failing edit/test hypothesis
+twice: pivot strategy after 2 identical failures, and stop with
+`Outcome: ESCALATE_STUCK` (and a compact failure digest) if you are not ready to
+commit after ~35 tool calls or 2 failed rework cycles. Always begin your reply
+with `Node: <ID>` and line 2
+`Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK`.
+On any `ESCALATE_*` outcome, make your message high signal-to-noise and
+self-explanatory for fast human review: state the problem in plain English with
+minimal cross-references or code jargon, concisely expand any requirement or
+node IDs inline, and include 2–3 concrete options with pros, cons, and a
+`(Recommended)` choice when a decision is needed. Your reply ends your task,
+unless a stop hook sends you back because the gates fail or work is uncommitted.

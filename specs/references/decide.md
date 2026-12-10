@@ -19,8 +19,16 @@ refuted `ASM-*`, scope cut) or a 3-gate architectural choice is made. Edits to
 none: git history and the Grill summary already record them, and every extra
 entry is noise that `brief` has to filter out.
 
+**One cohesive decision per `DEC-NNNN` (no mega-DECs):** Never bundle unrelated
+topics (for example CLI flags, Unicode normalization, GTM policy, and telemetry)
+into one catch-all alignment DEC. Mega-DECs widen `--impacts` across unrelated
+`done` nodes and stall the whole DAG behind `suspect` cascades. Split
+independent changes into separate Tier-1 DECs with narrow `--impacts` lists.
+
 Every decision receives a sequential `DEC-NNNN` ID. `DEC-0001` is always the
-**Foundational Blueprint** (stack, language, build, and repo conventions).
+**Foundational Blueprint** (stack, language, hermetic build/script contract,
+sandboxing profile when applicable per
+[sandboxing-and-scripts.md](sandboxing-and-scripts.md), and repo conventions).
 `specctl.py init` scaffolds it as a `proposed` Tier-1 stack note of a few lines;
 `init --track hardened` scaffolds a Tier-2 entry with a MADR stub instead, which
 gets the Tier-2 research and council below. Explore/Grill fill it in before the

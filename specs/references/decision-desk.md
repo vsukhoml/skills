@@ -118,9 +118,10 @@ without a desk. Relay only the operator's own words, given in chat, with
 `helmdesk relay`.
 
 **Escalated slices.** When `slice-check` blocks a slice on a rule in the
-`escalate` block of `gates.json`, put the findings to the desk with `key`
-`esc:<ID>` and options `approve` and `reject`. Once the operator answers, record
-it:
+`escalate` block of `gates.json` (or an anti-cheat check for a lint/type
+suppression, skipped test, or deleted test), put the findings to the desk with
+`key` `esc:<ID>` and options `approve` and `reject`. Once the operator answers,
+record it:
 
 ```bash
 <specs-dir>/scripts/specctl.py slice-check T-005 --base main --head slice/T-005 --approve-escalations "operator approved" --desk-item Q14 --root .
@@ -128,6 +129,31 @@ it:
 
 Only an `operator` or `relayed` answer approves. While `HELMDESK_AGENT` is set,
 `--approve-escalations` refuses to run without `--desk-item`.
+
+**Slice `Outcome:` routing on helmdesk.** Every `slice-implementer` reply
+starts with `Node: <ID>` and `Outcome: <TOKEN>`. Map each outcome cleanly so
+the operator only sees genuine escalations:
+
+- **`READY`:** Run `specctl.py land <ID>` (policy/anti-cheat escalations route
+  via `esc:<ID>` above).
+- **`SPLIT`:** Land or preserve bounded commits and split the rest via `dag-add`
+  — no operator interrupt.
+- **`ESCALATE_SPEC`:** Strictly non-observable mechanical clarification only
+  (never self-decide externally observable behavior), or
+  `transition <ID> blocked --disputed <IDs>` -> `dec:<DEC-ID>` / `realign_spec`
+  (council allowed for Tier 1; operator required for Tier 2).
+- **`ESCALATE_SCOPE`:** Wait for the holding `dag:<ID>` claim to release, or
+  run `helmdesk issue claim dag:<ID> --escalate` for an operator `issue_ruling`.
+- **`ESCALATE_STUCK`:** If the slice ran on a light/worker model, re-dispatch
+  to a heavy model first with the worktree + compact failure digest; after 3
+  unprogressed strikes, call `helmdesk escalate` on `dag:<ID>` with a 1-line
+  impasse summary for an operator `issue_ruling`.
+
+**Escalation writing bar (all `ESCALATE_*` & `esc:<ID>` cards):** Optimize every
+operator-facing message for fast human review — high signal-to-noise, plain
+English, minimal cross-references or code names, every numeric/requirement/node
+ID expanded concisely inline, and 2–3 concrete options with pros, cons, and a
+`(Recommended)` default so the operator can decide without opening files.
 
 ## 5. Claiming and Finishing Slices (Inner Loop)
 

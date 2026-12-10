@@ -47,15 +47,20 @@ skill lookups.
      vendor/lockfile diffs showing suspicious install hooks, obfuscated payloads,
      unvetted ownership transfers, or **context-of-use escalation** (exposing an
      internal-only library directly to untrusted network/file inputs).
-4. **Test Integrity (`BLOCKING` / `WARNING`):**
+4. **Test Integrity & Anti-Cheating (`BLOCKING` / `WARNING`):**
    * New non-trivial branches or bug fixes shipped with zero behavioral seam
-     test, config/auth defaults tested only under permissive test overrides
-     (never exercising the unmodified shipped default config), or 3rd-party
+     test, persistence/IPC/auth/CLI surfaces covered only by in-memory mocks
+     with zero real integration or shipped-default smoke tests, or 3rd-party
      library/SDK integrations lacking malformed-input, timeout, and failure-path
      tests.
-   * **Tautological assertions:** test recomputes `expected` with the same
-     formula/helper as the implementation instead of asserting independent
-     worked literals, golden fixtures, or invariants.
+   * **Tautological, hollow, or weakened assertions:** test recomputes
+     `expected` with the same formula/helper as the implementation, weakens an
+     existing assertion to pass, checks only `err == nil` / `len > 0` instead
+     of the exact spec outcome/error code, or writes a `Fuzz*`/property test
+     that discards return values with zero invariant checks.
+   * **Test-mode hooks & overfitting:** production code branches on
+     `testing.Testing()`, `NODE_ENV === "test"`, `PYTEST_CURRENT_TEST`, or
+     hardcodes test-fixture inputs to pass tests.
    * **Brittle internal coupling:** test mocks internal collaborators or peeks
      at private state/tables instead of exercising the public module interface.
 

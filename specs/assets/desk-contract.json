@@ -217,7 +217,7 @@
         "docs/specs/billing/spec.md": "---\nid: SPEC-0002\ncapability: billing\nstatus: approved\ntier: standard\n---\n\n# Spec: Invoices\n\nInvoices for metered use.\n\n## Requirements\n\n### REQ-billing-0001: Total invoice lines\n\nAn invoice total must equal the sum of its lines.\n\n### REQ-billing-0002: Round once\n\nAn invoice must round only its total.\n\n### REQ-billing-0003: Typed amounts\n\nAmounts must never mix currencies.\n\n- **Enforcement:** type-system rejects mixed currencies.\n- **Verification:** ci-gate runs the type checker.\n\n## Invariants\n\n### INV-billing-0001: Lines are immutable\n\nAn issued invoice never changes its lines.\n",
         "tests/test_auth.py": "\"\"\"Cites REQ-auth-0001, REQ-billing-0001, and INV-billing-0001.\"\"\"\n\n\ndef test_tokens_are_signed() -> None:\n    assert True\n",
         "internal/billing/round_test.go": "package billing\n\n// Covers REQ-billing-0002 by test only; hardened needs a source trace too.\n",
-        "src/billing/ledger.py": "# Governing: REQ-billing-0001, INV-billing-0001\n",
+        "src/billing/ledger.py": "# Governing: REQ-billing-0001, INV-billing-0001\nfixture = \"// Governing: REQ-billing-0002\"\n",
         "src/auth/revoke.py": "\"\"\"Cites REQ-auth-0003 outside any test, which covers nothing.\"\"\"\n"
       },
       "expect": {

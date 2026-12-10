@@ -5,7 +5,7 @@ Running parallel subagents in shared working trees corrupts `.git/index` and
 files into linters, or stalls reinstalling dependencies. Prepare repository
 mechanics progressively at the exact stage that requires them.
 
-Check readiness before advancing stages (direct execution, zero variables or chaining):
+Check readiness before advancing stages (direct execution):
 
 ```bash
 <specs-dir>/scripts/specctl.py repo-check --stage worktree --root . --json
@@ -100,14 +100,21 @@ three isolation rules:
 
 When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
 
-1. **Confirm readiness, then claim the wave:** Check that `repo-check --stage
-   worktree` reports `ready`, then claim. The JSON names each node's `branch`,
-   `worktree`, and `prompt`, and the `base` SHA to cut from:
+1. **Confirm readiness, claim the wave, and create worktrees in one call:**
+   Check that `repo-check --stage worktree` reports `ready`, then claim with
+   `--create-worktrees` so `specctl.py` creates `.worktrees/<ID>` on
+   `slice/<ID>` from `base` (honoring any `max_parallel_slices` WIP cap in
+   `docs/gates.json`) and runs `worktree_setup` automatically (when the
+   sandbox mounts `.git` read-only, run git-mutating commands — `claim
+   --create-worktrees`, `land`, `git worktree`, and `git commit` — with
+   git-write permission on the first try so `claim` does not have to roll back
+   and retry):
    ```bash
-   <specs-dir>/scripts/specctl.py claim --wave --kind code --root . --json
+   <specs-dir>/scripts/specctl.py claim --wave --kind code --create-worktrees --root . --json
    ```
-2. **Cut one worktree per node** from that literal `<BASE_SHA>` (paste the
-   value; no shell `$BASE_SHA` variable), then run `worktree_setup` inside it:
+2. **Manual worktree fallback (only when omitting `--create-worktrees`):** Cut
+   one worktree per node from the literal `<BASE_SHA>` (paste the value; no
+   shell `$BASE_SHA` variable), then run `worktree_setup` inside it:
    ```bash
    git worktree add .worktrees/T-001 -b slice/T-001 <BASE_SHA>
    ```
@@ -119,13 +126,27 @@ When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
    the coordinator never reads or copies it. Add nothing but the
    `worktree_setup` command if the worktree still needs it. Never paste specs,
    `DECISIONS.md`, or the brief into the prompt. Install the implementer
-   definition first (§6).
-4. **Check, integrate, and record on the integration branch:**
-   For each completed slice:
-   * Rebase the slice onto the integration tip inside its worktree:
-     ```bash
-     git -C .worktrees/T-001 rebase main
-     ```
+   definition first (§6). Where your harness supports one-shot watchdog timers
+   (e.g., AGY `schedule` with `DurationSeconds: 600`, `TimerCondition: "any"`),
+   set a `10`-minute watchdog while waiting on subagents so a stalled or looping
+   worker wakes the coordinator to inspect its worktree, report status, or
+   split/abort the slice instead of leaving the session silently idle.
+4. **Land each completed slice in one call (rebase, check, gate, merge,
+   transition, cleanup):**
+   ```bash
+   <specs-dir>/scripts/specctl.py land T-001 --root .
+   ```
+   `land` rebases `slice/T-001` onto the current integration branch (aborting
+   cleanly on conflict), runs `slice-check --run-gates` in `.worktrees/T-001`,
+   fast-forward merges onto the integration branch, runs `transition T-001 done`
+   (reusing the gate pass and releasing any desk claim), and removes
+   `.worktrees/T-001` and `slice/T-001`. Pass `--approve-escalations "<words>"`
+   (plus `--desk-item Q<n>` under helmdesk) to record escalation approvals in
+   the same call, or `--keep-worktree` to retain the worktree.
+
+   When diagnosing a blocked slice manually, run the individual steps instead:
+   * Rebase the slice onto the integration tip inside its worktree (`git -C
+     .worktrees/T-001 rebase main`).
    * From the integration checkout, check the slice and run its gates in the
      worktree. The gates run only in a clean worktree at `slice/T-001` that
      contains the integration tip. The tested commit is then the one that
@@ -140,13 +161,9 @@ When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
      re-queued the node. Commit author times survive a rebase, so a rebase
      alone does not clear it.
    * Fast-forward the integration branch with `git merge --ff-only
-     slice/T-001`.
-   * Run `<specs-dir>/scripts/specctl.py transition T-001 done --run-gates --root .`
-     on the integration branch. When HEAD is the commit `slice-check` tested,
-     and nothing but `dag.jsonl` differs, it reuses that pass instead of
-     running the gates again. Leaving `in_progress` ends the claim, in
-     `dag.jsonl` and on a bound desk, so the next `claim` can take the files
-     it held.
+     slice/T-001` and run `<specs-dir>/scripts/specctl.py transition T-001 done
+     --run-gates --root .` (which reuses the `slice-check` gate pass when HEAD
+     matches and only `dag.jsonl` differs).
 
    `slice-check` keeps gate results and approvals in
    `.git/specctl/slices/<ID>.json`, outside every working tree. `transition`
@@ -171,6 +188,15 @@ When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
      a new one.
 
    Run `git worktree prune` if an interrupted session left stale metadata.
+6. **Resuming after an accidental interruption:** `specctl.py repo-check --stage
+   worktree --root . --json` (and `status --json`) surfaces interrupted
+   `rebase`/`merge` states, `slice/<ID>` branches already merged into `HEAD`
+   (interrupted mid-`land`), orphaned `.worktrees/<ID>` folders, leftover
+   branches, and stale claims (`>= 2h`). Follow the **Interruption & crash
+   recovery** sequence in `dev-loop` `SKILL.md`: abort any half-finished rebase/
+   merge, finish already-merged transitions, land clean passing worktrees via
+   `land <ID>`, resume partial worktrees in place with a fresh worker, or
+   release empty claims via `transition <ID> pending`.
 
 ---
 

@@ -105,9 +105,8 @@ Script                    | Checks                                   | Run on
 deliver.*
 
 Run each script directly by its literal resolved path, as in
-`<skill-dir>/scripts/doc_lint.py draft.md`. Each script starts with
-`#!/usr/bin/env -S python3 -P -B`. Issue one command per tool call, with no
-`python3` prefix, no `VAR=val` or shell variables, and no `cd`, `&&`, `;`, or
-`|` chaining. Wrap intentional counterexamples between
+`<skill-dir>/scripts/doc_lint.py draft.md` (each script starts with
+`#!/usr/bin/env -S python3 -P -B`; no `python3` prefix or shell variables).
+Wrap intentional counterexamples between
 `<!-- doc-lint: off -->` and `<!-- doc-lint: on -->` (or the `diagram-lint`
 pair).

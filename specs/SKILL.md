@@ -4,7 +4,7 @@ description: >-
   Spec-driven development (SDD) outer loop: explore options, audit doc gaps,
   grill specs, log decisions, re-align specs. Use before coding or when
   requirements change. Not for coding (use the SDD inner loop).
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Specification-Driven Engineering (`specs`)
@@ -55,7 +55,10 @@ frontmatter) in `SPEC-0000` so effort follows reversal cost (Table 2):
 | **Track 2: Hardened Core** | Irreversible one-way doors: storage/wire formats, auth/crypto, money/tax, concurrency/protocols, regulated/store compliance | Full 12-Lens Grill, `design.md`, `tier: formal`/`property`, go-to-market Day-0 seams (privacy, licensing, store submission), telemetry budgets (logging, crash reporting), Tier-2 MADR + Council (`DEC-0001` too, via `init --track hardened`) | Full 5-Tier Pyramid + public-seam `Governing:` comments + cold-diff domain gates + `R-NNN` closeout + `verify --strict` |
 
 *Table 2: Spend 90% of formal rigor on the 10–20% of code that carries high
-reversal, safety, security, or compliance risk.*
+reversal, safety, security, or compliance risk. Assign `track: hardened` per
+capability — never repo-wide by default: keep irreversible cores (storage/wire
+formats, auth/crypto/sandboxes, money/regulated logic) on Track 2, and keep
+CLI views, indexers, and reversible glue capabilities on Track 1 (`lean`).*
 
 **Track 1 fast lane:** draft the spec, get one user approval for the spec, any
 DEC it needs, and its `1–4` planned slices together, then code. A change that
@@ -71,24 +74,15 @@ docstrings, `Governing:` tags).
 
 ---
 
-## Prescribed Script Invocation Contract (Direct Execution, Zero Variables)
+## Prescribed Script Invocation Contract (Direct Execution)
 
 Every bundled script under `scripts/` is executable (`chmod +x`) with
-`#!/usr/bin/env -S python3 -P -B` baked into its shebang. To match permission
-allowlists reliably in Antigravity and Claude Code, obey all three rules:
-
-1. **Execute the literal resolved script path directly as `argv[0]`:** Substitute
-   the concrete absolute path of this skill directory (for example,
-   `/home/<user>/.gemini/config/skills/specs/scripts/specctl.py ...`) — **never**
-   prepend `python3`, `/usr/bin/python3`, `uv run`, or `bash`.
-2. **Zero environment or shell variables:** **Never** prepend `VAR=val`
-   (`PYTHONSAFEPATH=1`, `PYTHONPATH=...`) and **never** use shell variables
-   (`$SKILL_DIR`, `${t}`) in the command string — variables break permission
-   matching.
-3. **Zero shell chaining:** Run **one** command per tool call. Never prepend
-   `cd <dir> &&`, and never use `&&`, `||`, `;`, `|`, loops, or redirections
-   (`2>&1`, `>`). Pass `--root <repo-path>` and issue parallel tool calls when
-   running multiple read-only checks.
+`#!/usr/bin/env -S python3 -P -B` baked into its shebang. Invoke bundled
+scripts directly by their literal resolved path as `argv[0]` (for example,
+`/home/<user>/.gemini/config/skills/specs/scripts/specctl.py ...`) — never
+prepend `python3`, `/usr/bin/python3`, `uv run`, or `bash`, and avoid shell
+variables (`$SKILL_DIR`, `${t}`) in the path. Pass `--root <repo-path>` when
+targeting another directory.
 
 Common direct invocations (`<specs-dir>` = literal resolved path to `specs/`).
 Start every session with `status`: its `next` field names the skill, action,
@@ -157,9 +151,13 @@ docs/
 
 1. **Capability-Scoped Living Specs Anchored to Product Delivery:**
    * Anchor `SPEC-0000` (`docs/specs/00-product/spec.md`) to **1–3 Critical User
-     Journeys (CUJs)**, a **Milestone 0 (`m0`) walking skeleton**, and an
+     Journeys (CUJs)**, a **Milestone 0 (`m0`) walking skeleton**, an
      **explicit Deferred Scope table** (naming the Day-0 reversible seam kept
-     open) so delivery builds end-to-end value before horizontal polish.
+     open), and a **hermetic build & test contract** (pinned toolchains, locked
+     dependencies, and reproducible offline builds/tests with no ambient host
+     state). Where applicable (untrusted inputs, subprocesses, plugins, or
+     autonomous agent workers), define the **OS/container sandboxing boundary**
+     in `SPEC-0000` / `DEC-0001`.
    * Organize `docs/specs/` by **permanent bounded capability** (`~5–20` files),
      never chronological feature tickets.
    * Every `spec.md` states **only** present-tense truth. Historical triggers,
@@ -211,95 +209,43 @@ docs/
 
 ## Document Quality & Reviewability Standard
 
-Every `spec.md`, `design.md`, and Tier-2 MADR under `docs/` is a technical
-document people read to make a decision. The `specctl.py` templates already
-give a spec its structure, so for a spec run only `doc_lint.py` (from the
-technical-writing guidance, which owns the measurable size limits). Load the
-full technical-writing guidance (plain English, doc lint rules) to fix its
-findings, or to write a `design.md`, a Tier-2 MADR, or any document without a
-template. Load the diagram guidance (Mermaid, Graphviz) only when adding a
-diagram. These rules apply in addition:
+Every `spec.md`, `design.md`, and Tier-2 MADR under `docs/` is a decision
+document. Run `doc_lint.py` on every drafted or revised artifact before human
+review (load technical-writing guidance to fix findings or author non-templated
+docs, and diagram guidance when adding diagrams):
 
-* **Depth by reversal cost:** A reversible change inside one capability gets a
-  compact spec edit. Mark every one-way step (destructive migration, public or
-  wire format, auth/crypto boundary, deletion of data with no other copy — not
-  scheduled retention) and give it full contracts, lifecycle coverage, and
-  alternatives.
-* **One home per fact:** Each requirement, number, and failure chain lives in
-  one place. Never copy requirements into `design.md` or a MADR; point to
-  `Name (REQ-<cap>-NNNN)`. Keep changed-file, function, and line lists out of
-  specs and designs — version control and `docs/dag.jsonl` hold them.
-* **Summary first, detail last:** Put a summary directly below `# Title`
-  (observable problem and its effect, mechanism or scope, main cost), then
-  purpose, overview, and detail. Move full schemas, raw measurements, and long
-  listings to `## Appendix`.
-* **Labeled claims, no open markers on approval:** Tag load-bearing numbers and
-  claims `(measured)`, `(estimated)`, `(derived)`, `(cited)`, or `(assumed)`.
-  Resolve every `TBD` and `[Open: ...]` before `approved` (`SP005`).
-* **Lint before review:** Run `doc_lint.py` on every drafted or revised
-  artifact and fix or report each finding before asking for approval.
-
-**If no technical-document writing skill is available**, apply this minimum:
-answer-first summary; one topic per screen-sized section; a table instead of
-branching `if/else` prose; a lead-in sentence for each table, diagram, and code
-block; short code blocks with a language tag and no tabs; one claim per
-sentence with the acting component as the subject; numbers with units instead
-of praise words; and no `should`, `may`, `could`, or `would`.
-
-**Unicode & i18n tier ladder:** Decide the locale scope explicitly and pick the
-lightest tier that meets known requirements (Table 3).
-
-| Tier | Scope | Mechanism |
-| --- | --- | --- |
-| **0 — Locale-neutral spine** *(mandatory default)* | Every product, even single-language | UTF-8 end to end, `NFC` at compare/store seams (`NFKC` casefold on identifiers), grapheme-safe truncation (`UAX #29`), BiDi isolation of interpolated names, `UTC` + IANA zone, integer minor units + ISO-4217, SI base units; format only at the presentation edge |
-| **1 — Static catalogs** | `2–N` LTR languages | Build-time compiled catalogs and plural rules (`MessageFormat 2`, `Fluent`, `gettext`, typed keys) + OS locale formatters; no runtime ICU blobs |
-| **2 — Multi-script & BiDi** | RTL, CJK/Indic, TUI/Wasm/embedded | Logical `start`/`end` layout and compact generated Unicode tables (`libgrapheme`, `unicode-width`, data-sliced `ICU4X`) |
-| **3 — Dynamic bundles** | Hot-swapped translations without redeploy | OTA locale bundles; only when that requirement exists |
-
-*Table 3: Tier 0 costs almost nothing and prevents one-way schema debt; each
-higher tier adds size and runtime cost.*
+* **Depth by reversal cost:** Give reversible edits compact spec changes; give
+  one-way doors (destructive migrations, wire/storage formats, auth/crypto,
+  irreversible deletion) full contracts, lifecycle tables, and alternatives.
+* **One home per fact & answer-first:** Never copy `REQ` prose into `design.md`
+  or MADRs (cite `Name (REQ-<cap>-NNNN)`); keep file/line lists in git and
+  `dag.jsonl`; put an observable summary directly below `# Title`, tag numbers
+  `(measured)`/`(estimated)`/`(derived)`/`(cited)`/`(assumed)`, and resolve all
+  `TBD`/`[Open:]` markers before `approved` (`SP005`).
+* **Unicode/i18n ladder & writing fallback:** See [references/grill.md](references/grill.md)
+  §Drafting Standards (Tier 0–3 Unicode ladder, doc-writing fallback, and the
+  Track 1/2 Pre-Code Validation Matrix).
 
 ---
 
-## Shared Context, Epistemic & Pre-Code Discipline
+## Shared Context, Epistemic & Decision-Channel Discipline
 
-1. **Graph context loading (no history bloat):** Read `GLOSSARY.md` and run
-   `specctl.py status --root . --json` (spec catalog, DAG progress, ready wave,
-   open DECs, BLOCKING findings, and the `next` step; the generated views are
-   not in git) first, then run `specctl.py brief
-   <SPEC-or-NODE-ID> --root .` to load **only active (non-superseded) decisions
-   and governing contracts** rather than reading all of `DECISIONS.md`; load
-   full capability specs only for the task's `depends-on` closure and run
-   `specctl.py impact` before editing any approved contract. For brownfield
-   maintenance, also load the safe-refactoring guidance to extract observable
-   behaviors and lock characterization tests before anyone touches structure.
-2. **Fact-check premises & spike unknowns first:** Query the local reference
-   library search first for algorithms, protocols, numerical methods, and
-   standards, then primary RFC/ACM/IEEE/NIST/arXiv sources. Verify
-   SDK/OS/DB/repo behavior against Tier-1 primary sources (`file:line`,
-   headers, probes). When a load-bearing behavior cannot be confirmed from
-   docs/source, run a **Track 0 Spike** in `spikes/<id>/` to measure it
-   empirically before freezing contracts; cap vendor self-benchmarks at
-   `(assumed)` and turn remaining uncheckable premises into `ASM-<cap>-NNNN`.
-3. **Minimalism, mechanical sympathy & reviewability:** Separate functional/
-   stateful core from I/O shell; prefer in-memory state or atomic OS files
-   (data-modeling and storage guidance) until disqualified; enforce closed sum
-   types, bounded queues/timeouts, `Clock`/`Rng` seams (root-cause debugging
-   guidance), Speed-of-Light bounds (performance-engineering guidance:
-   profiling, benchmarks), the lightest `Tier 0–3` Unicode/i18n tier (Table 3),
-   telemetry budgets, go-to-market Day-0 seams, and technical-writing
-   (`doc_lint.py`) + diagram (`diagram_lint.py`) checks before human review.
-4. **Pre-Code Validation & Secure-by-Default Matrix:** Apply proportionally to the
-   capability's track (`Track 1: Lean` requires Invariants, Trust Boundaries,
-   Strict Input Grammars, Size/Timeout Bounds, Public Seam Contracts, and
-   `Tier 0` UTF-8/UTC; `Track 2: Hardened` additionally requires full Abuse
-   Cases & Privilege Separation, Secure-by-Default Config with zero default
-   passwords/hardcoded keys, loopback admin binds, audit logging, documented
-   blast radius + startup warnings/fail-closed overrides, Resilient Update
-   Channels with monotonic anti-downgrade floors + atomic `LKG` auto-revert +
-   load-shedding, Restart/Skew Failure Modes, and `tier: formal` modeling).
-5. **Decision-Channel Routing:** Present consolidated Decision Briefs or
-   `ask_question` directly in interactive chat. When `HELMDESK_AGENT` or an
-   external decision desk is active, follow
-   [references/decision-desk.md](references/decision-desk.md) instead of pausing
-   a headless turn on stdout.
+1. **Graph context loading (no history bloat):** Read `GLOSSARY.md`, run
+   `specctl.py status --root . --json`, then `specctl.py brief <ID> --root .`
+   to load only active decisions and governing contracts (never dump full
+   superseded `DECISIONS.md`). Load full capability specs only for `depends-on`
+   closure, run `specctl.py impact` before editing approved contracts, and for
+   brownfield work lock characterization tests first.
+2. **Fact-check premises & spike unknowns:** Query local library search first,
+   then primary RFC/standards/source (`file:line`). Run a **Track 0 Spike** in
+   `spikes/<id>/` for unverified empirical unknowns; cap vendor self-benchmarks
+   at `(assumed)` and record remaining premises as `ASM-<cap>-NNNN`.
+3. **Minimalism & mechanical sympathy:** Separate pure core from I/O shell;
+   prefer in-memory state or atomic OS files until disqualified; enforce closed
+   sum types, bounded queues/timeouts, `Clock`/`Rng` seams, Speed-of-Light
+   bounds, telemetry budgets, and go-to-market Day-0 seams proportionally to
+   track (full Pre-Code Validation Matrix in [references/grill.md](references/grill.md)).
+4. **Decision-Channel Routing:** Present consolidated Decision Briefs or
+   `ask_question` in interactive chat; when `HELMDESK_AGENT` or an external
+   decision desk is active, follow [references/decision-desk.md](references/decision-desk.md)
+   instead of pausing headless stdout.
