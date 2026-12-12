@@ -38,6 +38,7 @@ AUTHORED_TEXT: dict[str, str] = {
         "Operators lose invoices when exports fail without notice in production",
     "| Primary end-to-end walking skeleton |": "| Operator exports one invoice end to end |",
     "| Hardened production capabilities |": "| Operator exports a month of invoices |",
+    "must deliver its observable result end to end.": "must write the exported invoice file.",
     "fills in the stack, language, build, and repo conventions before approval":
         "records the stack: Python 3.12, uv, pytest, ruff, and mypy --strict",
     "Satisfy capability invariants without cross-spec contradiction.": "Keep p99 export latency under 200 ms.",
@@ -603,7 +604,8 @@ class SpecctlVerifyGateTests(CliTestCase):
             self.assertEqual(self._run(["init", "--root", str(root)])[0], 0)
             self.assertEqual(
                 self._run(
-                    ["spec-new", "billing", "--title", "Invoice settlement", "--root", str(root)]
+                    ["spec-new", "billing", "--title", "Invoice settlement", "--track", "hardened",
+                     "--root", str(root)]
                 )[0],
                 0,
             )
@@ -1783,7 +1785,7 @@ class SpecctlConsentAndIntegrityTests(CliTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             self._ok(["init", "--root", str(root)])
-            self._ok(["spec-new", "ledger", "--title", "Ledger balances", "--root", str(root)])
+            self._ok(["spec-new", "ledger", "--title", "Ledger balances", "--track", "hardened", "--root", str(root)])
             sp = root / "docs" / "specs" / "ledger" / "spec.md"
             loose_inv = (
                 "- **Loose wording (INV-ledger-0002):** The ledger must enforce balance and the latest "
@@ -2281,6 +2283,8 @@ class SpecctlApprovalHonestyTests(CliTestCase):
             root = pathlib.Path(tmp)
             self._ok(["init", "--root", str(root)])
             self._ok(["spec-new", "auth", "--title", "Session tokens", "--with-design", "--root", str(root)])
+            # Only the hardened template carries the failure table.
+            self._ok(["spec-new", "ledger", "--title", "Ledger", "--track", "hardened", "--root", str(root)])
             self._ok(
                 ["decide", "--tier", "2", "--title", "Adopt a message broker", "--trigger", "architecture",
                  "--problem", "Polling misses events.", "--decision", "Use a broker.",
@@ -2360,7 +2364,7 @@ class SpecctlApprovalHonestyTests(CliTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             self._ok(["init", "--root", str(root)])
-            self._ok(["spec-new", "auth", "--title", "Session tokens", "--root", str(root)])
+            self._ok(["spec-new", "auth", "--title", "Session tokens", "--track", "hardened", "--root", str(root)])
             sp1 = root / "docs" / "specs" / "auth" / "spec.md"
             written = authored(sp1.read_text(encoding="utf-8"))
             for fragment in (
@@ -2656,7 +2660,7 @@ class SpecctlCeremonyTests(WorkspaceTestCase):
             res = json.loads(self._ok(["transition", "T-001", "done", "--root", str(root), "--json"]))
             self.assertEqual(sorted(res["implemented_specs"]), ["SPEC-0001", "SPEC-0002"])
 
-    def test_lean_specs_trace_through_tests_and_hardened_specs_also_need_source(self) -> None:
+    def test_both_tracks_trace_through_tests_without_source_governing_comments(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             sp1 = self._covered_auth_workspace(root)
@@ -2667,18 +2671,30 @@ class SpecctlCeremonyTests(WorkspaceTestCase):
             self.assertEqual(c_lean, 0, msg=out_lean)
             self.assertEqual(self._auth_coverage(root), ("lean", 1, 1))
 
-            # Hardened specs also need a Governing comment at the source seam.
+            # Hardened specs also trace through citing tests without forcing source Governing comments.
+            # Only the hardened rules ask for Enforcement and Verification clauses (SP006), which
+            # the lean one-line items leave out.
             sp1.write_text(sp1.read_text(encoding="utf-8").replace("track: lean", "track: hardened"), encoding="utf-8")
-            self.assertEqual(self._auth_coverage(root), ("hardened", 0, 1))
-            c_hard, out_hard, _ = self._run(["verify", "--root", str(root), "--json"])
-            self.assertEqual(c_hard, 1)
-            sp008 = [f["message"] for f in json.loads(out_hard)["findings"] if f["code"] == "SP008"]
-            self.assertEqual(len(sp008), 2, msg=out_hard)
-            self.assertTrue(all("lacks source Governing comment." in m for m in sp008), sp008)
+            self.assertEqual(self._auth_coverage(root), ("hardened", 1, 1))
+            c_hard, out_hard, _ = self._run(["verify", "--strict", "--root", str(root), "--json"])
+            self.assertEqual(c_hard, 1, msg=out_hard)
+            self.assertEqual({f["code"] for f in json.loads(out_hard)["findings"]}, {"SP006"})
+
+            # Code handoffs instruct plain-English rationale comments without SPEC/REQ/DEC IDs.
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertIn("no SPEC/REQ/DEC IDs", handoff)
+            self.assertNotIn("carry `Governing:` comments", handoff)
+
+            # Source-only citations without a citing test still fail SP008.
+            (root / "tests" / "test_auth.py").unlink()
             (root / "src").mkdir()
             (root / "src" / "auth.py").write_text("# Governing: REQ-auth-0001, INV-auth-0001\nx = 1\n", encoding="utf-8")
-            c_fixed, out_fixed, _ = self._run(["verify", "--strict", "--root", str(root), "--json"])
-            self.assertEqual(c_fixed, 0, msg=out_fixed)
+            self.assertEqual(self._auth_coverage(root), ("hardened", 0, 1))
+            c_no_test, out_no_test, _ = self._run(["verify", "--root", str(root), "--json"])
+            self.assertEqual(c_no_test, 1)
+            sp008 = [f["message"] for f in json.loads(out_no_test)["findings"] if f["code"] == "SP008"]
+            self.assertEqual(len(sp008), 2, msg=out_no_test)
+            self.assertTrue(all("lacks test reference." in m for m in sp008), sp008)
 
     def test_uncovered_spec_stays_approved_after_its_nodes_finish(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2753,18 +2769,19 @@ class SpecctlCeremonyTests(WorkspaceTestCase):
                 out = self._run(["verify", "--root", str(root), "--json"])[1]
                 return cast(list[dict[str, object]], json.loads(out)["findings"])
 
-            # No track field: hardened rules, so citing tests alone no longer cover the spec.
+            # No track field: defaults to hardened, so the lean one-line items now owe their
+            # Enforcement and Verification clauses; citing tests still satisfy coverage.
             missing = findings_with("")
-            self.assertEqual(self._auth_coverage(root), ("hardened", 0, 1))
-            self.assertIn("SP008", {f["code"] for f in missing})
+            self.assertEqual({f["code"] for f in missing}, {"SP006"})
+            self.assertEqual(self._auth_coverage(root), ("hardened", 1, 1))
 
             # The value is read case-insensitively.
             self.assertEqual(findings_with("track: LEAN\n"), [])
             self.assertEqual(self._auth_coverage(root), ("lean", 1, 1))
 
-            # An unknown value is flagged and gets the hardened rules.
+            # An unknown value is flagged (SP014) and defaults to hardened.
             unknown = findings_with("track: fast\n")
-            self.assertEqual(self._auth_coverage(root), ("hardened", 0, 1))
+            self.assertEqual(self._auth_coverage(root), ("hardened", 1, 1))
             sp014 = [f for f in unknown if f["code"] == "SP014"]
             self.assertEqual([f["severity"] for f in sp014], ["CHECK"])
             self.assertIn("declares track 'fast'", str(sp014[0]["message"]))
@@ -3060,8 +3077,8 @@ class SpecctlDispatchTests(DispatchTestCase):
             self.assertIn("Other slices hold src/auth/token.py (T-001): do not edit them.", handoff)
             self.assertIn("Never edit docs/DECISIONS.md, docs/decisions, docs/specs, docs/dag.jsonl, docs/gates.json.",
                           handoff)
-            self.assertIn("Done when each item above has a test that names its ID and asserts the behavior it "
-                          "states; and these exit 0: `ruff check .`, `pytest -q`.", handoff)
+            self.assertIn("Done when tests cite each ID and assert behavior; code comments explain why in plain text "
+                          "(no SPEC/REQ/DEC IDs); and these exit 0: `ruff check .`, `pytest -q`.", handoff)
             self.assertIn('Start your reply with the line "Node: T-003"', handoff)
             self.assertIn('subject "T-003: <change> (REQ-auth-0001)". Past ~250 effective SLOC', handoff)
             self.assertIn("Skills: `tdd`, plus the project's coding standards for this stack.", handoff)
@@ -4898,6 +4915,294 @@ class SpecctlIterationTests(DispatchTestCase):
             # Strict verify passes with zero SP007 false positives on fixture strings.
             code, _, err = self._run(["verify", "--strict", "--root", str(root)])
             self.assertEqual(code, 0, err)
+
+    def test_doc_proliferation_warnings_on_implementer_spec_and_decisions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp) / "repo"
+            root.mkdir()
+            self._sliced_repo(root)
+            # Small docs emit zero proliferation warnings.
+            rc_clean = json.loads(self._ok(["repo-check", "--stage", "brake", "--root", str(root), "--json"]))
+            clean_warns = "\n".join(rc_clean.get("warnings", []))
+            self.assertNotIn("non-blank lines", clean_warns)
+
+            # Oversized implementer.md, polyglot stack rule, spec.md, and DECISIONS.md each warn
+            # without breaking verify --strict.
+            impl_dir = root / "docs" / "agents" / "implementer"
+            impl_dir.mkdir(parents=True, exist_ok=True)
+            (root / "docs" / "agents" / "implementer.md").write_text(
+                "# Core rules\n" + "".join(f"- rule {i}\n" for i in range(40)),
+                encoding="utf-8",
+            )
+            (impl_dir / "rust.md").write_text(
+                "---\ntriggers: ['src/**']\n---\n" + "".join(f"- rust rule {i}\n" for i in range(55)),
+                encoding="utf-8",
+            )
+            spec_p = root / "docs" / "specs" / "auth" / "spec.md"
+            spec_p.write_text(
+                spec_p.read_text(encoding="utf-8") + "\n" + "".join(f"Detail line {i}.\n" for i in range(605)),
+                encoding="utf-8",
+            )
+            dec_p = root / "docs" / "DECISIONS.md"
+            dec_p.write_text(
+                dec_p.read_text(encoding="utf-8") + "\n" + "".join(f"Context line {i}.\n" for i in range(455)),
+                encoding="utf-8",
+            )
+
+            rc_bloated = json.loads(self._ok(["repo-check", "--stage", "brake", "--root", str(root), "--json"]))
+            warns = "\n".join(rc_bloated.get("warnings", []))
+            self.assertIn("docs/agents/implementer.md", warns)
+            self.assertIn("budget 35", warns)
+            self.assertIn("docs/agents/implementer/rust.md", warns)
+            self.assertIn("budget 50", warns)
+            self.assertIn("docs/specs/auth/spec.md", warns)
+            self.assertIn("docs/DECISIONS.md", warns)
+            # Must stay non-blocking for verify --strict.
+            code, _, err = self._run(["verify", "--strict", "--root", str(root)])
+            self.assertEqual(code, 0, err)
+
+
+class SpecctlLeanCeremonyTests(WorkspaceTestCase):
+    """Size budget at `ack`, full gates on a spec's last slice, clip pointers, clarification guard, archive."""
+
+    _DECIDE_TAIL = ["--problem", "p", "--decision", "d", "--rejected", "r", "--status", "accepted", "--no-cascade"]
+
+    def _draft_auth(self, root: pathlib.Path, extra: str) -> pathlib.Path:
+        """init, draft a lean auth spec with `extra` appended, and accept DEC-0001; return the spec path."""
+        self._ok(["init", "--root", str(root)])
+        self._ok(["spec-new", "auth", "--title", "Session tokens", "--root", str(root)])
+        sp = root / "docs" / "specs" / "auth" / "spec.md"
+        sp.write_text(sp.read_text(encoding="utf-8").replace(_OPEN_SECTION, "") + "\n" + extra, encoding="utf-8")
+        accept_blueprint(root)
+        return sp
+
+    def test_ack_enforces_the_track_size_budget_and_records_a_waiver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            rules = "".join(
+                f"- Rule {i} (REQ-auth-{i:04d}): When called, the module must return rule {i}.\n" for i in range(2, 15)
+            )
+            sp = self._draft_auth(root, rules)
+            ack = ["ack", "SPEC-0001", "--promote-status", "approved", "--root", str(root)]
+            code, _, err = self._run(ack)
+            self.assertEqual(code, 2)
+            self.assertIn("15 REQ/INV items exceed the lean budget (120 lines, 12 items)", err)
+            self.assertIn("--allow-oversize", err)
+            self.assertIn("status: draft", sp.read_text(encoding="utf-8"))
+
+            self._ok([*ack, "--allow-oversize", "one seam: user accepted"])
+            text = sp.read_text(encoding="utf-8")
+            self.assertIn("status: approved", text)
+            self.assertIn('15 items: one seam: user accepted"', text)
+
+            # The waiver covers the accepted size and smaller, not growth.
+            def overrun() -> str:
+                doc = next(d for d in specctl.load_all_specs(root, root / "docs") if d.doc_id == "SPEC-0001")
+                return specctl._size_overrun(root, doc)
+
+            self.assertEqual(overrun(), "")
+            sp.write_text(text + "- Rule 15 (REQ-auth-0015): When called, the module must return rule 15.\n",
+                          encoding="utf-8")
+            self.assertIn("16 REQ/INV items", overrun())
+
+    def test_last_slice_of_a_spec_without_a_review_node_runs_the_full_profile(self) -> None:
+        def gates_run(root: pathlib.Path, node_id: str) -> list[str]:
+            out = self._ok(["transition", node_id, "done", "--run-gates", "--root", str(root), "--json"])
+            return cast(list[str], json.loads(out)["gates_run"])
+
+        def two_slices(root: pathlib.Path) -> None:
+            self._approved_workspace(root, ("auth", "standard"))
+            for nid, gov in (("T-001", "REQ-auth-0001"), ("T-002", "INV-auth-0001")):
+                self._ok(["dag-add", "--id", nid, "--kind", "code", "--title", f"Slice {nid}",
+                          "--gov", gov, "--targets", f"src/{nid}.py", "--root", str(root)])
+                self._ok(["transition", nid, "in_progress", "--root", str(root)])
+            self._set_gates(root, slice_gate_profile="fast", commands={"fast": ["true"], "test": ["true"]})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            two_slices(root)
+            self.assertNotIn("test", gates_run(root, "T-001"))
+            last = gates_run(root, "T-002")
+            self.assertIn("fast", last)
+            self.assertIn("test", last)
+
+        # A review node closes the spec with the full profile, so the last slice stays fast.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            two_slices(root)
+            self._ok(["dag-add", "--id", "R-001", "--kind", "review", "--title", "Close auth",
+                      "--gov", "SPEC-0001", "--blocked-by", "T-002", "--root", str(root)])
+            self.assertNotIn("test", gates_run(root, "T-001"))
+            self.assertNotIn("test", gates_run(root, "T-002"))
+
+    def test_handoff_points_at_the_spec_when_it_clips_an_item(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            long_rule = "When called, the module must " + "check the session token and " * 20 + "answer."
+            rules = f"- Long rule (REQ-auth-0002): {long_rule}\n" + "".join(
+                f"- Rule {i} (REQ-auth-{i:04d}): When called, the module must return rule {i}.\n" for i in range(3, 6)
+            )
+            self._draft_auth(root, rules)
+            self._ok(["ack", "SPEC-0000", "SPEC-0001", "--promote-status", "approved", "--root", str(root)])
+            self._ok(["dag-add", "--id", "T-001", "--kind", "code", "--title", "Auth", "--gov", "SPEC-0001",
+                      "--targets", "src/auth.py", "--root", str(root)])
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            clipped = [ln for ln in handoff.splitlines() if "(clipped: read docs/specs/auth/spec.md:" in ln]
+            self.assertEqual(len(clipped), 1, msg=handoff)
+            self.assertTrue(clipped[0].startswith("- REQ-auth-0002: "), msg=clipped[0])
+
+    def test_self_accepted_clarification_must_not_change_a_must_sentence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._git(root, "init", "-b", "main")
+            self._approved_workspace(root, ("auth", "standard"))
+            self._git(root, "add", "-A")
+            self._git(root, "commit", "-q", "-m", "baseline")
+            sp = root / "docs" / "specs" / "auth" / "spec.md"
+            text = sp.read_text(encoding="utf-8")
+            clarify = ["decide", "--title", "Clarify", "--trigger", "clarification", *self._DECIDE_TAIL,
+                       "--root", str(root)]
+
+            sp.write_text(text.replace("inputs within 50 ms.", "inputs within 500 ms."), encoding="utf-8")
+            code, _, err = self._run(clarify)
+            self.assertEqual(code, 2)
+            self.assertIn("changes normative text: REQ-auth-0001", err)
+            # The user can still accept the same change: a proposed DEC is not refused.
+            self._ok(["decide", "--title", "Loosen", "--trigger", "clarification", "--problem", "p",
+                      "--decision", "d", "--rejected", "r", "--root", str(root)])
+
+            # Prose outside the `must` sentences is free to change.
+            sp.write_text(text.replace("Reject 100% of", "Reject all"), encoding="utf-8")
+            self._ok(clarify)
+
+    def test_archive_decisions_moves_retired_entries_and_keeps_their_ids_known(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._approved_workspace(root, ("auth", "standard"))
+            self._ok(["decide", "--title", "Use polling", *self._DECIDE_TAIL, "--root", str(root)])
+            self._ok(["decide", "--title", "Use a broker", "--supersedes", "DEC-0002", *self._DECIDE_TAIL,
+                      "--root", str(root)])
+            res = json.loads(self._ok(["archive-decisions", "--root", str(root), "--json"]))
+            self.assertEqual((res["archived"], res["archive"]), (["DEC-0002"], "docs/DECISIONS-ARCHIVE.md"))
+            log = (root / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+            self.assertNotIn("## DEC-0002", log)
+            self.assertIn("## DEC-0003", log)
+            self.assertIn("## DEC-0002: Use polling", (root / "docs" / res_name(res)).read_text(encoding="utf-8"))
+
+            # The archived ID still resolves (DEC-0003 supersedes it) and is never reused.
+            code, out, _ = self._run(["verify", "--strict", "--root", str(root), "--json"])
+            self.assertEqual(code, 0, msg=out)
+            new = json.loads(self._ok(["decide", "--title", "Next", *self._DECIDE_TAIL, "--root", str(root), "--json"]))
+            self.assertEqual(new["dec_id"], "DEC-0004")
+            again = json.loads(self._ok(["archive-decisions", "--root", str(root), "--json"]))
+            self.assertEqual(again["archived"], [])
+
+
+class SpecctlHandoffFocusTests(WorkspaceTestCase):
+    """A handoff shows the node's own items, its latest note whole, and its own decisions first."""
+
+    _ACCEPTED = ["--problem", "p", "--decision", "d", "--rejected", "r", "--status", "accepted", "--no-cascade"]
+
+    def _auth_with_rules(self, root: pathlib.Path) -> None:
+        """Approve a lean auth spec holding REQ-auth-0001 to REQ-auth-0004, INV-auth-0001 and ASM-auth-0001."""
+        self._ok(["init", "--root", str(root)])
+        self._ok(["spec-new", "auth", "--title", "Session tokens", "--root", str(root)])
+        sp = root / "docs" / "specs" / "auth" / "spec.md"
+        rules = "".join(
+            f"- Rule {i} (REQ-auth-{i:04d}): When called, the module must return rule {i}.\n" for i in range(2, 5)
+        )
+        sp.write_text(sp.read_text(encoding="utf-8").replace(_OPEN_SECTION, "") + "\n" + rules, encoding="utf-8")
+        accept_blueprint(root)
+        self._ok(["ack", "SPEC-0000", "SPEC-0001", "--promote-status", "approved", "--root", str(root)])
+
+    def _code_node(self, root: pathlib.Path, node_id: str, gov: str) -> None:
+        self._ok(["dag-add", "--id", node_id, "--kind", "code", "--title", f"Build {node_id}", "--gov", gov,
+                  "--targets", f"src/{node_id}.py", "--root", str(root)])
+
+    def test_a_spec_id_next_to_named_items_does_not_expand_to_the_whole_spec(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._auth_with_rules(root)
+            self._code_node(root, "T-001", "SPEC-0001,REQ-auth-0003")
+            self._ok(["dag-add", "--id", "R-001", "--kind", "review", "--title", "Close auth", "--gov", "SPEC-0001",
+                      "--blocked-by", "T-001", "--root", str(root)])
+            must = re.compile(r"^- ((?:REQ|INV)-auth-\d{4}):", re.M)
+
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertEqual(must.findall(handoff), ["REQ-auth-0003"], msg=handoff)
+            # The commit subject cites the node's own item, not the spec's first one.
+            self.assertIn('subject "T-001: <change> (REQ-auth-0003)"', handoff)
+            self.assertIn("Also in force, read when relevant: INV-auth-0001 (", handoff)
+
+            brief = self._ok(["brief", "T-001", "--root", str(root)])
+            governing = brief.split("\nGoverning items:\n", 1)[1]
+            self.assertTrue(governing.startswith("- REQ-auth-0003 "), msg=governing)
+            self.assertNotIn("REQ-auth-0002", governing)
+            self.assertIn("INV-auth-0001", governing)
+
+            # A node that names no item of the spec still gets all of it.
+            review = self._ok(["brief", "R-001", "--handoff", "--root", str(root)])
+            self.assertEqual(
+                set(must.findall(review)),
+                {"REQ-auth-0001", "REQ-auth-0002", "REQ-auth-0003", "REQ-auth-0004", "INV-auth-0001"},
+            )
+
+    def test_the_latest_note_reaches_the_handoff_whole_and_brief_prints_every_note(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._auth_with_rules(root)
+            self._code_node(root, "T-001", "REQ-auth-0002")
+            self._ok(["claim", "T-001", "--root", str(root)])
+            older = "From T-000: " + "the parser keeps its own buffer; " * 20
+            finding = "R-001 review, BLOCKING first. " + "(1) the token check must reject expired sessions; " * 16
+            for note in (older, finding):
+                self._ok(["dag-add", "--id", "T-001", "--update", "--note", note, "--root", str(root)])
+
+            handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+            self.assertIn(f"- {finding.strip()}\n", handoff)
+            clipped = [ln for ln in handoff.splitlines() if ln.startswith("- From T-000: ")]
+            self.assertEqual(len(clipped), 1, msg=handoff)
+            self.assertTrue(clipped[0].endswith("(clipped: the `brief` command below prints it whole)"))
+
+            brief = self._ok(["brief", "T-001", "--root", str(root)])
+            notes = brief.split("\nNotes:\n", 1)[1].split("\n\n", 1)[0]
+            self.assertIn(older.strip(), notes)
+            self.assertIn(finding.strip(), notes)
+            self.assertNotIn("claimed by", notes)
+            plain = self._ok(["brief", "T-001", "--plain", "--root", str(root)])
+            self.assertEqual(sum(1 for ln in plain.splitlines() if ln.startswith("note\t")), 2)
+
+    def test_handoff_lists_the_decisions_that_bear_on_the_node_first(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._auth_with_rules(root)
+            # The node holds REQ-auth-0002 and INV-auth-0001, and names DEC-0004 in --gov.
+            for title, impacts in (
+                ("Use argon2", "REQ-auth-0001"),  # DEC-0002: unrelated
+                ("Cache tokens", "REQ-auth-0001,REQ-auth-0002,REQ-auth-0003"),  # DEC-0003: broad
+                ("Log in UTC", "REQ-auth-0001"),  # DEC-0004: named by the node
+                ("Pin TLS", "REQ-auth-0002,INV-auth-0001"),  # DEC-0005: both of the node's items
+                ("Rotate keys", "REQ-auth-0002"),  # DEC-0006: narrow
+            ):
+                self._ok(["decide", "--title", title, "--impacts", impacts, *self._ACCEPTED, "--root", str(root)])
+            self._code_node(root, "T-001", "SPEC-0001,REQ-auth-0002,INV-auth-0001,DEC-0004")
+
+            def shown() -> list[str]:
+                handoff = self._ok(["brief", "T-001", "--handoff", "--root", str(root)])
+                line = next(ln for ln in handoff.splitlines() if ln.startswith("Decisions: "))
+                self.assertIn("1 more in `brief`", line)
+                return re.findall(r"DEC-\d{4}", line)
+
+            # DEC-0001 is the spec's governed-by; the unrelated DEC-0002 is the one left to `brief`.
+            self.assertEqual(shown(), ["DEC-0004", "DEC-0005", "DEC-0006", "DEC-0003", "DEC-0001"])
+            # A decision the node's note cites counts as named.
+            self._ok(["dag-add", "--id", "T-001", "--update", "--note", "Hash as DEC-0002 says.", "--root", str(root)])
+            self.assertEqual(shown(), ["DEC-0004", "DEC-0002", "DEC-0005", "DEC-0006", "DEC-0003"])
+
+
+def res_name(res: dict[str, object]) -> str:
+    """Return the archive's file name from an `archive-decisions` JSON result."""
+    return pathlib.PurePosixPath(str(res["archive"])).name
 
 
 if __name__ == "__main__":

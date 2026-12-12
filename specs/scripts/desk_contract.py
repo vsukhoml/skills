@@ -174,7 +174,7 @@ _COVERAGE_FILES: Final[Mapping[str, str]] = {
         "def test_tokens_are_signed() -> None:\n    assert True\n"
     ),
     "internal/billing/round_test.go": (
-        "package billing\n\n// Covers REQ-billing-0002 by test only; hardened needs a source trace too.\n"
+        "package billing\n\n// Covers REQ-billing-0002 by test only; sufficient on both lean and hardened tracks.\n"
     ),
     "src/billing/ledger.py": (
         "# Governing: REQ-billing-0001, INV-billing-0001\n"
@@ -263,8 +263,8 @@ WORKSPACES: Final[tuple[tuple[str, str, Mapping[str, str]], ...]] = (
     ("greenfield", "No docs yet: the stage is uninitialized.", {"README.md": "# New project\n"}),
     (
         "coverage-by-track",
-        "Lean items need a citing test or declarative Verification; hardened items also "
-        "need a Governing comment or declarative Enforcement. IDs outside test files cover nothing.",
+        "Every REQ/INV on both lean and hardened tracks needs a citing test or declarative "
+        "Verification (no source Governing comments required); IDs outside test files cover nothing.",
         _COVERAGE_FILES,
     ),
     (
@@ -310,7 +310,6 @@ def _list(payload: Mapping[str, object], key: str) -> list[Mapping[str, object]]
 
 
 _GAP_NAMES: Final[Mapping[str, str]] = {
-    specctl.COVERAGE_GAP_SOURCE: "source",
     specctl.COVERAGE_GAP_TEST: "test",
 }
 
@@ -329,7 +328,7 @@ def _expect(root: pathlib.Path) -> dict[str, object]:
             {k: s[k] for k in ("id", "status", "track", "req_count", "covered_reqs", "inv_count")}
             for s in _list(status, "specs")
         ],
-        # REQ and INV items short of coverage, with what each lacks: a test, a source trace, or both.
+        # REQ and INV items short of coverage, with what each lacks (a citing test).
         "uncovered": {
             item.item_id: [_GAP_NAMES[m] for m in missing]
             for sp in ctx.specs

@@ -44,8 +44,9 @@ loads; cloud and CLI work needs no device detail.
 cloud teams skip all device detail.*
 
 *For `specctl.py verify` (`SP008`), declare non-code telemetry invariants with
-`Enforcement: linker-script | gate:<name> | config:<path>` (e.g., `.secrets_ram`
-exclusion or ELF section-size budget) instead of dummy source comments.*
+`Verification: gate:<name> | ci-gate` (and `Enforcement: linker-script |
+gate:<name> | config:<path>`, e.g., `.secrets_ram` exclusion or ELF section-size
+budget) so verification stays mechanical without dummy tests or source tags.*
 
 ---
 
@@ -107,7 +108,12 @@ Whether on an MCU or a cloud cluster, delete routine polling chatter and instrum
 3. **Saturation, Health Watermarks & Drop Counters (`USE` + `RED`):** High-water
    marks instead of per-tick logs: stack and heap peak, max loop or ISR latency,
    queue and buffer overruns, and `dropped_events`; devices add flash wear,
-   battery droop under load, and radio `RSSI`/`SNR`/retransmits.
+   battery droop under load, and radio `RSSI`/`SNR`/retransmits. For LLM and
+   coding-agent harnesses, also track the **2-number prompt-cache health
+   invariant**: on every resumed turn, `first_call_cache_read` must stay within
+   `max(5k tokens, 10%)` of the prior turn's final prompt (any shortfall exposes
+   silent prefix, tool-list, or effort rewrites), and `fresh_input` after turn
+   1 must stay near zero (spikes expose displaced cache breakpoints).
 4. **Domain Invariant (`INV-NNNN`) & Degraded-Mode Transitions:** Calibration
    out-of-bounds, watchdog pre-bark warning, sensor bus recovery, circuit-breaker
    open, or stale-cache fallback.

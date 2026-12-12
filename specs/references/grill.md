@@ -67,7 +67,9 @@ Prime context (`GLOSSARY.md`, `specctl.py status --root . --json`, `specctl.py b
 <SPEC-ID> --root .`, and `specctl.py impact --root . --json` — avoiding full
 superseded `DECISIONS.md` dumps). Scale audit depth to the capability's track:
 
-* **`Track 1 (Lean)`:** Audit **Lenses 1, 3, 4, 5, 7, and 10** (plus Day-0
+* **`Track 1 (Lean)`:** Use the fast lane in [lean.md](lean.md) instead of
+  this playbook unless one of its triggers sent you here. Then audit
+  **Lenses 1, 3, 4, 5, 7, and 10** (plus Day-0
   license/PII/regulatory-certification seams from Lens 9 and
   input-grammar/sandboxing bounds from Lens 11 when untrusted input,
   subprocess/agent execution, regulated domains, or external release applies).
@@ -75,7 +77,8 @@ superseded `DECISIONS.md` dumps). Scale audit depth to the capability's track:
 * **Both tracks — Hermetic builds, sandboxing, project scripts, coverage & guardrail policy:**
   Always define a **hermetic build & test contract** in `DEC-0001` /
   `SPEC-0000` (pinned toolchains, locked dependencies, offline-reproducible
-  build/test commands). Also state the project's **dependency, maintenance,
+  build/test commands). On Track 1, each point below is one line in `DEC-0001`,
+  written only when its trigger applies, never a spec section. Also state the project's **dependency, maintenance,
   security, privacy, and verification/coverage posture** so inner-loop
   guardrails match reality rather than dogma:
   * **Dependencies & tooling:** whether external packages and dev-linters
@@ -104,11 +107,11 @@ superseded `DECISIONS.md` dumps). Scale audit depth to the capability's track:
 | **4. Lifecycle, fault & skew silence** | Missing behavior on restart mid-write, timeout, duplicate/reordered events, concurrent writers, partial failure, `N-1` version skew, or rollback. |
 | **5. Unmarked one-way doors & bloat** | Destructive/locking DDL, unversioned wire/Flash layouts, auth/crypto boundaries, or unnecessary DBs/daemons/dependencies where atomic OS files or existing primitives suffice (data-modeling and storage guidance). |
 | **6. Refuted premises & calculator fallacy** | Unverified SDK/OS/hardware claims, vendor self-benchmarks treated as fact, or clean arithmetic resting on unverified input rates or missing write/network amplification. |
-| **7. Non-EARS / untestable `REQ`s** | Ambiguous modals (`should`, `may`, `could`, `would`) inside normative `REQ`/`INV` clauses (`SP005`), actorless passives, praise words without units, or `REQ`/`INV` missing `Enforcement` + `Verification` (`SP006`, `SP012`). Use explicit `gate:<name>` / `type-system` / `config:<path>` / `ci-gate` / `linker-script` enforcement for non-code invariants (`SP008`). |
+| **7. Non-EARS / untestable `REQ`s** | Ambiguous modals (`should`, `may`, `could`, `would`) inside normative `REQ`/`INV` clauses (`SP005`), actorless passives, praise words without units, a `REQ` without `must` (`SP012`), or a hardened `REQ`/`INV` missing `Enforcement` + `Verification` (`SP006`; a lean item needs neither). Use explicit `gate:<name>` / `type-system` / `config:<path>` / `ci-gate` / `linker-script` enforcement for non-code invariants (`SP008`). |
 | **8. Unicode, units & i18n (`Tier 0–3`)** | Byte-slicing UTF-8, missing `NFC`/`NFKC` normalization, float money, local wall-clock strings, or pulling heavyweight runtime i18n where `Tier 0`/`Tier 1` suffices. |
 | **9. Telemetry, regulatory, certification & GTM blind spots** | Blocking hot-path logs, flash wear, PII/secret coredump leaks (telemetry design guidance), or missing erasure, SPDX, store-review, accessibility (`WCAG`/`EAA`), regulatory/certification (`SOC 2`, `ISO 27001`, `HIPAA`, `PCI-DSS`, `FIPS 140-3`, `EU CRA`, `EU AI Act`, `FCC`/`CE`/`RED`, safety standards), or SDLC audit-evidence seams (go-to-market engineering requirements, Mode A). |
 | **10. Reviewability (`doc_lint.py`)** | Missing answer-first summary, `> 5`-column tables, branching `if/else` prose instead of tables, or technical-writing / diagram (Mermaid, Graphviz) guidance findings. |
-| **11. Trust boundaries, privilege split & input grammars** | Unmapped trust boundaries or abuse cases; monolithic process/DB privileges where untrusted parsers or workers need isolated least-privilege sandboxes/roles; custom authn/crypto/audit code instead of standardized security services; undocumented debug/admin commands; or loose parsers lacking strict input grammars (accepting duplicate keys/params or unknown fields). |
+| **11. Trust boundaries, privilege split & action governance** | Unmapped trust boundaries or abuse cases; monolithic process/DB privileges where untrusted parsers or workers need isolated least-privilege sandboxes/roles; custom authn/crypto/audit code instead of standardized security services; undocumented debug/admin commands; loose parsers lacking strict input grammars (accepting duplicate keys/params or unknown fields); or external state-changing actions, credential handoffs, and software installs lacking an explicit governing rule and unambiguous scope. |
 | **12. Secure defaults & resilient update channels** | Default passwords or hardcoded keys, `0.0.0.0` admin/metrics binds, unlogged auth or config mutations, undocumented blast radius on security-weakening knobs, or silent insecure overrides without startup warnings/fail-closed refusal; self-updaters or dynamic rule/config channels missing monotonic anti-downgrade version floors, atomic Last-Known-Good (`LKG`) health-checked auto-revert, or overload load-shedding. |
 
 *Table 2: Separate missing codebase/literature facts (look them up yourself)
@@ -123,6 +126,19 @@ or requires `> 1` slice of non-domain plumbing (for example hand-rolling Unicode
 UAX #15/#29 tables or crypto primitives), **never** add it silently: either
 record it as `Deferred / N/A` in `SPEC-0000` with a 1-line rationale, or present
 the concrete implementation cost to the user as an explicit trade-off fork.
+
+**Requirement admission test (both tracks):** a spec's size is a budget that
+`ack` enforces (lean `120` non-blank lines / `12` `REQ` + `INV` items, hardened
+`400` / `40`). Keep an item only when all three hold, and cut the rest:
+
+* it is observable at the capability's public seam;
+* a slice could plausibly get it wrong;
+* no type, default linter rule, or existing `INV` already enforces it.
+
+Fold homogeneous cases (error codes, flags, field rules) into one `REQ` with a
+table. A failure table lists only the transitions a slice could plausibly get
+wrong, not every transition. Never write a requirement about the development
+method itself (gates, traceability, review): `specctl.py` already enforces it.
 
 ---
 
@@ -174,10 +190,12 @@ Once the **frontier is empty**:
      `INV-<cap>-NNNN`, `ASM-<cap>-NNNN`, failure tables, and `tier: formal`
      where Lens 3 triggered. Add `--depends-on` **only** on real upstream
      contract dependencies (use `composes-with` for horizontal peers).
-   * Record every item the user explicitly deferred in `## Open questions`,
-     one line each: ID, owner, blocking or non-blocking, and the decision
-     awaited. Remove the section once empty. Blocking items keep the frontier
-     open — never promote past them.
+   * Record every **blocking** item the user deferred in `## Open questions`,
+     one line each: ID, owner, and the decision awaited. Blocking items keep
+     the frontier open — never promote past them. Rewrite a **non-blocking**
+     deferred item as an `ASM-<cap>-NNNN` that names the assumed answer and
+     what breaks if it is wrong, or as a Deferred Scope row in `SPEC-0000`, so
+     it never holds the spec back. Remove the section once empty.
    * When trust boundaries, untrusted inputs, security-impacting config knobs, or
      self-updaters / dynamic rule channels are in scope: record a compact
      `<= 5`-column **Trust boundary and abuse-case table** in `design.md`
@@ -187,6 +205,18 @@ Once the **frontier is empty**:
      secure-by-default loopback binds/audit logging, startup warning or
      fail-closed refusal on insecure overrides, and (for updaters/dynamic config)
      monotonic anti-downgrade floors, atomic `LKG` auto-revert, and load-shedding.
+   * When external state changes (send, post, pay, push, deploy, delete),
+     agent-supplied credentials, or package/binary acquisitions are in scope,
+     enumerate **external actions** (performer, effect class, material origin,
+     credential use, version pinning) and **declared rules** (permissions,
+     prohibitions, restrictions, confirmation/approval gates — distinct from
+     procedural steps and system limitations) independently in `design.md` or
+     `spec.md` as a `<= 5`-column **Action-rule governance table** (`Action |
+     Materials & creds | Governing rule | Scope & judgment | Status`). Mark each
+     `(action, rule)` pair explicitly as `applies (<scope>)`, `does not apply`,
+     or `unresolved`; treat any `ungoverned` or `unresolved` external state
+     change, credential use, or unpinned acquisition (and any orphan rule with
+     no target action) as a blocking fork before approval.
    * **Identify and run specialized domain reviewers:** For high-risk domains
      (security boundaries, tax/ledger, protocols, hardware/firmware safety,
      privacy/store compliance), name any required specialist review gate
@@ -199,7 +229,8 @@ Once the **frontier is empty**:
      gates automatically on `spec` (`S-NNN`) and `review` (`R-NNN`) handoffs.
      (Run specification, detailed design, and trade-off resolution on a heavy
      model.)
-   * Lint each drafted spec and fix its findings before review:
+   * Lint each drafted spec and fix its findings before review (use
+     `--profile docs` for a lean spec):
 
 ```bash
 <tech-docs-dir>/scripts/doc_lint.py --profile decision docs/specs/<cap>/spec.md
@@ -207,7 +238,8 @@ Once the **frontier is empty**:
 
 3. **One approval checkpoint:** Present everything the user signs off on in one
    message: the settled decisions and assumed reversible defaults, each drafted
-   spec (path, track, verification tier, and its `REQ`/`INV` list), each
+   spec (path, track, verification tier, size as "N lines, K items", and its
+   `REQ`/`INV` list), each
    proposed `DEC-NNNN`, and, on Track 1, the planned slices (`1–4` `code`
    nodes, each with the `REQ`/`INV` IDs it delivers and its `--targets`). If
    the final round settled every fork with zero ambiguity, fold this into that
@@ -230,13 +262,14 @@ Once the **frontier is empty**:
 <specs-dir>/scripts/specctl.py verify --root . --json
 ```
 
-   Promote to `approved` only when `## Open questions` is empty. When only
-   explicitly deferred **non-blocking** items remain, promote to `grilled`
-   instead (`--promote-status grilled`); the spec-driven development inner
-   loop does not plan a `grilled` spec until a later Grill round resolves
-   those items and promotes it to `approved`. `ack` enforces this: it refuses
-   any promotion while template text remains, and refuses `approved` while a
-   `TBD`/`[Open: ...]` marker remains or a `governed-by` DEC is not accepted.
+   Promote to `approved` only when `## Open questions` is empty. Use `grilled`
+   (`--promote-status grilled`) only to park a spec whose **blocking**
+   question awaits the user: the spec-driven development inner loop does not
+   plan a `grilled` spec. `ack` enforces this: it refuses any promotion while
+   template text remains, and refuses `approved` while a `TBD`/`[Open: ...]`
+   marker remains, a `governed-by` DEC is not accepted, or the spec exceeds
+   its size budget (cut items or split it; `--allow-oversize "<reason>"` only
+   when the user accepts the size).
    On a new repo that means the user accepts `DEC-0001`
    (`resolve DEC-0001 --status accepted`) before `SPEC-0000` can be approved.
 

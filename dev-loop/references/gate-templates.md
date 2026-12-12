@@ -165,9 +165,10 @@ and any run with `--gate-profile full` get the full profile (`lint`,
 non-blank, non-comment production lines plus discounted non-comment test lines
 (`prod_code_lines + round(test_code_lines * test_line_weight)`, default
 `test_line_weight: 0.25`, range `0.0`–`1.0`). Comments, docstrings, blank lines,
-and generated files never count against the budget, so clear documentation and
-`Governing:` tags are never penalized while runaway test bloat still triggers a
-split signal. The handoff tells the implementer to stop and propose a split
+and generated files never count against the budget, so clear plain-English
+rationale comments and docstrings are never penalized while runaway test bloat
+still triggers a split signal. The handoff tells the implementer to stop and
+propose a split
 past it, `slice-check` warns when effective SLOC exceeds it, and
 `escalate.max_changed_lines` enforces the hard cap on the same effective SLOC.
 Optional `max_parallel_slices` (e.g., `3` or `4`; `0` = uncapped) sets a Kanban
@@ -208,7 +209,11 @@ needs shell logic. Give test commands an explicit per-test timeout (e.g., `go
 test -timeout 60s`) and, where a runaway RED loop or fuzzer could exhaust RAM,
 wrap them in a memory-capped `scripts/test` entrypoint (`GOMEMLIMIT`,
 `ulimit`, container `--memory`, or a dedicated cgroup scope) so a faulty test
-crashes only itself rather than OOM-killing the terminal or agent session.
+crashes only itself rather than OOM-killing the terminal or agent session. Have
+`scripts/test` emit a deterministic compact digest (summary lines plus one line
+per unique failure, capped at `~8,000` characters, writing full verbose logs to
+a temp file only on failure) so verbose logs do not compound in cached context
+across the rest of the session.
 
 An entry may start with an alias instead of an install path: `@specctl` runs
 `specctl.py`, `@doc_lint` runs the technical-writing guidance's `doc_lint.py`,

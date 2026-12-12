@@ -91,10 +91,12 @@ do not exist):
 > evaluate Axes 1 and 3 directly in a single pass after reading the full files.
 
 Otherwise, spawn **fresh-context read-only subagents in parallel** so no axis
-pollutes another. Pass **lean context pointers** (the exact git diff command,
-`CHANGED_FILES`, and relevant doc paths), instructing every subagent to **read
-full modified files** because diff hunks in isolation hide broken callers and
-surrounding invariants.
+pollutes another. Collect round-1 axis and domain-gate findings completely
+blind—no reviewer sees another reviewer's conclusions before submitting its own
+verified `file:line` evidence—to prevent information cascades. Pass **lean
+context pointers** (the exact git diff command, `CHANGED_FILES`, and relevant
+doc paths), instructing every subagent to **read full modified files** because
+diff hunks in isolation hide broken callers and surrounding invariants.
 
 **Model tiering:** General axes (1–3) may run on a light/worker model first to
 clear routine defects cheaply, **but a light-model pass alone never approves a
@@ -124,9 +126,12 @@ heavy-tier reviewer session.
   2. Unrequested behavior / scope creep not grounded in the spec;
   3. Contradictions with accepted `DEC-NNNN` / ADRs or `GLOSSARY.md` (`Avoid:` synonyms used
      in new public identifiers);
-  4. Missing traceability: tests that verify a `REQ`/`INV` must name its ID;
-     source `Governing:` comments are required only on hardened specs (any
-     spec without `track: lean`), never on lean ones.
+  4. Traceability & comment hygiene: tests that verify a `REQ`/`INV` must name
+     its ID (on both `lean` and `hardened` tracks). Flag production code
+     comments that cite opaque `SPEC`/`REQ`/`INV`/`DEC`/`ADR` IDs or
+     `Governing:` tags instead of explaining the invariant or rationale in
+     self-contained plain English (plus any dangling legacy `Governing:` tag
+     caught by `SP007`).
 * **Requirement table:** Open with one row per `REQ`/`INV` the change governs:
   `ID | met, partial, or missing | test that exercises it (file:name)`. Count an
   item as met only when a test drives the changed code and asserts the result

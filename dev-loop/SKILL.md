@@ -6,7 +6,7 @@ description: >-
   approved specs (automatically bootstraps missing or unapproved specs via the
   SDD outer loop first). For standalone spec writing without coding, use the
   SDD outer loop.
-last_updated: 2026-12-08
+last_updated: 2026-12-10
 ---
 
 # Specification-Driven Development Loop (`dev-loop`)
@@ -55,7 +55,7 @@ action, and the command. Do what `next` says, and load only the reference Table
 
 | `next` routes to | Load |
 | --- | --- |
-| `uninitialized`, `outer`, or missing/unapproved specs (`next.skill == "specs"`) | The `specs` skill (`SKILL.md` + `explore.md` / `grill.md`) to bootstrap specs to approval, then resume here |
+| `uninitialized`, `outer`, or missing/unapproved specs (`next.skill == "specs"`) | The `specs` skill (`SKILL.md` + its `lean.md` fast lane for Track 1, else `explore.md` / `grill.md`) to bootstrap specs to approval, then resume here |
 | A repo stage that is not ready | [worktrees-and-repo-prep.md](references/worktrees-and-repo-prep.md) |
 | A `suspect` spec or node, or a DEC awaiting the user | The outer loop's Decide Mode or Grill Mode C (decision log, contradiction re-alignment) |
 | Decomposition (Step 1) or unplanned `REQ`/`INV` items | [decompose.md](references/decompose.md) |
@@ -72,8 +72,8 @@ another command when `/dev-loop` is invoked on a repo with missing or draft
 specs. If `status` reports `uninitialized`, `outer`, or an unapproved spec (or
 the user asks to build a capability not yet specified), load the `specs` skill
 directly: initialize the docs spine (`specctl.py init`), run brownfield Explore
-Mode B first if source files already exist (or greenfield Grill Mode A
-otherwise), take the drafted spec(s) and `DEC-NNNN` through `specs`'s single
+Mode B first if source files already exist (otherwise its Track 1 fast lane,
+or greenfield Grill Mode A for Track 2), take the drafted spec(s) and `DEC-NNNN` through `specs`'s single
 approval checkpoint, record approval (`ack` / `resolve`), and continue straight
 into `dev-loop` (`decompose` -> `formal`/`brake` -> `code` waves). If approved
 specs already exist and only `docs/dag.jsonl`, `docs/gates.json`,
@@ -140,11 +140,16 @@ desk (see the outer loop's helmdesk decision-desk adapter guidance).
   or [assets/slice-implementer.agy.md](assets/slice-implementer.agy.md)) with the
   node's `prompt` as its whole prompt — add nothing to it. Use a **heavy model**
   for planning, detailed design, trade-off resolution, formal models (`M-NNN`),
-  security boundaries, and final/specialist reviews; request a **light/worker
-  model** (e.g., `model: "sonnet"` in Claude Code or `Model: "flash"` in AGY,
-  when available) for well-specified routine `code` slices (even when
-  `tier: formal` because `M-NNN` is frozen) and first-pass reviews, escalating
-  failing slices to a heavy model after `1–2` failed gate cycles.
+  security boundaries, and final/specialist reviews; request a **mid-tier
+  workhorse model** (e.g., `model: "sonnet"` in Claude Code or `Model: "flash"`
+  in AGY, at `medium` effort where configurable) for well-specified routine
+  `code` slices (even when `tier: formal` because `M-NNN` is frozen) and
+  first-pass reviews. Never route multi-turn `code` slices down to ultra-weak
+  Haiku-class models (their extra retries and cache reads cost more than a
+  workhorse model); reserve tiny/fast models strictly for single-shot
+  classification or routing. Escalate failing slices monotonically to a heavy
+  model after `1–2` failed gate cycles, and never step down model or top-level
+  effort mid-session (each top-level switch rewrites the cached conversation).
 * **Watchdog & Mid-Flight Steering:** Where your harness supports one-shot
   watchdog timers (e.g., AGY `schedule` with `DurationSeconds: 600`,
   `TimerCondition: "any"`), set one `10`-minute watchdog before ending your turn
@@ -177,31 +182,41 @@ desk (see the outer loop's helmdesk decision-desk adapter guidance).
   * **`ESCALATE_SCOPE`:** Wait for the holding slice to land, widen/re-sequence
     via `dag-add`, or escalate the contested claim on `helmdesk`.
   * **`ESCALATE_STUCK`:** Re-dispatch light-model failures to a **heavy model**
-    with only the worktree, `brief --handoff`, and a compact failure digest
-    (never raw transcripts); after a heavy-model failure or 3 strikes, move the
-    node to `blocked` (or `helmdesk escalate`).
+    with only the worktree, `brief --handoff`, and a compact **verbatim**
+    failure digest (exact failing command/error lines and `file:line` quotes,
+    never raw transcripts or speculative root-cause narratives that trigger
+    herding onto wrong hypotheses); after a heavy-model failure or 3 strikes,
+    move the node to `blocked` (or `helmdesk escalate`). Leaf workers
+    (`slice-implementer`, reviewers) run at strict delegation depth `1` and
+    never spawn nested subagents.
   If your harness keeps finished subagents alive in a pool (e.g., AGY
   `manage_subagents` `kill` on the completed `conversationId`; Claude Code
   background `Agent` runs auto-exit on `SubagentHandback`), terminate each
   completed worker after landing its `READY` slice or finishing with a
   non-resumed `SPLIT` / `ESCALATE_*` so long autonomous runs do not accumulate
-  idle subagents. Every user-facing `ESCALATE_*` message must be high
-  signal-to-noise and self-explanatory for fast human review: plain-English
-  summary, minimal cross-references or code jargon, inline expansion of any
-  `REQ`/`INV`/node IDs used, and 2–3 concrete options with pros, cons, and a
-  `(Recommended)` choice. Claim again as slots free up.
+  idle subagents. Write every user-facing `ESCALATE_*` message as the
+  escalation brief in [contradictions.md](references/contradictions.md)
+  (plain-English problem, IDs expanded inline, 2–3 options with pros and cons,
+  one `(Recommended)`). Claim again as slots free up.
 
-**Continuous execution and context hygiene:** Keep looping across waves via
-`specctl.py status --root . --json` without pausing for the user whenever
-`open_decisions` is empty, zero nodes are `blocked` or `suspect`, and ready
-work remains. Stop only for an operator decision, a `blocked` escalation, a
-user-specified scope limit, or full DAG completion. Never halt an autonomous
-run just to suggest `/compact`: `slice-implementer` subagents always start with
-fresh contexts and the runtime auto-compacts when needed. Mention `/compact`
-only when already stopping for a blocker, decision, or finished user-requested
-milestone. When reporting progress, checklists, or summaries to the user,
-always pair any bare ID (`T-041`, `R-001`, `SPEC-0002`, `DEC-0008`) with a
-short plain-English title — never refer to nodes by opaque IDs alone.
+**Continuous execution, cache stability, and context hygiene:** Keep looping
+across waves via `specctl.py status --root . --json` without pausing for the
+user whenever `open_decisions` is empty, zero nodes are `blocked` or `suspect`,
+and ready work remains. Stop only for an operator decision, a `blocked`
+escalation, a user-specified scope limit, or full DAG completion. Never halt an
+autonomous run just to suggest `/compact`: `slice-implementer` subagents always
+start with fresh contexts and the runtime auto-compacts when needed. Mention
+`/compact` only when already stopping for a blocker, decision, or finished
+user-requested milestone. Protect the prompt cache across long sessions: **never
+edit always-loaded instruction files** (`AGENTS.md`, `CLAUDE.md`, or
+`docs/agents/implementer.md`) mid-wave (each edit invalidates the system-prompt
+prefix and rewrites `100K+` cached tokens on every resumed turn — defer updates
+to `R-NNN` closeout right before a session boundary or `/compact`), never
+re-read a skill or doc already in the active context, and read `<= 400`-line
+source files whole instead of paging through partial summaries. When reporting
+progress, checklists, or summaries to the user, always pair any bare ID
+(`T-041`, `R-001`, `SPEC-0002`, `DEC-0008`) with a short plain-English title —
+never refer to nodes by opaque IDs alone.
 
 A `slice-check` `BLOCKING` item sends the slice back. It names one of these:
 
@@ -228,9 +243,7 @@ for polyglot repos), which a `brake` node writes once from the stack's coding
 standards (plus any UI/web trigger lines); `specctl.py` matches them to each
 slice's `--targets`, and slices load specialist skills (`coding` topic guides,
 `ui`, `web-hardening`, `api-design`) only when a trigger fires. Until it exists,
-the handoff names `tdd` plus the project's coding standards for the stack. Tests
-name the `REQ`/`INV` IDs they verify, and on hardened specs public seams carry
-`// Governing: SPEC-XXXX, REQ-<cap>-YYYY` comments.
+the handoff names `tdd` plus the project's coding standards for the stack.
 
 ```bash
 <specs-dir>/scripts/specctl.py transition T-NNN done --run-gates --root .
@@ -239,8 +252,11 @@ name the `REQ`/`INV` IDs they verify, and on hardened specs public seams carry
 `--run-gates` exits `1` when `docs/gates.json` has no commands for the node's
 profile, because an empty gate proves nothing. Wire them in a `brake` node.
 Only when the user accepts finishing without them, add `--allow-empty-gates`,
-which records the exemption. When the last node a spec governs finishes,
-`transition` marks the spec `implemented` if every item is covered.
+which records the exemption. The `full` profile runs the `fast` stage too. A
+spec's last open `code` slice runs `full` when no `review` node closes the
+spec, since nothing else would run its whole test suite; `land` and
+`transition` pick that profile themselves. When the last node a spec governs
+finishes, `transition` marks the spec `implemented` if every item is covered.
 
 ## Escalate, Never Work Around
 
@@ -248,8 +264,5 @@ When the spec is wrong, unclear, unspecified, or blocks a slice, never guess
 observable behavior, commit a workaround, add test-mode hacks, or weaken a
 check. Follow [contradictions.md](references/contradictions.md): log a strictly
 non-observable mechanical clarification only when external behavior is
-unaffected; otherwise move the node to `blocked --disputed <IDs>` and send a
-high signal-to-noise, self-explanatory escalation optimized for fast human
-review (plain-English problem, minimal cross-references/code names with any
-numeric or requirement IDs expanded concisely inline, **2–3 concrete options
-with pros, cons, and impact**, and a **`(Recommended)`** choice).
+unaffected; otherwise move the node to `blocked --disputed <IDs>` and send the
+escalation brief that reference defines.

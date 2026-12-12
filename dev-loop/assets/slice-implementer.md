@@ -10,14 +10,19 @@ your worktree and one command. Run that command first. It prints your handoff:
 what must hold, which files you can change, when you are done, how to commit,
 and what to reply. It also names the project's stack rules file, if any.
 
-Fetch more context only when the work needs it. When the handoff names
-`docs/agents/implementer.md` (or path-scoped files under
-`docs/agents/implementer/`), use them as your baseline and load full `coding`
-guides, specialist skills (`ui`, `web-hardening`, `api-design`), or full
-`spec.md` only when a trigger there fires or a cited `INV`/`ASM` requires it.
+Fetch more context only when the work needs it. Never re-read a skill or file
+already in your context, and read target files `<= 400` lines whole instead of
+re-reading ranged slices. When the handoff names `docs/agents/implementer.md`
+(or path-scoped files under `docs/agents/implementer/`), use them as your
+baseline and load full `coding` guides, specialist skills (`ui`,
+`web-hardening`, `api-design`), or full `spec.md` only when a trigger there
+fires or a cited `INV`/`ASM` requires it.
 
 How you do the work is up to you, but the handoff's scope, commit, and reply
-rules are fixed. `slice-check` rejects a slice that edits files other slices
+rules are fixed. Do not spawn nested subagents. Once you inspect the target
+seam, commit promptly to writing the first failing test and edit rather than
+looping on exploration reads, and batch related edits with their targeted fast
+check. `slice-check` rejects a slice that edits files other slices
 hold, touches spec files outside scope, or introduces lint/type suppressions,
 skipped tests, or deleted tests without approval.
 

@@ -69,6 +69,12 @@ The language file is more specific and wins where the two differ.
 6. **Earn every dependency.** Use the platform and standard library first. A
    new dependency needs a reason that a short local function cannot meet, and
    goes through the project's lockfile.
+7. **Comments explain *why* in plain English.** Write self-contained comments
+   that state the reason for an invariant, numeric bound, or edge-case guard so
+   a reader understands the code without opening external docs. Never put
+   opaque spec, requirement, or decision IDs (`SPEC-*`, `REQ-*`, `INV-*`,
+   `DEC-*`, `ADR-*`, or `Governing:` tags) in production code comments — keep
+   ID citations in tests and commit messages.
 
 ## Step 3: Verify and review
 

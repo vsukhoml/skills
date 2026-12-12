@@ -9,13 +9,16 @@ and a real contradiction never weakens a contract silently:
    that changes **zero** user-visible behavior, API/wire semantics, `INV-*`,
    security boundaries, or external guarantees — **or** an internal spec-prose
    typo / off-by-one example that is already unambiguously resolved by the
-   normative clause and frozen formal model (`.fv-frozen.json`) — log it, fix
-   the spec prose immediately (never park it only in a DAG note where closeout
-   reviewers will trip on it), and continue the wave. Closeout
+   normative clause and frozen formal model (`.fv-frozen.json`) — fix the spec
+   prose first (never park it only in a DAG note where closeout reviewers will
+   trip on it), then log it and continue the wave. Closeout
    ([closeout.md](closeout.md)) lists the DEC for the user:
    ```bash
    <specs-dir>/scripts/specctl.py decide --trigger clarification --status accepted --no-cascade --root .
    ```
+   `decide` refuses this when the uncommitted spec edit adds, removes, or
+   changes a `must` sentence of an approved `REQ`/`INV`: that is a contract
+   change, so escalate via §2.
    **Never** use this fast path when externally observable behavior, defaults,
    error policy, or edge-case semantics are unclear or unspecified — escalate
    via §2 below instead of guessing.

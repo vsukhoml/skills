@@ -10,12 +10,13 @@ last_updated: 2026-12-07
 
 Reviews implementation source files (and embedded docstrings / module READMEs)
 for readability, high-signal comments, exact API contracts, plain international
-English, and SPECS governing-comment traceability. A multi-axis code review
-(correctness, security, spec conformance, design) applies this skill's Review
-Checklist in its standards axis, so do not run both on one diff; use this skill
-alone for a comment or docstring audit. Stay strictly inside contracts,
-naming/glossary fidelity, comment freshness, and public-seam traceability (do
-not duplicate functional bug or architecture review passes).
+English, and self-contained rationale (without opaque spec-ID clutter). A
+multi-axis code review (correctness, security, spec conformance, design) applies
+this skill's Review Checklist in its standards axis, so do not run both on one
+diff; use this skill alone for a comment or docstring audit. Stay strictly
+inside contracts, naming/glossary fidelity, comment freshness, and plain-text
+comment rationale (do not duplicate functional bug or architecture review
+passes).
 
 ## Core Principles
 
@@ -111,14 +112,15 @@ def verify_age(age: int) -> bool:  # define age check
     # Should handle invalid ages gracefully.
     return age >= 21
 
-# GOOD: answer-first contract, exact precondition, governing link
+# GOOD: answer-first contract, exact precondition, plain-English why
 def verify_age(age_years: int) -> bool:
     """Return True if the buyer meets the 21-year statutory minimum.
 
     Caller must pass a non-negative integer in whole years; negative values
     raise ValueError.
     """
-    # Governing: SPEC-0004, REQ-auth-0002
+    # Negative ages indicate upstream parse corruption; fail closed instead of
+    # silently returning False.
     if age_years < 0:
         raise ValueError(f"age_years must be >= 0, got {age_years}")
     return age_years >= 21
@@ -135,23 +137,24 @@ def verify_age(age_years: int) -> bool:
 * Keep any embedded usage example inside a docstring minimal (`<= 15` lines,
   contract call only, spaces not `\t`, straight ASCII, `<= 72` chars/line).
 
-### 4. Governing-Comment Traceability (SPECS Mandate — Seam-Focused)
+### 4. Plain-Text Rationale Over Spec-ID Clutter (SPECS Traceability Hygiene)
 
-In repositories using the SPECS traceability spine, tests name the `REQ`/`INV`
-IDs they verify. For hardened specs (any spec without `track: lean`), also place `// Governing:
-SPEC-XXXX, REQ-<cap>-YYYY` (using the language's comment syntax) at **public
-seam entry points and non-obvious invariant enforcement blocks** — never demand
-repetitive tags on every trivial private helper, and never demand source tags
-for `track: lean` specs, whose citing tests are the trace. Respect declarative
-non-code/negative invariants (`Enforcement: gate:<name> | type-system |
-config:<path> | ci-gate | linker-script` in `spec.md`), which satisfy `SP008`
-without dummy source comments. Flag as **blocking** at the exact `file:line`:
+Production code comments must stand on their own for human readers. Explain
+*why* an invariant, numeric bound, ordering constraint, or edge-case guard
+exists in plain English — **never** stamp opaque specification, requirement, or
+decision IDs (`SPEC-XXXX`, `REQ-<cap>-YYYY`, `INV-<cap>-YYYY`, `DEC-NNNN`,
+`ADR-NNNN`, `spec 03 §4.2`, or `// Governing: ...` tags) into production source
+files. Mechanical traceability belongs in **tests** (which cite the `REQ`/`INV`
+IDs they verify for `SP008`), `docs/dag.jsonl`, and git commit subjects — not
+inline in production code.
 
-* Public seam or non-obvious invariant enforcement missing its governing comment
-  (for code-enforced `REQ`/`INV` items of a hardened spec, meaning any spec
-  without `track: lean`).
-* Governing comments citing a deleted ID (`SP007`) or a requirement whose
-  behavior no longer matches the code (drift).
+Flag as **blocking** at the exact `file:line`:
+
+* Production comments that cite opaque spec/REQ/INV/DEC IDs or `Governing:` tags
+  instead of explaining the invariant or rationale in self-contained plain
+  English (propose a concrete plain-English replacement).
+* Legacy `Governing:` comments citing a deleted or unknown ID (`SP007`), or any
+  comment whose stated invariant no longer matches the code (drift).
 
 ### 5. Review Report Format
 
@@ -160,8 +163,9 @@ readability polish second**, deduplicating repeated patterns into one finding
 with all `file:line` locations listed:
 
 * **Blocking:** Stale/contradictory comments, missing or ambiguous (`should`,
-  `may`, `could`, or `would`) public API contracts, missing/drifted governing
-  comments, or opaque control flow hiding failure modes.
+  `may`, `could`, or `would`) public API contracts, spec-ID clutter or
+  ID-only `Governing:` comments in production code, dangling legacy `Governing:`
+  tags (`SP007`), or opaque control flow hiding failure modes.
 * **Advisory:** Syntax-echo cleanup, long-sentence tightening, or naming polish.
 * Provide `file:line`, the one-sentence reason, and a concrete drop-in
   replacement (`<= 72` chars/line).
@@ -180,7 +184,7 @@ Table 1 lists the standard each changed comment and docstring must meet.
 | No syntax echoing | Inline comments state *why*, invariants, or units — never syntax narration. |
 | Line-above placement & width | Comments and docstring examples sit above code and stay within 72–80 columns. |
 | Comment freshness | Zero comments contradict current code paths. |
-| Traceability | Tests name the `REQ`/`INV` IDs they verify; on hardened specs (any spec without `track: lean`), public seams and non-obvious invariant guards also carry accurate `Governing: SPEC-XXXX, REQ-<cap>-YYYY` tags (`SP007`/`SP008`), respecting declarative non-code enforcement. |
+| Plain-text rationale & traceability | Production comments explain *why* in self-contained plain English and omit `SPEC`/`REQ`/`INV`/`DEC`/`ADR` IDs or `Governing:` tags; tests name the `REQ`/`INV` IDs they verify (`SP008`), and any legacy `Governing:` tag must not dangle (`SP007`). |
 | Codebase & glossary consistency | Idioms, docblock format, and domain names match `DEC-0001`, `GLOSSARY.md` (zero `Avoid:` synonyms), and project tooling. |
 
 *Table 1: A comment that contradicts the code it describes is always a

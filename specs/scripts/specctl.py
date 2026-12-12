@@ -10,8 +10,7 @@ with a deterministic `plan-check`, structural traceability verification
 (`SP001`--`SP014`), compact active context briefs (`brief`) for execution
 slices, and a one-call session start (`status` names the next step). A spec
 becomes `implemented` on its own once its DAG work is done or skipped and its
-REQ/INV items are covered (tests on the lean track; tests plus source
-`Governing:` comments on the hardened track).
+REQ/INV items are covered by citing tests or declarative `Verification:` clauses.
 
 Uses only the Python 3.14+ standard library.
 Exit codes:
@@ -54,8 +53,10 @@ _DEC_ID_RE: Final = re.compile(r"^DEC-(\d{4})$")
 _ITEM_HEADING_RE: Final = re.compile(
     r"^###\s+((?:REQ|INV|ASM)-(?:[a-z0-9-]+-)?\d{4}):\s+(.+?)\s*$"
 )
+# A one-line item: `- **Title (REQ-cap-0001):** statement`. The bold is optional, because a
+# short lean spec made of bold-labeled bullets exceeds doc_lint's bold share (R18).
 _ITEM_BULLET_RE: Final = re.compile(
-    r"^-\s+\*\*([^*]+?)\s+\(((?:REQ|INV|ASM)-(?:[a-z0-9-]+-)?\d{4})\):\*\*\s*(.+)$"
+    r"^-\s+(?:\*\*)?([^*]+?)\s+\(((?:REQ|INV|ASM)-(?:[a-z0-9-]+-)?\d{4})\):(?:\*\*)?\s*(.+)$"
 )
 _DEC_HEADING_RE: Final = re.compile(r"^##\s+(DEC-\d{4}):\s+(.+?)\s*$")
 _DEC_FIELD_RE: Final = re.compile(r"^-\s+(?:\*\*([A-Za-z -]+):\*\*|([A-Za-z -]+):)\s*(.*)$")
@@ -83,9 +84,10 @@ _TEMPLATE_PLACEHOLDERS: Final[tuple[str, ...]] = (
     "Unstructured development lets edge cases and cross-module invariants fail in production",
     "| Primary end-to-end walking skeleton |",
     "| Hardened production capabilities |",
+    "must deliver its observable result end to end.",
     # init: DEC-0001 Foundational Blueprint (log entry and MADR)
     "fills in the stack, language, build, and repo conventions before approval",
-    # spec-new: capability spec invariant, assumption, and failure table
+    # spec-new: capability spec invariant and assumption, and the hardened failure table
     "Failed operations leave committed",
     "Caller payloads fit within configured memory limits",
     "| Process stops mid-operation | Uncommitted state rolls back cleanly. |",
@@ -304,7 +306,7 @@ RULES: Final[tuple[RuleSpec, ...]] = (
     ),
     RuleSpec("SP006", Severity.BLOCKING, "Approved/implemented REQ or INV missing Enforcement or Verification clause"),
     RuleSpec("SP007", Severity.BLOCKING, "Governing code/test comment cites unknown or deleted ID"),
-    RuleSpec("SP008", Severity.BLOCKING, "Implemented spec has REQ or INV missing Governing code or test coverage"),
+    RuleSpec("SP008", Severity.BLOCKING, "Implemented spec has REQ or INV missing test or declarative Verification coverage"),
     RuleSpec("SP009", Severity.BLOCKING, "Formal-tier code node marked done without a completed formal model node"),
     RuleSpec("SP010", Severity.CHECK, "Committed docs/specs/index.md or docs/BACKLOG.md is out of sync"),
     RuleSpec(
@@ -808,14 +810,18 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], int]:
 def parse_spec_file(root: pathlib.Path, path: pathlib.Path) -> SpecDoc | None:
     """Parse a `spec.md` or `design.md` file into a `SpecDoc`."""
     resolved = resolve_contained_path(root, path)
-    text = safe_read_text(root, resolved)
     rel_path = resolved.relative_to(root.resolve()).as_posix()
+    return parse_spec_text(safe_read_text(root, resolved), rel_path)
+
+
+def parse_spec_text(text: str, rel_path: str) -> SpecDoc | None:
+    """Parse the text of a `spec.md` or `design.md` at `rel_path` into a `SpecDoc`."""
     fm, body_start_line = parse_frontmatter(text)
     doc_id = fm.get("id", "").strip()
     if not doc_id:
         return None
     kind = "DESIGN" if doc_id.startswith("DESIGN-") else "SPEC"
-    capability = fm.get("capability", "").strip() or path.parent.name
+    capability = fm.get("capability", "").strip() or pathlib.PurePosixPath(rel_path).parent.name
     status = fm.get("status", "draft").strip()
     tier = fm.get("tier", "standard").strip()
     track = fm.get("track", "").strip().lower()
@@ -1020,12 +1026,40 @@ def _is_pipe_field_line(stripped: str) -> bool:
     return "|" in stripped and not stripped.startswith("-") and ":" in stripped
 
 
+# Rejected and superseded entries that `archive-decisions` moved out of DECISIONS.md. It
+# sits beside the log, so each entry's relative `Detail:` link still resolves.
+_DEC_ARCHIVE_REL: Final = "DECISIONS-ARCHIVE.md"
+
+
+def _archived_decisions(root: pathlib.Path, docs_dir: pathlib.Path) -> list[DecisionRecord]:
+    arch_file = docs_dir / _DEC_ARCHIVE_REL
+    return parse_decisions_text(safe_read_text(root, arch_file)) if arch_file.is_file() else []
+
+
 def parse_decisions_log(root: pathlib.Path, docs_dir: pathlib.Path) -> list[DecisionRecord]:
-    """Parse unified `DEC-NNNN` entries from `docs/DECISIONS.md`."""
+    """Parse `DEC-NNNN` entries from `docs/DECISIONS.md`, then the archived ones.
+
+    Archived IDs stay known, so references to them resolve and no new DEC reuses one.
+    """
     dec_file = docs_dir / "DECISIONS.md"
-    if not dec_file.is_file():
-        return []
-    return parse_decisions_text(safe_read_text(root, dec_file))
+    live = parse_decisions_text(safe_read_text(root, dec_file)) if dec_file.is_file() else []
+    return [*live, *_archived_decisions(root, docs_dir)]
+
+
+def _split_decision_blocks(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Split decision-log text into its preamble and one `(DEC-ID, block)` per entry."""
+    lines = text.splitlines(keepends=True)
+    fenced = fenced_line_mask([ln.rstrip("\n") for ln in lines])
+    starts = [
+        (idx, m.group(1))
+        for idx, ln in enumerate(lines)
+        if not fenced[idx] and (m := _DEC_HEADING_RE.match(ln.strip()))
+    ]
+    if not starts:
+        return text, []
+    ends = [idx for idx, _ in starts[1:]] + [len(lines)]
+    blocks = [(dec_id, "".join(lines[idx:end])) for (idx, dec_id), end in zip(starts, ends, strict=True)]
+    return "".join(lines[: starts[0][0]]), blocks
 
 
 def parse_decisions_text(text: str) -> list[DecisionRecord]:
@@ -1452,6 +1486,12 @@ def _blueprint_madr_template(date_str: str) -> str:
 
 
 def _product_spec_template(project: str, track: str) -> str:
+    # Only the hardened rules (SP006) need the clauses; on lean a citing test is the default.
+    contract = (
+        " Enforced by the `m0` acceptance signal in Table 1, and verified by the end-to-end smoke test."
+        if track.strip().lower() != TRACK_LEAN
+        else ""
+    )
     return (
         "---\n"
         "id: SPEC-0000\n"
@@ -1468,12 +1508,11 @@ def _product_spec_template(project: str, track: str) -> str:
         f"# SPEC-0000: {project} product spine\n\n"
         f"{project} delivers verified user journeys governed by capability-scoped living "
         "specifications. This root spine defines critical user journeys, Milestone 0 walking-skeleton "
-        "scope, deferred work, and deterministic quality gates.\n\n"
+        "scope, and deferred work.\n\n"
         "## Problem and goals\n\n"
         "Unstructured development lets edge cases and cross-module invariants fail in "
         "production (assumed).\n\n"
-        "- **Goal:** Ship the Milestone 0 walking skeleton first, then deepen capabilities with 100% requirement traceability.\n"
-        "- **Non-goal:** Historical change narratives inside capability specs (stored in `DECISIONS.md`).\n\n"
+        "- **Goal:** Ship the Milestone 0 walking skeleton first, then deepen capabilities.\n\n"
         "## Critical user journeys and milestones\n\n"
         "Table 1 anchors delivery order to observable user journeys rather than horizontal layers.\n\n"
         "| Milestone | Critical user journey | Acceptance signal | Track |\n"
@@ -1481,31 +1520,14 @@ def _product_spec_template(project: str, track: str) -> str:
         "| `m0` | Primary end-to-end walking skeleton | End-to-end seam test passes on clean build. | `lean` |\n"
         "| `m1` | Hardened production capabilities | Full gate suite and domain checks exit 0. | `hardened` |\n\n"
         "*Table 1: Complete `m0` end to end before deepening secondary capabilities.*\n\n"
+        "The `m0` journey carries the product's one spine requirement:\n\n"
+        "- **Primary journey outcome (REQ-prod-0001):** When the user completes the `m0` journey, "
+        f"the product must deliver its observable result end to end.{contract}\n\n"
         "Table 2 records explicitly deferred scope alongside the Day-0 seam kept open for reversal.\n\n"
         "| Deferred item | Target milestone | Day-0 reversible seam |\n"
         "| --- | --- | --- |\n"
         "| Secondary locales and store pack | `m1` | Tier-0 UTF-8 and UTC spine from Day 1. |\n\n"
-        "*Table 2: Defer polish deliberately without closing one-way architectural doors.*\n\n"
-        "## Requirements\n\n"
-        "### REQ-prod-0001: Deterministic gate passage\n\n"
-        "When a capability slice completes, the build pipeline must pass formatting, strict "
-        "typechecking, linting, tests, coverage thresholds, and `specctl.py verify` with exit code 0.\n\n"
-        "- **Enforcement:** `docs/gates.json` executed by `specctl.py transition --run-gates`.\n"
-        "- **Verification:** CI and local gate run exit 0 on clean state and non-zero on seeded fault.\n\n"
-        "## Invariants and assumptions\n\n"
-        "- **Traceability fixpoint (INV-prod-0001):** Every approved requirement maps to "
-        "governing code and a passing behavioral test. Enforced by `specctl.py verify`, and "
-        "verified by repository gate tests.\n"
-        "- **Local toolchain availability (ASM-prod-0001):** Project test and lint binaries "
-        "run locally inside the workspace (assumed). If unavailable, `transition --run-gates` "
-        "aborts before marking any task done.\n\n"
-        "## Lifecycle and failure coverage\n\n"
-        "Table 3 defines required system responses across specification and gate failures.\n\n"
-        "| Case | Trigger | Required result |\n"
-        "| --- | --- | --- |\n"
-        "| Contradiction | Inner-loop slice hits conflicting requirements | Escalate to `DEC-NNNN` and mark dependents `suspect`. |\n"
-        "| Gate failure | Test, lint, or coverage check exits non-zero | Keep DAG node `in_progress` and block downstream wave. |\n\n"
-        "*Table 3: No contradiction or gate failure mutates frozen specifications silently.*\n"
+        "*Table 2: Defer polish deliberately without closing one-way architectural doors.*\n"
     )
 
 
@@ -1526,6 +1548,43 @@ def _capability_spec_template(
     gov_str = f"[{', '.join(governed_by)}]" if governed_by else "[DEC-0001]"
     con_str = f"[{', '.join(consumes)}]" if consumes else "[]"
     prd_str = f"[{', '.join(produces)}]" if produces else "[]"
+    req_statement = (
+        f"When a caller invokes `{capability}`, the `{capability}` module must enforce its "
+        "contract within bounded latency and reject malformed inputs."
+    )
+    if track.strip().lower() == TRACK_LEAN:
+        # Lean items are plain one-line bullets: a seam test citing the ID is the default contract,
+        # so no Enforcement or Verification clause, and no failure table to fill in.
+        body = (
+            "## Requirements\n\n"
+            f"- Primary capability behavior (REQ-{short_cap}-0001): {req_statement}\n\n"
+            "## Invariants and assumptions\n\n"
+            f"- State consistency (INV-{short_cap}-0001): Failed operations leave committed "
+            f"`{capability}` state unchanged.\n"
+            f"- Boundary input bound (ASM-{short_cap}-0001): Caller payloads fit within configured "
+            "memory limits (assumed). If exceeded, entry validation rejects the request before allocation.\n\n"
+        )
+    else:
+        body = (
+            "## Requirements\n\n"
+            f"### REQ-{short_cap}-0001: Primary capability behavior\n\n"
+            f"{req_statement}\n\n"
+            f"- **Enforcement:** Public seam validation in `{capability}`.\n"
+            f"- **Verification:** Seam test citing `REQ-{short_cap}-0001`.\n\n"
+            "## Invariants and assumptions\n\n"
+            f"- **State consistency (INV-{short_cap}-0001):** Failed operations leave committed "
+            f"`{capability}` state unchanged. Enforced by atomic transition guards, and verified "
+            "by fault-injection seam tests.\n"
+            f"- **Boundary input bound (ASM-{short_cap}-0001):** Caller payloads fit within configured "
+            "memory limits (assumed). If exceeded, entry validation rejects the request before allocation.\n\n"
+            "## Lifecycle and failure coverage\n\n"
+            "Table 1 states required behavior across fault and deployment transitions.\n\n"
+            "| Case | Trigger | Required result |\n"
+            "| --- | --- | --- |\n"
+            "| Restart | Process stops mid-operation | Uncommitted state rolls back cleanly. |\n"
+            "| Invalid input | Payload violates schema or bounds | Entry gate returns typed validation error. |\n\n"
+            "*Table 1: List only the transitions a slice could plausibly get wrong.*\n\n"
+        )
     return (
         "---\n"
         f"id: {spec_id}\n"
@@ -1547,25 +1606,7 @@ def _capability_spec_template(
         "capability with explicit claim status (measured, estimated, or assumed).\n\n"
         "- **Goal:** Define measurable capability target with units.\n"
         "- **Non-goal:** State adjacent responsibilities owned by other capabilities.\n\n"
-        "## Requirements\n\n"
-        f"### REQ-{short_cap}-0001: Primary capability behavior\n\n"
-        f"When a caller invokes `{capability}`, the `{capability}` module must enforce its "
-        "contract within bounded latency and reject malformed inputs.\n\n"
-        f"- **Enforcement:** Public seam validation in `{capability}`.\n"
-        f"- **Verification:** Seam test citing `REQ-{short_cap}-0001`.\n\n"
-        "## Invariants and assumptions\n\n"
-        f"- **State consistency (INV-{short_cap}-0001):** Failed operations leave committed "
-        f"`{capability}` state unchanged. Enforced by atomic transition guards, and verified "
-        "by fault-injection seam tests.\n"
-        f"- **Boundary input bound (ASM-{short_cap}-0001):** Caller payloads fit within configured "
-        "memory limits (assumed). If exceeded, entry validation rejects the request before allocation.\n\n"
-        "## Lifecycle and failure coverage\n\n"
-        "Table 1 states required behavior across fault and deployment transitions.\n\n"
-        "| Case | Trigger | Required result |\n"
-        "| --- | --- | --- |\n"
-        "| Restart | Process stops mid-operation | Uncommitted state rolls back cleanly. |\n"
-        "| Invalid input | Payload violates schema or bounds | Entry gate returns typed validation error. |\n\n"
-        "*Table 1: Every unstated transition is a specification defect.*\n\n"
+        f"{body}"
         "## Open questions\n\n"
         "Track unresolved blocking forks here during drafting and remove this section once `specs` Grill Mode clears them:\n\n"
         "- [Open: Confirm exact quantitative bounds and failure modes via `specs` Grill Mode.]\n"
@@ -2006,6 +2047,55 @@ def _decision_in_force(dec: DecisionRecord) -> bool:
     return status == DEC_STATUS_ACCEPTED or status.startswith("superseded by")
 
 
+# Per-track spec budgets: (non-blank lines, REQ + INV items). `ack` refuses an approval
+# over budget unless the user accepts the size, which `size-waiver:` then records.
+_SPEC_BUDGETS: Final[Mapping[str, tuple[int, int]]] = {TRACK_LEAN: (120, 12), TRACK_HARDENED: (400, 40)}
+_SIZE_WAIVER_KEY: Final = "size-waiver"
+_SIZE_WAIVER_RE: Final = re.compile(r"(\d+) lines, (\d+) items")
+
+
+def _spec_size(root: pathlib.Path, doc: SpecDoc) -> tuple[int, int]:
+    """Return `doc`'s non-blank line count and its number of REQ and INV items."""
+    return _non_blank_line_count(root / doc.rel_path), sum(1 for it in doc.items if it.kind in ("REQ", "INV"))
+
+
+def _size_overrun(root: pathlib.Path, doc: SpecDoc) -> str:
+    """Say how `doc` exceeds its track's size budget; "" when it fits or a waiver covers its size."""
+    if doc.kind != "SPEC":
+        return ""
+    max_lines, max_items = _SPEC_BUDGETS[doc.effective_track]
+    lines, items = _spec_size(root, doc)
+    if lines <= max_lines and items <= max_items:
+        return ""
+    fm, _ = parse_frontmatter(safe_read_text(root, root / doc.rel_path))
+    waived = _SIZE_WAIVER_RE.search(fm.get(_SIZE_WAIVER_KEY, ""))
+    if waived and lines <= int(waived.group(1)) and items <= int(waived.group(2)):
+        return ""
+    return (
+        f"{lines} non-blank lines and {items} REQ/INV items exceed the {doc.effective_track} "
+        f"budget ({max_lines} lines, {max_items} items)"
+    )
+
+
+def _record_size_waiver(root: pathlib.Path, doc: SpecDoc, reason: str, *, dry_run: bool) -> None:
+    """Write the size the user accepted into `doc`'s frontmatter; it covers that size and smaller."""
+    lines, items = _spec_size(root, doc)
+    path = root / doc.rel_path
+    rows = safe_read_text(root, path).split("\n")
+    close = next((i for i in range(1, len(rows)) if rows[i].strip() == "---"), 0)
+    if rows[0].strip() != "---" or not close:
+        return
+    old = next((i for i in range(1, close) if rows[i].startswith(f"{_SIZE_WAIVER_KEY}:")), 0)
+    lines += 0 if old else 1  # a new waiver line counts toward the size it covers
+    value = json.dumps(f"{lines} lines, {items} items: {' '.join(reason.split())}", ensure_ascii=False)
+    entry = f"{_SIZE_WAIVER_KEY}: {value}"
+    if old:
+        rows[old] = entry
+    else:
+        rows.insert(close, entry)
+    atomic_write_text(root, path, "\n".join(rows), dry_run=dry_run)
+
+
 def _approval_blockers(
     root: pathlib.Path,
     doc: SpecDoc,
@@ -2438,6 +2528,38 @@ def cmd_spec_new(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     return 0
 
 
+_SENTENCE_SPLIT_RE: Final = re.compile(r"(?<=[.!?])\s+")
+_FROZEN_SPEC_STATUSES: Final = ("approved", "implemented")
+
+
+def _normative_sentences(doc: SpecDoc) -> dict[str, tuple[str, ...]]:
+    """Map each REQ/INV of `doc` to the `must` sentences of its statement."""
+    return {
+        it.item_id: tuple(s for s in _SENTENCE_SPLIT_RE.split(_item_statement(it)) if _MUST_MODAL_RE.search(s))
+        for it in doc.items
+        if it.kind in ("REQ", "INV")
+    }
+
+
+def _uncommitted_contract_changes(root: pathlib.Path, specs: Sequence[SpecDoc]) -> list[str]:
+    """List REQ/INV items of frozen specs whose `must` sentences differ from HEAD's.
+
+    An added or removed item counts. Outside git, or for a spec that HEAD does not hold
+    as approved, there is nothing to compare.
+    """
+    changed: list[str] = []
+    for doc in specs:
+        if doc.kind != "SPEC" or doc.status not in _FROZEN_SPEC_STATUSES:
+            continue
+        rc, old_text = _git_probe(root, ["show", f"HEAD:./{doc.rel_path}"])
+        old = parse_spec_text(old_text, doc.rel_path) if rc == 0 else None
+        if old is None or old.status not in _FROZEN_SPEC_STATUSES:
+            continue
+        before, after = _normative_sentences(old), _normative_sentences(doc)
+        changed.extend(i for i in sorted(before.keys() | after.keys()) if before.get(i) != after.get(i))
+    return changed
+
+
 def cmd_decide(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     """Append a Tier-1 or Tier-2 decision (`DEC-NNNN`); cascade `suspect` only if accepted."""
     root = pathlib.Path(args.root).resolve()
@@ -2459,6 +2581,17 @@ def cmd_decide(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
             "MADR is written, which is when `resolve` checks it.",
             next_cmd=f"{_SCRIPT_PATH} resolve DEC-NNNN --status accepted --root .",
         )
+    if str(args.trigger).strip() == "clarification" and dec_status == DEC_STATUS_ACCEPTED:
+        # Only the agent accepts a clarification itself, so it must not move a contract.
+        moved = _uncommitted_contract_changes(root, load_all_specs(root, docs_dir))
+        if moved:
+            raise SpecctlError(
+                f"this clarification changes normative text: {', '.join(moved[:8])}"
+                + (", ..." if len(moved) > 8 else ""),
+                why="A clarification accepted without the user must leave every `must` sentence "
+                "of an approved spec as HEAD has it.",
+                next_cmd="Record it proposed (drop --status accepted and --no-cascade) and let the user resolve it.",
+            )
 
     with workspace_lock(root, dry_run=dry_run):
         dec_path = docs_dir / "DECISIONS.md"
@@ -2470,7 +2603,8 @@ def cmd_decide(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
                 "Append-only chronological record of decisions and requirement changes.\n"
             )
         existing_decs = parse_decisions_text(current_log)
-        dec_id = _next_sequential_id((d.dec_id for d in existing_decs), "DEC")
+        archived_ids = [d.dec_id for d in _archived_decisions(root, docs_dir)]
+        dec_id = _next_sequential_id((*(d.dec_id for d in existing_decs), *archived_ids), "DEC")
         date_str = today_utc()
         title = str(args.title).strip()
         tier = int(args.tier)
@@ -2906,6 +3040,21 @@ def cmd_ack(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
                 next_cmd=f"Fix the listed lines, or ask the user to accept the decision: "
                 f"{_SCRIPT_PATH} resolve DEC-NNNN --status accepted --root .",
             )
+        oversize = [
+            (doc, overrun)
+            for doc, new_st in promotions
+            if new_st == "approved" and (overrun := _size_overrun(root, doc))
+        ]
+        size_reason = str(getattr(args, "allow_oversize", "") or "").strip()
+        if oversize and not size_reason:
+            raise SpecctlError(
+                "cannot approve: " + "; ".join(f"{doc.doc_id}: {overrun}" for doc, overrun in oversize),
+                why="An oversized spec slows every review, re-alignment, and handoff.",
+                next_cmd="Cut items that fail the admission test or split the capability; if the user "
+                'accepts the size, rerun with --allow-oversize "<reason>".',
+            )
+        for doc, _ in oversize:
+            _record_size_waiver(root, doc, size_reason, dry_run=dry_run)
         for doc, new_st in promotions:
             if update_frontmatter_status(root, root / doc.rel_path, new_st, dry_run=dry_run):
                 promoted_specs.append(doc.doc_id)
@@ -3271,6 +3420,25 @@ class _SpecLookup:
             if sp is not None:
                 matched[sp.doc_id] = sp
         return list(matched.values())
+
+    def named_items(self, node: DagNode, kinds: tuple[str, ...] = ("REQ", "INV")) -> list[NormativeItem]:
+        """Return the items `node`'s `--gov` names, in that order, for its handoff and brief.
+
+        A whole-spec ref expands to the spec's `kinds` items only when the node names none of
+        that spec's items. Next to named items it only says which spec governs: expanding it
+        would bury the node's own contract under every other item of the spec.
+        """
+        named_specs = {self.by_item[ref].doc_id for ref in node.governing if ref in self.by_item}
+        picked: dict[str, NormativeItem] = {}
+        for ref in node.governing:
+            if (sp := self.by_id.get(ref)) is not None:
+                if sp.doc_id not in named_specs:
+                    for it in sp.items:
+                        if it.kind in kinds:
+                            picked.setdefault(it.item_id, it)
+            elif (owner := self.by_item.get(ref)) is not None:
+                picked.setdefault(ref, next(it for it in owner.items if it.item_id == ref))
+        return list(picked.values())
 
     def items_for(self, node: DagNode) -> set[str]:
         """Return the REQ/INV IDs `node` delivers; `--gov SPEC-NNNN` covers every one of them."""
@@ -4136,7 +4304,7 @@ def _gate_commands(cfg: Mapping[str, object]) -> dict[str, list[str]]:
 
 _PROFILE_STAGES: Final[Mapping[str, tuple[str, ...]]] = {
     "fast": ("fast", "lint", "typecheck"),
-    "full": ("lint", "typecheck", "test", "coverage", "proof_gate"),
+    "full": ("fast", "lint", "typecheck", "test", "coverage", "proof_gate"),
     "none": (),
 }
 
@@ -4174,17 +4342,39 @@ def _gate_argv(raw_argv: Sequence[str], root: pathlib.Path) -> list[str]:
     return argv
 
 
-def _gate_profile(node: DagNode, cfg: Mapping[str, object], requested: str = "auto") -> str:
+def _closes_unreviewed_spec(node: DagNode, nodes: Sequence[DagNode], specs: Sequence[SpecDoc]) -> bool:
+    """True when `code` node `node` is the last open work of a spec that no `review` node closes.
+
+    Such a spec has no closeout to run the full suite, so its last slice runs it.
+    """
+    if node.kind != NodeKind.CODE:
+        return False
+    lookup = _SpecLookup.of(specs)
+    work = lookup.work_by_spec(nodes)
+    for sp in lookup.specs_for(node):
+        peers = work.get(sp.doc_id, [])
+        if any(n.kind == NodeKind.REVIEW for n in peers):
+            continue
+        if all(n.node_id == node.node_id or n.status in (NodeStatus.DONE, NodeStatus.SKIPPED) for n in peers):
+            return True
+    return False
+
+
+def _gate_profile(
+    node: DagNode, cfg: Mapping[str, object], requested: str = "auto", *, closing: bool = False
+) -> str:
     """Resolve the gate profile `transition --run-gates` runs for `node`.
 
     Spikes are throwaway probes and run only their `verify_cmd` ("none"). Under "auto",
-    a `code` node gets "fast" when `slice_gate_profile` is "fast"; everything else gets "full".
+    a `code` node gets "fast" when `slice_gate_profile` is "fast", unless it is `closing`
+    (see `_closes_unreviewed_spec`); everything else gets "full".
     """
     if node.kind == NodeKind.SPIKE:
         return "none"
     if requested in ("fast", "full"):
         return requested
-    return "fast" if node.kind == NodeKind.CODE and cfg.get("slice_gate_profile") == "fast" else "full"
+    fast = node.kind == NodeKind.CODE and cfg.get("slice_gate_profile") == "fast" and not closing
+    return "fast" if fast else "full"
 
 
 _DOC_LINT_ALIASES: Final = frozenset({"@doc_lint", "@diagram_lint"})
@@ -4288,7 +4478,9 @@ def _run_gate_commands(
     if isinstance(raw_timeout, (int, float)) and raw_timeout > 0:
         timeout_sec = float(raw_timeout)
     verify_specs_flag = bool(cfg.get("verify_specs", False))
-    effective_profile = _gate_profile(node, cfg, gate_profile)
+    effective_profile = _gate_profile(
+        node, cfg, gate_profile, closing=_closes_unreviewed_spec(node, nodes, specs)
+    )
     stages = _gate_stage_commands(node, cfg, effective_profile)
 
     has_gate_cmds = any(name != "node.verify_cmd" for name, _ in stages)
@@ -4438,7 +4630,7 @@ def _moved_node(
 
 
 def _reusable_gate_run(
-    root: pathlib.Path, docs_dir: pathlib.Path, node: DagNode, requested_profile: str
+    root: pathlib.Path, docs_dir: pathlib.Path, node: DagNode, requested_profile: str, *, closing: bool = False
 ) -> tuple[str, ...]:
     """Return the stages `slice-check --run-gates` passed on this exact commit, or () to rerun them.
 
@@ -4450,7 +4642,7 @@ def _reusable_gate_run(
     if not isinstance(stages, list) or not stages:
         return ()
     _, head = _git_probe(root, ["rev-parse", "HEAD"])
-    profile = _gate_profile(node, _load_gates_config(root, docs_dir), requested_profile)
+    profile = _gate_profile(node, _load_gates_config(root, docs_dir), requested_profile, closing=closing)
     if not head or tested.get("commit") != head or tested.get("profile") != profile:
         return ()
     docs_rel = docs_dir.relative_to(root).as_posix()
@@ -4549,7 +4741,10 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
         gate_profile = str(getattr(args, "gate_profile", "auto") or "auto")
         allow_empty = bool(getattr(args, "allow_empty_gates", False))
         if (args.run_gates or enforce_cfg) and not dry_run:
-            reused = _reusable_gate_run(root, docs_dir, target_pre, gate_profile)
+            reused = _reusable_gate_run(
+                root, docs_dir, target_pre, gate_profile,
+                closing=_closes_unreviewed_spec(target_pre, nodes_pre, specs_pre),
+            )
             gates_ok, gates_ran, gates_env_err = _run_gate_commands(
                 root,
                 docs_dir,
@@ -4648,7 +4843,7 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
                         sample = ", ".join(gaps[:5]) + (f" (+{len(gaps) - 5} more)" if len(gaps) > 5 else "")
                         err.write(
                             f"warning: {target_id} closed while {sp.doc_id} still has {len(gaps)} uncovered "
-                            f"item(s) ({sample}); add Governing: tags or tests before promoting {sp.doc_id}.\n"
+                            f"item(s) ({sample}); add citing tests or declarative Verification before promoting {sp.doc_id}.\n"
                         )
         if implemented:
             _write_generated_views(root, docs_dir, updated_nodes)
@@ -4681,6 +4876,71 @@ def cmd_transition(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int
         gates_part = f" (gates: {', '.join(gates_ran)})" if gates_ran else ""
         impl_part = f"; {', '.join(implemented)} now implemented" if implemented else ""
         out.write(f"Transitioned {target_id} -> {new_status}{gates_part}{impl_part}.\n")
+    return 0
+
+
+def cmd_archive_decisions(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
+    """Move rejected and superseded decisions out of `DECISIONS.md` into the archive beside it.
+
+    An entry a spec's `governed-by` still cites stays, so SP011 keeps pointing at the
+    spec that needs a current decision.
+    """
+    _ = err
+    root = pathlib.Path(args.root).resolve()
+    docs_dir = resolve_contained_path(root, args.docs_dir)
+    docs_rel = docs_dir.relative_to(root).as_posix()
+    dry_run = bool(args.dry_run)
+    arch_rel = _docs_join(docs_rel, _DEC_ARCHIVE_REL)
+    with workspace_lock(root, dry_run=dry_run):
+        dec_path = docs_dir / "DECISIONS.md"
+        if not dec_path.is_file():
+            raise SpecctlError(
+                f"no {docs_rel}/DECISIONS.md to archive from",
+                next_cmd=f"{_SCRIPT_PATH} status --root . --json",
+            )
+        text = safe_read_text(root, dec_path)
+        retired = {
+            d.dec_id
+            for d in parse_decisions_text(text)
+            if d.status.strip().lower() == DEC_STATUS_REJECTED or d.status.strip().lower().startswith("superseded by")
+        }
+        cited = {gov for sp in load_all_specs(root, docs_dir) for gov in sp.governed_by}
+        preamble, blocks = _split_decision_blocks(text)
+        moved = [(dec_id, block) for dec_id, block in blocks if dec_id in retired and dec_id not in cited]
+        moved_ids = [dec_id for dec_id, _ in moved]
+        kept_cited = sorted(retired & cited)
+        if moved:
+            arch_path = docs_dir / _DEC_ARCHIVE_REL
+            arch_text = (
+                safe_read_text(root, arch_path)
+                if arch_path.is_file()
+                else f"# {root.name} decision archive\n\n"
+                "Rejected and superseded decisions that `specctl.py archive-decisions` moved out of "
+                "`DECISIONS.md`. The records are immutable, and `specctl.py` still reads them.\n"
+            )
+            archived = "".join(block for _, block in moved).rstrip()
+            live = preamble + "".join(block for dec_id, block in blocks if dec_id not in moved_ids)
+            # Archive first: an interruption then duplicates an entry instead of losing it.
+            atomic_write_text(root, arch_path, f"{arch_text.rstrip()}\n\n{archived}\n", dry_run=dry_run)
+            atomic_write_text(root, dec_path, live.rstrip() + "\n", dry_run=dry_run)
+
+    if args.json:
+        json.dump(
+            {"dry_run": dry_run, "archived": moved_ids, "kept_cited": kept_cited, "archive": arch_rel},
+            out,
+            indent=2,
+        )
+        out.write("\n")
+    elif args.plain:
+        for dec_id in moved_ids:
+            out.write(f"archived\t{dec_id}\n")
+        for dec_id in kept_cited:
+            out.write(f"kept\t{dec_id}\n")
+    else:
+        verb = "Would archive" if dry_run else "Archived"
+        out.write(f"{verb} {len(moved_ids)} decision(s) to {arch_rel}{': ' + ', '.join(moved_ids) if moved_ids else ''}.\n")
+        if kept_cited:
+            out.write(f"Kept {', '.join(kept_cited)}: a spec's governed-by still cites each one.\n")
     return 0
 
 
@@ -4816,6 +5076,71 @@ def _interrupted_git_op(wt: pathlib.Path) -> str:
     return ""
 
 
+_IMPL_RULES_MAX_LINES: Final = 60
+_IMPL_RULES_POLYGLOT_MAX_LINES: Final = 35
+_IMPL_STACK_MAX_LINES: Final = 50
+_DECISIONS_MAX_LINES: Final = 450
+
+
+def _non_blank_line_count(path: pathlib.Path) -> int:
+    try:
+        return sum(1 for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip())
+    except (OSError, UnicodeDecodeError):
+        return 0
+
+
+def _doc_proliferation_warnings(
+    root: pathlib.Path,
+    docs_dir: pathlib.Path,
+    loaded_specs: Sequence[SpecDoc],
+) -> list[str]:
+    """Flag rulebook, spec, or decision-log bloat before prose proliferation degrades agent performance."""
+    out: list[str] = []
+    docs_rel = docs_dir.relative_to(root).as_posix()
+    stack_dir = docs_dir / _IMPLEMENTER_RULES_DIR
+    stack_files = (
+        sorted(p for p in stack_dir.iterdir() if p.is_file() and p.suffix == ".md")
+        if stack_dir.is_dir()
+        else []
+    )
+    impl_file = docs_dir / _IMPLEMENTER_RULES
+    if impl_file.is_file():
+        cap = _IMPL_RULES_POLYGLOT_MAX_LINES if stack_files else _IMPL_RULES_MAX_LINES
+        n = _non_blank_line_count(impl_file)
+        if n > cap:
+            rel = impl_file.relative_to(root).as_posix()
+            out.append(
+                f"{rel} has {n} non-blank lines (budget {cap}); prune obsolete rules or "
+                f"promote mechanical checks to {docs_rel}/gates.json (one-in, one-out)"
+            )
+    for sf in stack_files:
+        n = _non_blank_line_count(sf)
+        if n > _IMPL_STACK_MAX_LINES:
+            rel = sf.relative_to(root).as_posix()
+            out.append(
+                f"{rel} has {n} non-blank lines (budget {_IMPL_STACK_MAX_LINES}); "
+                f"prune obsolete rules or promote mechanical checks to {docs_rel}/gates.json"
+            )
+    for sp in loaded_specs:
+        if sp.kind != "SPEC":
+            continue
+        if (root / sp.rel_path).is_file() and (overrun := _size_overrun(root, sp)):
+            out.append(
+                f"{sp.rel_path}: {overrun}; cut items that fail the admission test or split by "
+                "capability boundary before the next approval"
+            )
+    dec_file = docs_dir / "DECISIONS.md"
+    if dec_file.is_file():
+        n = _non_blank_line_count(dec_file)
+        if n > _DECISIONS_MAX_LINES:
+            rel = dec_file.relative_to(root).as_posix()
+            out.append(
+                f"{rel} has {n} non-blank lines (target <= {_DECISIONS_MAX_LINES}); "
+                "run `archive-decisions` to move rejected and superseded entries out, and keep Tier-1 entries terse"
+            )
+    return out
+
+
 def _dirty_integration_files(root: pathlib.Path, docs_dir: pathlib.Path) -> tuple[bool, list[str]]:
     """Return `(ok, dirty_paths)` for tracked integration changes outside DAG bookkeeping files."""
     docs_rel = docs_dir.relative_to(root).as_posix()
@@ -4918,11 +5243,14 @@ def _stage_readiness(root: pathlib.Path, docs_dir: pathlib.Path, stage: Readines
             f"uncommitted tracked changes on the integration branch ({sample}); "
             "commit or stash before cutting worktrees or landing slices"
         )
-    if stage in (ReadinessStage.BRAKE, ReadinessStage.WORKTREE) and cfg:
+    loaded_specs: list[SpecDoc] = []
+    if dec_ok and prod_ok:
         try:
             loaded_specs = load_all_specs(root, docs_dir)
         except SpecctlError:
             loaded_specs = []
+        warnings.extend(_doc_proliferation_warnings(root, docs_dir, loaded_specs))
+    if stage in (ReadinessStage.BRAKE, ReadinessStage.WORKTREE) and cfg:
         has_hardened = any(sp.kind == "SPEC" and sp.track == TRACK_HARDENED for sp in loaded_specs)
         raw_cmds = cfg.get("commands")
         cov_cmds = raw_cmds.get("coverage", []) if isinstance(raw_cmds, dict) else []
@@ -5265,7 +5593,9 @@ _TEST_LINE_WEIGHT_DEFAULT: Final[float] = 0.25
 # Spine files only `specs` changes; a slice that edits them bypasses Decide Mode.
 _SPINE_ENTRIES: Final = ("DECISIONS.md", "decisions", "specs", "dag.jsonl", "gates.json")
 _HANDOFF_DONE: Final[Mapping[NodeKind, str]] = {
-    NodeKind.CODE: "each item above has a test that names its ID and asserts the behavior it states",
+    NodeKind.CODE: (
+        "tests cite each ID and assert behavior; code comments explain why in plain text (no SPEC/REQ/DEC IDs)"
+    ),
     NodeKind.REVIEW: (
         "a multi-axis code review reports no BLOCKING finding on the work this node closes out, "
         "and its spec table shows a test exercising each REQ and INV"
@@ -5483,15 +5813,8 @@ def _under_any(path: str, prefixes: Iterable[str]) -> bool:
 
 
 def _handoff_items(node: DagNode, ctx: _DispatchContext) -> list[NormativeItem]:
-    """Items `node` must deliver, in `--gov` order; a whole-spec ref expands to its REQ and INV items."""
-    by_item = {it.item_id: it for sp in ctx.specs for it in sp.items}
-    picked: dict[str, NormativeItem] = {}
-    for ref in node.governing:
-        spec = ctx.lookup.by_id.get(ref)
-        expanded = [it for it in spec.items if it.kind in ("REQ", "INV")] if spec else []
-        for it in expanded or ([by_item[ref]] if ref in by_item else []):
-            picked.setdefault(it.item_id, it)
-    return list(picked.values())
+    """Items `node` must deliver, in `--gov` order (see `_SpecLookup.named_items`)."""
+    return ctx.lookup.named_items(node)
 
 
 def _handoff_scope(node: DagNode, ctx: _DispatchContext) -> str:
@@ -5554,26 +5877,62 @@ _HANDOFF_HOUSEKEEPING_PREFIXES: Final[tuple[str, ...]] = (
 )
 
 
-def _handoff_scoping_notes(notes: Sequence[str], *, max_notes: int = 3) -> list[str]:
-    """Return up to the latest `max_notes` distinct non-housekeeping DAG notes in chronological order."""
+# A review-fix node's latest note is its task, so the handoff keeps it whole up to this length.
+_HANDOFF_LATEST_NOTE_LIMIT: Final = 1500
+_DEC_MENTION_RE: Final = re.compile(r"\bDEC-\d{4}\b")
+
+
+def _substantive_notes(notes: Sequence[str]) -> list[str]:
+    """Return `notes` without housekeeping entries, oldest first; a repeated note keeps its latest place."""
     kept_rev: list[str] = []
     seen: set[str] = set()
     for raw in reversed(notes):
-        cleaned = _NOTE_DATE_PREFIX_RE.sub("", raw.strip()).strip()
-        if not cleaned:
+        flat = " ".join(raw.split())
+        cleaned = _NOTE_DATE_PREFIX_RE.sub("", flat).strip()
+        if not cleaned or cleaned in seen:
             continue
-        low = cleaned.lower()
-        if any(low.startswith(prefix) for prefix in _HANDOFF_HOUSEKEEPING_PREFIXES):
-            continue
-        if cleaned in seen:
+        if any(cleaned.lower().startswith(prefix) for prefix in _HANDOFF_HOUSEKEEPING_PREFIXES):
             continue
         seen.add(cleaned)
-        kept_rev.append(cleaned)
-        if len(kept_rev) >= max_notes:
-            break
-    kept = list(reversed(kept_rev))
-    limit = 360 if len(kept) <= 2 else 280
-    return [_clip(note, limit) for note in kept]
+        kept_rev.append(flat)
+    return list(reversed(kept_rev))
+
+
+def _handoff_scoping_notes(notes: Sequence[str], *, max_notes: int = 3) -> list[tuple[str, bool]]:
+    """Return the latest `max_notes` substantive notes, oldest first, each as (text, clipped).
+
+    The newest note keeps up to `_HANDOFF_LATEST_NOTE_LIMIT` characters; older ones are
+    background and get 360, or 280 when there are three.
+    """
+    kept = [_NOTE_DATE_PREFIX_RE.sub("", n).strip() for n in _substantive_notes(notes)[-max_notes:]]
+    older = 360 if len(kept) <= 2 else 280
+    limits = [older] * (len(kept) - 1) + [_HANDOFF_LATEST_NOTE_LIMIT] if kept else []
+    return [(_clip(note, limit), len(note) > limit) for note, limit in zip(kept, limits)]
+
+
+def _handoff_decision_order(
+    decs: Sequence[DecisionRecord],
+    node: DagNode,
+    must_ids: set[str],
+    gov_specs: Sequence[SpecDoc],
+) -> list[DecisionRecord]:
+    """Order `decs` so the handoff's first few are the ones that bear on this node.
+
+    Groups: those the node names in `--gov` or its notes, then those that change its items,
+    then those its specs list in `governed-by`, then the rest. Within a group, a decision
+    touching more of the node's items comes first, then a narrower one (fewer impacts, so
+    an omnibus ruling does not crowd out a specific one), then the newer one.
+    """
+    named = set(node.governing) | set(_DEC_MENTION_RE.findall(" ".join(_substantive_notes(node.notes))))
+    governing = {dec for sp in gov_specs for dec in sp.governed_by}
+
+    def rank(d: DecisionRecord) -> tuple[int, int, int, int]:
+        overlap = len(must_ids.intersection(d.impacts))
+        group = 0 if d.dec_id in named else 1 if overlap else 2 if d.dec_id in governing else 3
+        m = _DEC_ID_RE.match(d.dec_id)
+        return group, -overlap, len(d.impacts), -(int(m.group(1)) if m else 0)
+
+    return sorted(decs, key=rank)
 
 
 def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
@@ -5604,19 +5963,28 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         stmt_limit = 900 if len(must) <= 4 else 360
         ver_limit = 360 if len(must) <= 4 else 160
         for it in must:
+            stmt = _item_statement(it)
             ver = _extract_clause_segment(it.body, "verification")
             ver_part = f" Verified by: {_clip(ver, ver_limit)}" if ver else ""
-            lines.append(f"- {it.item_id}: {_clip(_item_statement(it), stmt_limit)}{ver_part}")
+            # A clipped contract is half a contract: say where the whole item is.
+            cut = len(" ".join(stmt.split())) > stmt_limit or len(" ".join(ver.split())) > ver_limit
+            where = f" (clipped: read {it.rel_path}:{it.line})" if cut else ""
+            lines.append(f"- {it.item_id}: {_clip(stmt, stmt_limit)}{ver_part}{where}")
     also = [it for sp in gov_specs for it in sp.items if it.kind in ("INV", "ASM") and it.item_id not in must_ids]
     if also:
         shown = ", ".join(f"{it.item_id} ({it.rel_path}:{it.line})" for it in also[:6])
         more = f", and {len(also) - 6} more" if len(also) > 6 else ""
         lines.append(f"Also in force, read when relevant: {shown}{more}.")
-    decs = _collect_active_decisions(
-        ctx.decisions,
-        ctx.specs,
-        {sp.doc_id for sp in gov_specs},
-        extra_dec_ids={r for r in node.governing if _DEC_ID_RE.match(r)},
+    decs = _handoff_decision_order(
+        _collect_active_decisions(
+            ctx.decisions,
+            ctx.specs,
+            {sp.doc_id for sp in gov_specs},
+            extra_dec_ids={r for r in node.governing if _DEC_ID_RE.match(r)},
+        ),
+        node,
+        must_ids,
+        gov_specs,
     )
     if decs:
         shown = "; ".join(
@@ -5627,7 +5995,10 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         more = f"; {len(decs) - 5} more in `brief`" if len(decs) > 5 else ""
         lines.append(f"Decisions: {shown}{more}.")
     lines.append(_handoff_scope(node, ctx))
-    scoping_notes = _handoff_scoping_notes(node.notes)
+    scoping_notes = [
+        f"{text} (clipped: the `brief` command below prints it whole)" if cut else text
+        for text, cut in _handoff_scoping_notes(node.notes)
+    ]
     if len(scoping_notes) == 1:
         lines.append(f"Scope note: {scoping_notes[0]}")
     elif len(scoping_notes) > 1:
@@ -5635,10 +6006,9 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         for note in scoping_notes:
             lines.append(f"- {note}")
 
-    cmds = [cmd for _, cmd in _gate_stage_commands(node, ctx.cfg, _gate_profile(node, ctx.cfg))]
+    closing = _closes_unreviewed_spec(node, ctx.nodes, ctx.specs)
+    cmds = [cmd for _, cmd in _gate_stage_commands(node, ctx.cfg, _gate_profile(node, ctx.cfg, closing=closing))]
     criterion = _HANDOFF_DONE[node.kind]
-    if node.kind == NodeKind.CODE and any(sp.effective_track == TRACK_HARDENED for sp in gov_specs):
-        criterion += ", and public seams carry `Governing:` comments citing those IDs"
     if cmds:
         gate_part = f"; and these exit 0: {', '.join(f'`{c}`' for c in cmds)}"
     elif node.kind == NodeKind.SPIKE:
@@ -6700,7 +7070,10 @@ def _slice_gate_run(
         report["why"] = why
         return report
     wt_docs = wt / ctx.docs_rel
-    effective = _gate_profile(node, ctx.cfg, profile)
+    # The integration checkout's DAG says whether this is the spec's last open slice.
+    effective = _gate_profile(
+        node, ctx.cfg, profile, closing=_closes_unreviewed_spec(node, ctx.nodes, ctx.specs)
+    )
     ok, stages, env_err = _run_gate_commands(
         wt, wt_docs, node, load_all_specs(wt, wt_docs), load_dag_nodes(wt, wt_docs),
         gate_profile=effective, allow_empty=True, err=err,
@@ -7092,9 +7465,15 @@ def cmd_gates(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     docs_dir = resolve_contained_path(root, args.docs_dir)
     nodes = load_dag_nodes(root, docs_dir)
     node = _find_node(nodes, str(args.node_id).strip())
-    profile = _gate_profile(node, _load_gates_config(root, docs_dir), str(args.gate_profile))
+    specs = load_all_specs(root, docs_dir)
+    profile = _gate_profile(
+        node,
+        _load_gates_config(root, docs_dir),
+        str(args.gate_profile),
+        closing=_closes_unreviewed_spec(node, nodes, specs),
+    )
     ok, stages, _ = _run_gate_commands(
-        root, docs_dir, node, load_all_specs(root, docs_dir), nodes, gate_profile=profile, allow_empty=True, err=err
+        root, docs_dir, node, specs, nodes, gate_profile=profile, allow_empty=True, err=err
     )
     if args.json:
         json.dump({"id": node.node_id, "profile": profile, "ok": ok, "stages": list(stages)}, out, indent=2)
@@ -7280,7 +7659,6 @@ class _AuditContext:
     decisions: tuple[DecisionRecord, ...]
     nodes: tuple[DagNode, ...]
     gov_sites: tuple[GoverningSite, ...]
-    source_covered_ids: frozenset[str]
     test_covered_ids: frozenset[str]
     known_non_dag_ids: frozenset[str]
     known_dag_ids: frozenset[str]
@@ -7316,9 +7694,9 @@ def _load_audit_context(root: pathlib.Path, docs_dir: pathlib.Path) -> _AuditCon
     nodes = tuple(load_dag_nodes(root, docs_dir))
     gov_sites = tuple(scan_governing_comments(root, docs_dir))
     test_ids = _scan_test_referenced_ids(root, docs_dir)
-    source_ids: set[str] = set()
     for site in gov_sites:
-        (test_ids if site.is_test else source_ids).update(site.ids)
+        if site.is_test:
+            test_ids.update(site.ids)
     id_locations: dict[str, tuple[str, int]] = {}
     for ident, path, line in _id_definitions(
         specs, decisions, nodes, dec_rel=dec_rel, dag_rel=dag_rel
@@ -7340,7 +7718,6 @@ def _load_audit_context(root: pathlib.Path, docs_dir: pathlib.Path) -> _AuditCon
         decisions=decisions,
         nodes=nodes,
         gov_sites=gov_sites,
-        source_covered_ids=frozenset(source_ids),
         test_covered_ids=frozenset(test_ids),
         known_non_dag_ids=known_non_dag_ids,
         known_dag_ids=frozenset(n.node_id for n in nodes),
@@ -7533,6 +7910,11 @@ def _approved_spec_items(ctx: _AuditContext) -> Iterator[tuple[SpecDoc, Normativ
 
 
 def _audit_sp006_missing_contract(ctx: _AuditContext) -> list[Finding]:
+    """Require Enforcement and Verification clauses on hardened items.
+
+    A lean item needs neither: its default contract is a seam test citing its ID, which
+    SP008 checks before the spec counts as implemented.
+    """
     return [
         _finding(
             "SP006",
@@ -7541,7 +7923,9 @@ def _audit_sp006_missing_contract(ctx: _AuditContext) -> list[Finding]:
             f"{item.item_id} in {doc.status} {doc.doc_id} must state both Enforcement and Verification.",
         )
         for doc, item in _approved_spec_items(ctx)
-        if item.kind in ("REQ", "INV") and not (item.has_enforcement and item.has_verification)
+        if doc.effective_track != TRACK_LEAN
+        and item.kind in ("REQ", "INV")
+        and not (item.has_enforcement and item.has_verification)
     ]
 
 
@@ -7554,30 +7938,23 @@ def _audit_sp007_dangling_governing(ctx: _AuditContext) -> list[Finding]:
     ]
 
 
-COVERAGE_GAP_SOURCE: Final = "source Governing comment"
 COVERAGE_GAP_TEST: Final = "test reference"
 
 
 def _coverage_gaps(ctx: _AuditContext, doc: SpecDoc) -> list[tuple[NormativeItem, list[str]]]:
     """List each REQ/INV of `doc` with the coverage it lacks to count as implemented.
 
-    Every item needs a citing test or a declarative `Verification`. Specs on the
-    hardened track (any spec without `track: lean`) also need a source `Governing:`
-    comment or a declarative `Enforcement`; on the lean track the citing test is the trace.
+    Every item on both `lean` and `hardened` tracks needs a citing test or a
+    declarative `Verification`. Production source comments must explain *why* in
+    plain English rather than carrying opaque `Governing:` ID tags.
     """
-    needs_source = doc.effective_track == TRACK_HARDENED
     gaps: list[tuple[NormativeItem, list[str]]] = []
     for item in doc.items:
         if item.kind not in ("REQ", "INV"):
             continue
-        has_src = item.item_id in ctx.source_covered_ids or item.declarative_enforcement
         has_tst = item.item_id in ctx.test_covered_ids or item.declarative_verification
-        missing = [
-            *((COVERAGE_GAP_SOURCE,) if needs_source and not has_src else ()),
-            *((COVERAGE_GAP_TEST,) if not has_tst else ()),
-        ]
-        if missing:
-            gaps.append((item, missing))
+        if not has_tst:
+            gaps.append((item, [COVERAGE_GAP_TEST]))
     return gaps
 
 
@@ -8383,7 +8760,6 @@ def cmd_brief(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     nodes = load_dag_nodes(root, docs_dir)
 
     spec_by_id = {d.doc_id: d for d in specs}
-    item_by_id = {it.item_id: it for d in specs for it in d.items}
     node_by_id = {n.node_id: n for n in nodes}
 
     gate_cmds = _gate_commands(_gates_config_or_empty(root, docs_dir))
@@ -8415,18 +8791,11 @@ def cmd_brief(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
     related_spec_ids: set[str] = set()
     selected_items: list[NormativeItem] = []
     if target_node is not None:
-        for sp in _governing_specs_for_node(target_node, specs):
+        lookup = _SpecLookup.of(specs)
+        for sp in lookup.specs_for(target_node):
             related_spec_ids.add(sp.doc_id)
-        seen_item_ids: set[str] = set()
-        for ref in target_node.governing:
-            if ref in item_by_id and ref not in seen_item_ids:
-                selected_items.append(item_by_id[ref])
-                seen_item_ids.add(ref)
-            elif ref in spec_by_id:
-                for it in spec_by_id[ref].items:
-                    if it.item_id not in seen_item_ids:
-                        selected_items.append(it)
-                        seen_item_ids.add(it.item_id)
+        selected_items = lookup.named_items(target_node, kinds=("REQ", "INV", "ASM"))
+        seen_item_ids = {it.item_id for it in selected_items}
         # Always include INV/ASM items from governing specs so constraints are visible.
         for sp_id in sorted(related_spec_ids):
             for it in spec_by_id[sp_id].items:
@@ -8534,11 +8903,15 @@ def cmd_brief(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
             "suspect_warnings": suspect_warnings,
         }
 
+    # A node's notes carry what its title cannot: review findings, split boundaries, rulings.
+    node_notes = _substantive_notes(target_node.notes) if target_node is not None else []
     if args.json:
         json.dump(payload, out, indent=2)
         out.write("\n")
     elif args.plain:
         out.write(f"target\t{target_id}\t{payload['target_kind']}\n")
+        for note in node_notes:
+            out.write(f"note\t{note}\n")
         for d in relevant_decs:
             out.write(f"dec\t{d.dec_id}\t{d.status}\t{d.title}\n")
         for it in selected_items:
@@ -8564,6 +8937,10 @@ def cmd_brief(args: argparse.Namespace, *, out: TextIO, err: TextIO) -> int:
             )
         if suspect_warnings:
             out.write(f"Suspect warnings: {', '.join(suspect_warnings)}\n")
+        if node_notes:
+            out.write("\nNotes:\n")
+            for note in node_notes:
+                out.write(f"- {note}\n")
         if relevant_decs:
             out.write("\nActive decisions:\n")
             for d in relevant_decs:
@@ -8625,6 +9002,7 @@ _KNOWN_SUBCOMMANDS: Final[tuple[str, ...]] = (
     "plan-check",
     "transition",
     "render",
+    "archive-decisions",
     "repo-check",
     "status",
     "brief",
@@ -8828,6 +9206,13 @@ def build_parser() -> _FriendlyArgumentParser:
         help="Keep each node that was done before the change done, and add a small delta node that "
         "governs only the items the decision changed, instead of reopening the whole node.",
     )
+    p_ack.add_argument(
+        "--allow-oversize",
+        default="",
+        metavar="REASON",
+        help="Approve a spec over its track's size budget (lean: 120 lines, 12 items; hardened: 400, 40) "
+        "once the user accepts the size; records the size and reason as size-waiver in the spec.",
+    )
 
     p_dag = sub.add_parser(
         "dag-add",
@@ -8937,6 +9322,12 @@ def build_parser() -> _FriendlyArgumentParser:
 
     p_ren = sub.add_parser("render", help="Regenerate docs/specs/index.md and docs/BACKLOG.md.")
     _add_common_io_flags(p_ren, mutating=True)
+
+    p_arc = sub.add_parser(
+        "archive-decisions",
+        help="Move rejected and superseded decisions from DECISIONS.md to DECISIONS-ARCHIVE.md.",
+    )
+    _add_common_io_flags(p_arc, mutating=True)
 
     p_rc = sub.add_parser("repo-check", help="Check git, .gitignore, HEAD, and gates readiness for a stage.")
     _add_common_io_flags(p_rc, mutating=False)
@@ -9144,6 +9535,8 @@ def main(
             return cmd_transition(ns, out=out, err=err)
         if ns.command == "render":
             return cmd_render(ns, out=out, err=err)
+        if ns.command == "archive-decisions":
+            return cmd_archive_decisions(ns, out=out, err=err)
         if ns.command == "repo-check":
             return cmd_repo_check(ns, out=out, err=err)
         if ns.command == "status":

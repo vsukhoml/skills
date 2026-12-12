@@ -65,7 +65,12 @@ entrypoints.
 5. Keep irreversible targets human-gated with plan-and-apply workflows. Require
    operator approval for production deploys, destructive migrations, and store
    publishing even when staging or lab loops run automatically.
-6. Bound test memory and runtime inside `scripts/test`. Pass a short per-test
-   timeout (for example `30 s`) and a memory cap via `GOMEMLIMIT`, a container
-   limit, or a cgroup scope. A runaway loop or fuzzer then exits in seconds
-   instead of triggering an out-of-memory kill of the terminal or agent session.
+6. Bound runtime, memory, and log volume inside `scripts/test`. Pass a short
+   timeout (`30 s`) and memory cap (`GOMEMLIMIT`, container limit, or cgroup)
+   so runaway loops fail without an OOM kill. Emit summary lines plus one line
+   per unique failure, cap output at `8000` characters, and write full logs to
+   a temp file on failure.
+7. Budget shared external APIs through one broker. Parallel agents will exhaust
+   shared rate limits such as GitHub or cloud APIs when each worker calls them
+   directly. Route shared API calls through a rate-limited host wrapper and cap
+   concurrent workers with `max_parallel_slices`.

@@ -68,7 +68,12 @@ functions* (`applyOp(s, args)`), *(b) thin guarded actions* (guard + input pick
 or `Specs/` module. Aim for a **bounded human-review surface** (`spec-integrity-and-boundary-audits.md` §4): humans should only need to audit *stated
 specifications* and the *TCB/assumption audit log*, never proof bodies.
 Explicitly list what sits **inside** the verification boundary
-(`Model <-> file:line`) vs. **outside** it (unverified shell & TCB).
+(`Model <-> file:line`) vs. **outside** it (unverified shell & TCB). When
+verifying agent workflows, deploy/trading scripts, or policy-gated tools,
+derive safety properties directly from an explicit `(External Action × Declared
+Rule)` matrix — checking every rule-scope boundary (for example opening vs.
+closing actions) plus error-degradation and non-zero exit-code clauses so
+silent fallbacks surface as counterexamples.
 
 ---
 

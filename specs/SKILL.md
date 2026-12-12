@@ -4,7 +4,7 @@ description: >-
   Spec-driven development (SDD) outer loop: explore options, audit doc gaps,
   grill specs, log decisions, re-align specs. Use before coding or when
   requirements change. Not for coding (use the SDD inner loop).
-last_updated: 2026-12-08
+last_updated: 2026-12-10
 ---
 
 # Specification-Driven Engineering (`specs`)
@@ -36,7 +36,8 @@ work across two loops with a hard authority boundary:
 | --- | --- | --- |
 | Vague idea, option trade-offs, prior-art survey, **or** brownfield gap audit | [references/explore.md](references/explore.md) | **STRICTLY READ-ONLY** (no source or `docs/` edits unless requested; Mode B proposes gap table only) |
 | Unverified SDK/API/hardware/perf/UX unknown (`ASM-*`) blocking spec accuracy | **Track 0: Spike / Probe** ([references/explore.md](references/explore.md)) | **THROWAWAY `spikes/<id>/` ONLY** (a `dag-add --kind spike` node only when other nodes wait on its result; excluded from `gates.json` and `SP007`/`SP008`; never touches production code) |
-| Fuzzy/thin spec or rough idea (`/grill-me`), **or** `suspect` contradiction re-alignment | [references/grill.md](references/grill.md) | **`docs/`-ONLY AFTER USER CONFIRMS DECISION BRIEF** (never writes implementation code) |
+| New or extended `track: lean` capability with no one-way door | [references/lean.md](references/lean.md) alone (it names when to leave) | **`docs/`-ONLY AFTER USER CONFIRMS** (never writes implementation code) |
+| Fuzzy/thin Track 2 spec or rough idea (`/grill-me`), **or** `suspect` contradiction re-alignment | [references/grill.md](references/grill.md) | **`docs/`-ONLY AFTER USER CONFIRMS DECISION BRIEF** (never writes implementation code) |
 | Changing an `approved`/`implemented` contract (pivot, clarification, resolved contradiction, refuted `ASM`), **or** a 3-gate choice. Edits to `draft`/`grilled` specs need no DEC | [references/decide.md](references/decide.md) | **`docs/`-ONLY** (`DECISIONS.md`, `decisions/`, `specs/`, and `suspect`/re-queue statuses in `dag.jsonl`, all via `specctl.py` on the integration branch) |
 | Preparing worktrees/gates, decomposing WBS DAG, formal modeling, or coding slices | Hand off to the **spec-driven development inner loop** (gated code waves, DAG slices) | Inner-loop worktree & gate execution (after target specs reach `approved`) |
 
@@ -51,8 +52,8 @@ frontmatter) in `SPEC-0000` so effort follows reversal cost (Table 2):
 | Track | When to Use | Spec & Decision Footprint | Inner-Loop Gates |
 | --- | --- | --- | --- |
 | **Track 0: Spike / Probe** | Empirical unknown (SDK/hardware quirk, latency bound, UX feel) that prose cannot settle | Time-boxed probe in `spikes/<id>/` (a `K-NNN` node only when other nodes wait on it); outputs measured facts + retires `ASM-*` or logs Tier-1 `DEC` | Node `verify_cmd` only (excluded from `gates.json` & `SP007`/`SP008`) |
-| **Track 1: Lean Delivery *(Default)*** | Reversible MVP slices, internal tools, CRUD/UI/CLI glue, Milestone 0 walking skeleton | 1-page `spec.md` (CUJ link + `REQ`/`INV` + failure table), no `design.md`, `DEC-0001` as a Tier-1 stack note, a DEC only when an approved contract changes, **auto-settled two-way doors**, and **one approval** covering spec, DECs, and slice plan | Fast lint + typecheck + seam tests citing `REQ`/`INV` IDs (`slice_gate_profile: "fast"`); one multi-axis code review on the PR, no review node |
-| **Track 2: Hardened Core** | Irreversible one-way doors: storage/wire formats, auth/crypto, money/tax, concurrency/protocols, regulated/store compliance | Full 12-Lens Grill, `design.md`, `tier: formal`/`property`, go-to-market Day-0 seams (privacy, licensing, store submission), telemetry budgets (logging, crash reporting), Tier-2 MADR + Council (`DEC-0001` too, via `init --track hardened`) | Full 5-Tier Pyramid + public-seam `Governing:` comments + cold-diff domain gates + `R-NNN` closeout + `verify --strict` |
+| **Track 1: Lean Delivery *(Default)*** | Reversible MVP slices, internal tools, CRUD/UI/CLI glue, Milestone 0 walking skeleton | 1-page `spec.md` (`<= 120` lines, `<= 12` one-line `REQ`/`INV` items, no clauses or failure table), no `design.md`, `DEC-0001` as a Tier-1 stack note, a DEC only when an approved contract changes, **auto-settled two-way doors**, and **one approval** covering spec, DECs, and slice plan | Fast lint + typecheck + seam tests citing `REQ`/`INV` IDs (`slice_gate_profile: "fast"`), full profile on the spec's last slice; one multi-axis code review on the PR, no review node |
+| **Track 2: Hardened Core** | Irreversible one-way doors: storage/wire formats, auth/crypto, money/tax, concurrency/protocols, regulated/store compliance | Full 12-Lens Grill, `design.md`, `tier: formal`/`property`, go-to-market Day-0 seams (privacy, licensing, store submission), telemetry budgets (logging, crash reporting), Tier-2 MADR + Council (`DEC-0001` too, via `init --track hardened`) | Full 5-Tier Pyramid + cold-diff domain gates + `R-NNN` closeout + `verify --strict` |
 
 *Table 2: Spend 90% of formal rigor on the 10–20% of code that carries high
 reversal, safety, security, or compliance risk. Assign `track: hardened` per
@@ -60,17 +61,24 @@ capability — never repo-wide by default: keep irreversible cores (storage/wire
 formats, auth/crypto/sandboxes, money/regulated logic) on Track 2, and keep
 CLI views, indexers, and reversible glue capabilities on Track 1 (`lean`).*
 
-**Track 1 fast lane:** draft the spec, get one user approval for the spec, any
-DEC it needs, and its `1–4` planned slices together, then code. A change that
-fits one slice gets one `code` node and no plan check or critic, and review
-happens once, on the PR.
+**Track 1 fast lane ([references/lean.md](references/lean.md)):** draft the
+spec, get one user approval for the spec, any DEC it needs, and its `1–4`
+planned slices together, then code. A change that fits one slice gets one
+`code` node and no plan check or critic, and review happens once, on the PR.
+
+**Spec size is a budget, not a goal.** An item earns its place only when it is
+observable at the capability seam, a slice could plausibly get it wrong, and no
+type, linter, or existing `INV` already enforces it. `ack` refuses to approve a
+spec over its track's budget (lean `120` lines / `12` items, hardened `400` /
+`40`) until items are cut, the capability is split, or the user accepts the
+size (`--allow-oversize "<reason>"`, recorded as `size-waiver:`).
 
 Specialist sibling skills invoked on demand: **formal-verification guidance**
 (TLA+/Quint/Alloy/Z3/Lean/Kani model checking and proofs), **go-to-market
 engineering requirements** (privacy, SPDX, SLOs, store packs), **telemetry
 design guidance** (`.noinit` rings, flash/RAM budgets, PII-safe wide events),
-and **code readability and comment review guidance** (code comments, API
-docstrings, `Governing:` tags).
+and **code readability and comment review guidance** (plain-English code
+comments, API docstrings, comment freshness).
 
 ---
 
@@ -140,6 +148,7 @@ Match repository setup strictly to the current stage:
 docs/
   GLOSSARY.md                       # ubiquitous domain language (or GLOSSARY-MAP.md)
   DECISIONS.md                      # append-only DEC-NNNN log (change rationale & history)
+  DECISIONS-ARCHIVE.md              # rejected/superseded entries moved out by `archive-decisions`
   decisions/DEC-NNNN-<slug>.md      # optional Tier-2 Full MADR for 3-gate architecture choices
   specs/
     index.md                        # generated catalog, gitignored (rebuilt by specctl writes that change it and by `render`)
@@ -171,21 +180,23 @@ docs/
      `SP005` bans `should`, `may`, `could`, and `would` inside normative
      `REQ`/`INV` clauses and bans `TBD`/`[Open:]` and unedited template text
      anywhere in approved docs.
-   * Every `REQ`/`INV` states `Enforcement` + `Verification`; every `ASM` states
-     its failure consequence. Tests name the `REQ`/`INV` IDs they verify. On
-     hardened specs, code also cites `// Governing: SPEC-XXXX, REQ-<cap>-YYYY`
-     at public seam entry points; `SP008` checks both there and only the tests
-     on `track: lean`. Only an explicit `track: lean` (any case) is lean: a
+   * Every hardened `REQ`/`INV` states `Enforcement` + `Verification` (`SP006`).
+     A lean item is one line without them: a seam test citing its ID is the
+     default contract. Every `ASM` states its failure consequence.
+     Traceability lives in **tests** (which name the
+     `REQ`/`INV` IDs they verify), `docs/dag.jsonl`, and commit subjects —
+     production code comments must explain *why* an invariant or choice exists
+     in self-contained plain English and must not cite opaque `SPEC`/`REQ`/
+     `INV`/`DEC` IDs or `Governing:` tags. `SP008` checks test or declarative
+     `Verification` coverage (`gate:<name>` or `ci-gate`) on both `lean` and
+     `hardened` tracks, while `SP007` still flags any dangling legacy
+     `Governing:` comment. Only an explicit `track: lean` (any case) is lean: a
      spec with no `track:` gets the hardened rules, and so does any other
-     value, which `SP014` flags. For non-code/negative/CI invariants, declare
-     `Enforcement: gate:<name> | type-system | config:<path> | ci-gate |
-     linker-script` so `SP008` verifies honestly without dummy comments.
+     value, which `SP014` flags.
    * A spec becomes `implemented` without a manual step. When the last DAG node
      it governs reaches `done` or `skipped`, `transition` promotes it if every
-     `REQ`/`INV` has a citing test or a declarative `Verification`; a hardened
-     spec also needs a source `Governing:` comment or a declarative
-     `Enforcement` per item. `ack` does the same for a re-approved spec whose
-     nodes are already finished.
+     `REQ`/`INV` has a citing test or a declarative `Verification`. `ack` does
+     the same for a re-approved spec whose nodes are already finished.
    * Security/risk waivers carry `--revisit-by YYYY-MM-DD`; `SP013` fails
      closed (`BLOCKING`) once an accepted waiver passes its expiry date.
 3. **Git-Native Drift & Item-Scoped `suspect` Cascade (Zero Hash Files):**

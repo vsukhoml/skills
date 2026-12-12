@@ -210,13 +210,13 @@
     },
     {
       "name": "coverage-by-track",
-      "why": "Lean items need a citing test or declarative Verification; hardened items also need a Governing comment or declarative Enforcement. IDs outside test files cover nothing.",
+      "why": "Every REQ/INV on both lean and hardened tracks needs a citing test or declarative Verification (no source Governing comments required); IDs outside test files cover nothing.",
       "files": {
         "docs/specs/foundation/spec.md": "---\nid: SPEC-0000\ncapability: foundation\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Foundation\n\nThe repository conventions every capability builds on.\n",
         "docs/specs/auth/spec.md": "---\nid: SPEC-0001\ncapability: auth\nstatus: approved\ntier: standard\ntrack: lean\n---\n\n# Spec: Session tokens\n\nTokens that prove a login.\n\n## Requirements\n\n### REQ-auth-0001: Issue signed tokens\n\nThe service must sign every token it issues.\n\n- **Verification:** `tests/test_auth.py` checks the signature.\n\n### REQ-auth-0002: Expire tokens\n\nTokens must expire after 15 minutes.\n\n- **Verification:** gate:token-expiry runs in CI.\n\n### REQ-auth-0003: Revoke tokens\n\nThe service must reject a revoked token.\n\n- **Enforcement:** `src/auth/revoke.py` checks the deny list.\n",
         "docs/specs/billing/spec.md": "---\nid: SPEC-0002\ncapability: billing\nstatus: approved\ntier: standard\n---\n\n# Spec: Invoices\n\nInvoices for metered use.\n\n## Requirements\n\n### REQ-billing-0001: Total invoice lines\n\nAn invoice total must equal the sum of its lines.\n\n### REQ-billing-0002: Round once\n\nAn invoice must round only its total.\n\n### REQ-billing-0003: Typed amounts\n\nAmounts must never mix currencies.\n\n- **Enforcement:** type-system rejects mixed currencies.\n- **Verification:** ci-gate runs the type checker.\n\n## Invariants\n\n### INV-billing-0001: Lines are immutable\n\nAn issued invoice never changes its lines.\n",
         "tests/test_auth.py": "\"\"\"Cites REQ-auth-0001, REQ-billing-0001, and INV-billing-0001.\"\"\"\n\n\ndef test_tokens_are_signed() -> None:\n    assert True\n",
-        "internal/billing/round_test.go": "package billing\n\n// Covers REQ-billing-0002 by test only; hardened needs a source trace too.\n",
+        "internal/billing/round_test.go": "package billing\n\n// Covers REQ-billing-0002 by test only; sufficient on both lean and hardened tracks.\n",
         "src/billing/ledger.py": "# Governing: REQ-billing-0001, INV-billing-0001\nfixture = \"// Governing: REQ-billing-0002\"\n",
         "src/auth/revoke.py": "\"\"\"Cites REQ-auth-0003 outside any test, which covers nothing.\"\"\"\n"
       },
@@ -255,16 +255,13 @@
             "status": "approved",
             "track": "hardened",
             "req_count": 3,
-            "covered_reqs": 2,
+            "covered_reqs": 3,
             "inv_count": 1
           }
         ],
         "uncovered": {
           "REQ-auth-0003": [
             "test"
-          ],
-          "REQ-billing-0002": [
-            "source"
           ]
         },
         "in_progress": [],

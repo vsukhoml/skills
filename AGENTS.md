@@ -16,3 +16,8 @@ Follow these command-hygiene and script-authoring rules whenever editing or veri
 
 3. **Verification before finishing edits:**
    - Run `<repo>/tech-docs/scripts/diagram_lint.py` directly on modified Markdown files and run the relevant `*_test.py` suite(s) directly via their `+x` shebangs.
+
+4. **Skill-authoring bar (`*/SKILL.md`):**
+   - Keep every `SKILL.md` compact (`<= ~300` lines where practical) so short sessions do not pay bloated turn-1 prefix costs; push reference tables and long worked examples into on-demand `references/` files and **trim examples first** when tightening a skill.
+   - Invest most in **ordered procedures** and **executable validation commands** verified to run in the target sandbox (never prescribe dead-end commands); phrase recovery guidance to push commitment to the next concrete edit/check rather than abstract diagnosis trees.
+   - Any skill describing external state changes, credentials, or downloads must state explicit governing rules and scopes (zero unpinned local installs or ungoverned external side effects).

@@ -27,8 +27,10 @@ Before writing the first test:
    `GLOSSARY-MAP.md` (in `docs/` or repo root, if present), `docs/DECISIONS.md`
    (or ADRs), and governing capability spec sections touching the module. Test
    names, fixture builders, and public interfaces must use canonical domain terms
-   (never `Avoid:` synonyms) and cite requirement/invariant IDs (`REQ-<cap>-NNNN`,
-   `INV-<cap>-NNNN`) when the repo tracks them.
+   (never `Avoid:` synonyms). Test names or test comments cite requirement/
+   invariant IDs (`REQ-<cap>-NNNN`, `INV-<cap>-NNNN`) when the repo tracks them,
+   while production code comments explain invariants in self-contained plain
+   English without citing spec/REQ/DEC IDs.
 2. **Pin the fast single-slice command:** Check `AGENTS.md` or the project's
    build/test configuration for its single-file / single-case test filter
    command (e.g., `go test -run`, `cargo test`, `pytest -k`, `ctest -R`, `gradle

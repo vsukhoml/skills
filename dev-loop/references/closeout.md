@@ -9,13 +9,14 @@ Before spawning review subagents for an `R-NNN` node, run the **full**
 structural gate profile upfront (`specctl.py gates R-NNN --gate-profile full
 --root .`) and check `specctl.py status --root . --json` for each closed spec's
 `covered_reqs` vs `req_count` so proof-gate format upgrades, missing sandbox
-binaries, or untagged legacy `Governing:` coverage gaps fail fast instead of
+binaries, or missing test coverage for `REQ`/`INV` items fail fast instead of
 surfacing after review and remediation.
 
 Run a multi-axis code review (correctness, security, spec conformance, design)
 once across `<base>...HEAD`: on the PR for Track 1, or as the `R-NNN` node for
 a Track 2 capability or milestone (with matched `docs/agents/gates/`
-specialists). Never approve a closeout — especially when implementation slices
+specialists). A Track 1 change with no PR still gets this review once, before
+the user is told the capability is finished. Never approve a closeout — especially when implementation slices
 ran on a lighter worker model — on a light-model review pass alone: require a
 heavy-tier model confirmation pass (and heavy-tier specialist gates) before
 closing `R-NNN`. Where the harness supports per-subagent model selection, pin
@@ -37,9 +38,14 @@ confirmation on the remediation commits before closing `R-NNN`.
 closing `R-NNN`, inspect `specctl.py status --root . --json` (`yield`,
 `expiring_waivers`, `stale_claims`, `milestones`) alongside the heavy-tier
 review findings:
-* **Metrics check:** Note both **defect escape rate** (`R-NNN` `BLOCKING` count
-  and remediation LOC) and **split/requeue churn** (if `> 30%` of slices split
-  mid-flight, tighten `Step 1` slicing granularity on the next milestone).
+* **Metrics & cache-health check:** Note **defect escape rate** (`R-NNN`
+  `BLOCKING` count and remediation LOC), **split/requeue churn** (if `> 30%` of
+  slices split mid-flight, tighten `Step 1` slicing granularity on the next
+  milestone), and **prompt-cache health** (run `<dev-loop-dir>/scripts/cache_audit.py
+  <transcript.jsonl>` when session logs are available: flag any resumed turn
+  where `first_call_cache_read` drops `> 5k` tokens and `> 10%` below the prior
+  turn's final prompt — indicating prefix/tool/effort rewrites — or where
+  `fresh_input` spikes, indicating an uncached tail).
 * **RAID assumption & waiver audit:** Check every unverified `(assumed)`
   `ASM-*` in the closed specs and every upcoming `--revisit-by` waiver
   (`expiring_waivers`): either retire each assumption with test/spike evidence
@@ -63,7 +69,21 @@ review findings:
     synthetic violation) so future slices fail deterministically in `< 1 s`.
   * Reserve 1-line rules in `docs/agents/implementer.md` (or
     `docs/agents/implementer/<stack>.md`) and `docs/agents/gates/<role>.md` for
-    judgment rules that genuinely cannot be checked mechanically.
+    judgment rules that genuinely cannot be checked mechanically. Batch all
+    edits to always-loaded instruction files (`AGENTS.md`, `CLAUDE.md`,
+    `docs/agents/implementer.md`) here, right before a session boundary or
+    `/compact`, never mid-wave (`dev-loop` SKILL.md gives the cache cost).
+* **Rule & spec pruning (anti-proliferation):** Inspect `status`/`repo-check`
+  size warnings on `docs/agents/implementer.md`, `docs/specs/*/spec.md`, and
+  `docs/DECISIONS.md`. Apply a **one-in, one-out** bias to rulebooks: delete any
+  prose bullet now enforced by a deterministic gate or belonging to a retired
+  phase. For a spec over its size budget, cut the items that fail the outer
+  loop's admission test or split it by capability boundary. For an oversized
+  decision log, move its rejected and superseded entries out:
+
+  ```bash
+  <specs-dir>/scripts/specctl.py archive-decisions --root .
+  ```
 
 **Milestone exit checkpoint:** When closing the final node of a milestone
 (especially `m0` walking skeleton), run the milestone's end-to-end CUJ smoke
@@ -73,8 +93,8 @@ residual risks / upcoming waivers) before expanding or starting the next
 milestone.
 
 For `R-NNN`, verify `covered_reqs == req_count` for each capability spec it
-closes (fixing any missing `Governing:` coverage tags first), then run
-`transition R-NNN done --run-gates --gate-profile full --root .`.
+closes (adding any missing citing tests or declarative `Verification` first),
+then run `transition R-NNN done --run-gates --gate-profile full --root .`.
 Then verify `specctl.py verify --strict --root .` and `specctl.py repo-check
 --stage worktree --root .` report zero blockers or orphaned worktrees, and
 prune any completed slice worktrees.

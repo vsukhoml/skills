@@ -113,13 +113,11 @@ any new dev-tool installs with the user before mutating files, then execute:
    build, test, smoke, deploy, and hardware command sequences into
    self-contained `scripts/` entrypoints (protecting privileged deploy/flash
    wrappers in `escalate.paths` and keeping secrets/devices outside the agent
-   sandbox), then wire `docs/gates.json` (`"enforce_on_done": true`,
-   `"verify_specs": true`, `"slice_gate_profile": "fast"` so `code` slices run
-   `fast` + `lint` + `typecheck` while `review` `R-NNN` runs the full suite,
-   `"worktree_setup"` — adding decision-desk hooks per the outer loop's
-   helmdesk decision-desk adapter guidance if active — and `fast`, `lint`,
-   `typecheck`, `test`, `coverage`, `proof_gate` commands; verify
-   `docs/gates.json` stays untouched by slice PRs via Git diff).
+   sandbox), then wire `docs/gates.json` with the settings and commands the
+   `brake` step lists ([formal-and-brake.md](formal-and-brake.md) §B.1), adding
+   decision-desk hooks to `"worktree_setup"` per the outer loop's helmdesk
+   decision-desk adapter guidance if active; verify `docs/gates.json` stays
+   untouched by slice PRs via Git diff.
 2. **Prove custom checks bite (mandatory):**
    * Run `gates.json` checks on the clean tree -> **must exit `0`**.
    * For each check you wrote or configured yourself (AST or boundary rule,

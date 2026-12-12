@@ -90,6 +90,22 @@ Follow the matrix in `references/packages-and-binaries.md`. In short:
   name that resolves is not proof it is the right package.
 - **Scan what is reachable or exploited,** not raw counts: osv-scanner,
   govulncheck, cargo-audit, pip-audit.
+- **Third-party Agent Skills, MCP servers, and bundled helper scripts** are
+  executable supply-chain artifacts and prompt-injection vectors. Before
+  adopting one, audit it with an explicit **Action × Rule matrix**:
+  1. List every **external interaction** separately from prose (performer:
+     agent vs. user; effect class: `read-only`, `external-state-change`, or
+     `acquisition`; material origins; credential use: own-service auth vs.
+     handed to tool vs. transferred; version pinning).
+  2. List every **declared rule** separately (permission, prohibition,
+     restriction, confirmation/approval gate — ignoring plain procedural steps
+     or operational limitations).
+  3. Record an explicit applicability judgment for every `(action, rule)` pair:
+     `applies (<exact scope>)`, `does not apply`, or `unresolved`.
+  4. Reject or wrap in a local policy gate any skill with **unpinned
+     downloads/installs that execute locally**, **ungoverned external state
+     changes** (send/post/pay/push/deploy/delete), **ungoverned credential
+     flows**, or **unresolved confirmation scopes**.
 
 ## 3. Container images
 
@@ -336,3 +352,6 @@ hardening guidance).
   hardening guidance on host logging, detection and integrity).
 - Lockfiles are committed, CI uses frozen installs, install scripts are off,
   and cooldowns are configured.
+- Adopted third-party Agent Skills, MCP servers, and helper scripts passed an
+  Action × Rule audit with zero unpinned executable downloads and zero
+  ungoverned external state changes or credential flows.

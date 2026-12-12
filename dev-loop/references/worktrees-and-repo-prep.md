@@ -104,11 +104,7 @@ When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
    Check that `repo-check --stage worktree` reports `ready`, then claim with
    `--create-worktrees` so `specctl.py` creates `.worktrees/<ID>` on
    `slice/<ID>` from `base` (honoring any `max_parallel_slices` WIP cap in
-   `docs/gates.json`) and runs `worktree_setup` automatically (when the
-   sandbox mounts `.git` read-only, run git-mutating commands — `claim
-   --create-worktrees`, `land`, `git worktree`, and `git commit` — with
-   git-write permission on the first try so `claim` does not have to roll back
-   and retry):
+   `docs/gates.json`) and runs `worktree_setup` automatically:
    ```bash
    <specs-dir>/scripts/specctl.py claim --wave --kind code --create-worktrees --root . --json
    ```
@@ -126,11 +122,8 @@ When `status` routes the wave to parallel worktrees (`dev-loop` Step 2C):
    the coordinator never reads or copies it. Add nothing but the
    `worktree_setup` command if the worktree still needs it. Never paste specs,
    `DECISIONS.md`, or the brief into the prompt. Install the implementer
-   definition first (§6). Where your harness supports one-shot watchdog timers
-   (e.g., AGY `schedule` with `DurationSeconds: 600`, `TimerCondition: "any"`),
-   set a `10`-minute watchdog while waiting on subagents so a stalled or looping
-   worker wakes the coordinator to inspect its worktree, report status, or
-   split/abort the slice instead of leaving the session silently idle.
+   definition first (§6), and set the watchdog `dev-loop` Step 2C describes
+   while you wait on subagents.
 4. **Land each completed slice in one call (rebase, check, gate, merge,
    transition, cleanup):**
    ```bash

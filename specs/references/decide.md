@@ -47,11 +47,23 @@ Tier 2 for irreversible 3-gate architectural commitments.*
 accepted | superseded by DEC-NNNN`. `decide` writes `proposed`; **only the
 user moves a DEC out of `proposed`** (`specctl.py resolve`). The one exception
 is a non-weakening Tier 1 `--trigger clarification`, which the agent may record
-as `accepted` itself and must list for the user at closeout or in the PR.
+as `accepted` itself and must list for the user at closeout or in the PR. Edit
+the spec prose first, then run `decide`: it compares the uncommitted specs with
+`HEAD` and refuses a self-accepted clarification that adds, removes, or changes
+a `must` sentence of an approved `REQ`/`INV`. Record that one `proposed`.
 Otherwise never accept, reject, or supersede a DEC without explicit user
 consent, and never delete rejected or superseded records. A `proposed` entry may be revised freely in
 place before approval; an `accepted` entry is immutable — change it
 with a new DEC that supersedes it.
+
+**Keep the log short:** when `status` warns that `DECISIONS.md` is over budget,
+move its rejected and superseded entries to `docs/DECISIONS-ARCHIVE.md`. The
+entries stay immutable there, their IDs still resolve, and no new DEC reuses
+one. An entry that a spec's `governed-by` still cites stays in the log:
+
+```bash
+<specs-dir>/scripts/specctl.py archive-decisions --root .
+```
 
 ---
 
@@ -157,8 +169,8 @@ When `--tier 2` is selected:
 ### 5. Human Approval, Acceptance & Re-Queue
 
 1. Present `DEC-NNNN`, the re-aligned capability specs, and the
-   `suspect_on_accept` list of specs, DAG tasks, and `Governing:` code/test
-   sites.
+   `suspect_on_accept` list of specs, DAG tasks, and citing test (or legacy
+   `Governing:`) sites.
 2. Once the human approves the decision and the updated specs (in chat or via
    [decision-desk.md](decision-desk.md) when an external decision desk is
    active), accept the DEC. Acceptance applies its `Supersedes:` list, marks
