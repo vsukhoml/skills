@@ -6,7 +6,7 @@ description: >-
   approved specs (automatically bootstraps missing or unapproved specs via the
   SDD outer loop first). For standalone spec writing without coding, use the
   SDD outer loop.
-last_updated: 2026-12-10
+last_updated: 2026-12-12
 ---
 
 # Specification-Driven Development Loop (`dev-loop`)
@@ -163,10 +163,12 @@ desk (see the outer loop's helmdesk decision-desk adapter guidance).
   the worker escalated before writing code—spawn a **fresh** worker on the
   existing worktree branch instead of rewriting a cold `150K+` context.
 * **Outcome Routing (line 2 `Outcome:`):**
-  * **`READY`:** Land in one call (`land <ID> --root .`, which rebases, runs
-    `slice-check --run-gates`, fast-forward merges, transitions `done`, and
-    cleans up the worktree/branch); inspect readiness with `land <ID> --dry-run`
-    or `slice-check` instead of guessing from `git diff --shortstat`.
+  * **`READY`:** Read the reply's item lines first: an item it says no test
+    proves sends the slice back instead. Otherwise land in one call (`land
+    <ID> --root .`, which rebases, runs `slice-check --run-gates`,
+    fast-forward merges, transitions `done`, and cleans up the
+    worktree/branch); inspect readiness with `land <ID> --dry-run` or
+    `slice-check` instead of guessing from `git diff --shortstat`.
   * **`SPLIT`:** Land or preserve bounded green commits (never `git reset
     --hard`), split the remainder via `dag-add` (omit `--id` so new nodes get
     readable suffixed IDs, and use `--blocks <ID>` or read the printed/JSON `id`
@@ -199,13 +201,37 @@ desk (see the outer loop's helmdesk decision-desk adapter guidance).
   (plain-English problem, IDs expanded inline, 2–3 options with pros and cons,
   one `(Recommended)`). Claim again as slots free up.
 
-**Continuous execution, cache stability, and context hygiene:** Keep looping
-across waves via `specctl.py status --root . --json` without pausing for the
-user whenever `open_decisions` is empty, zero nodes are `blocked` or `suspect`,
-and ready work remains. Stop only for an operator decision, a `blocked`
-escalation, a user-specified scope limit, or full DAG completion. Never halt an
-autonomous run just to suggest `/compact`: `slice-implementer` subagents always
-start with fresh contexts and the runtime auto-compacts when needed. Mention
+**Ask without stopping the run:** Keep looping across waves via `specctl.py
+status --root . --json` while ready work remains. A question for the user (an
+open decision, a `blocked` node, an `ESCALATE_*` brief) holds back only the
+nodes it touches. Before asking, land every `READY` slice, then keep claiming
+the ready nodes it does not govern (`status` lists that wave ahead of blocked
+nodes). Ask once nothing else can move, a user-set scope limit is reached, or
+the DAG is done: every pending question in one message, the one holding back
+the most work first, each written as the escalation brief. Never guess an
+answer to keep going; the node stays `blocked` until it comes. Ask first, and
+right away, only before an irreversible or externally visible step: a push, a
+publish, deleting work, or anything that needs credentials or payment.
+
+**Record standing instructions before acting on them:** Chat is lost at
+`/clear` and never reaches implementers; the decision log and DAG notes reach
+every later session and handoff. When the user adds a constraint mid-run:
+
+* *It changes what gets built* (behavior, scope, a "never do X" rule): log it
+  through the outer loop's Decide Mode (`--trigger requirement-change` or
+  `scope-cut`; the user's own words are their confirmation) and re-align the
+  spec text it changes.
+* *It concerns particular nodes* (approach, order, files to avoid): append it
+  to each, quoting the user: `dag-add --id <ID> --update --note "User: <their
+  words>" --root .`. The latest note reaches the handoff whole; a worker
+  already running also needs the message sent to it.
+* *It only steers how you run the loop* (when to stop, what to report): follow
+  it, and list it under "Standing instructions" whenever you stop, so a new
+  session can be given it again.
+
+**Cache stability and context hygiene:** Never halt an autonomous run just to
+suggest `/compact`: `slice-implementer` subagents always start with fresh
+contexts and the runtime auto-compacts when needed. Mention
 `/compact` only when already stopping for a blocker, decision, or finished
 user-requested milestone. Protect the prompt cache across long sessions: **never
 edit always-loaded instruction files** (`AGENTS.md`, `CLAUDE.md`, or

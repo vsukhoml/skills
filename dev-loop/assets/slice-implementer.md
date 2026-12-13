@@ -40,7 +40,11 @@ twice: pivot strategy after 2 identical failures, and stop with
 `Outcome: ESCALATE_STUCK` (and a compact failure digest) if you are not ready to
 commit after ~35 tool calls or 2 failed rework cycles. Always begin your reply
 with `Node: <ID>` and line 2
-`Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK`.
+`Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK`,
+then give what the handoff's last line asks for within its line limit: one line
+per must-hold item naming the test that proves it, gate exit codes, commits,
+and deviations. Cite `file:line` instead of pasting diffs, logs, or file
+contents; the coordinator keeps your reply for the rest of its run.
 On any `ESCALATE_*` outcome, make your message high signal-to-noise and
 self-explanatory for fast human review: state the problem in plain English with
 minimal cross-references or code jargon, concisely expand any requirement or

@@ -5199,6 +5199,25 @@ class SpecctlHandoffFocusTests(WorkspaceTestCase):
             self._ok(["dag-add", "--id", "T-001", "--update", "--note", "Hash as DEC-0002 says.", "--root", str(root)])
             self.assertEqual(shown(), ["DEC-0004", "DEC-0002", "DEC-0005", "DEC-0006", "DEC-0003"])
 
+    def test_the_reply_asks_for_item_evidence_in_a_bounded_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            self._auth_with_rules(root)
+            self._code_node(root, "T-001", "REQ-auth-0002")
+            self._ok(["dag-add", "--id", "R-001", "--kind", "review", "--title", "Close auth", "--gov", "SPEC-0001",
+                      "--blocked-by", "T-001", "--root", str(root)])
+
+            def reply(node_id: str) -> str:
+                return self._ok(["brief", node_id, "--handoff", "--root", str(root)]).rstrip("\n").splitlines()[-1]
+
+            code = reply("T-001")
+            self.assertTrue(code.startswith('Start your reply with the line "Node: T-001"'), msg=code)
+            self.assertIn('Then ≤30 lines: the test proving each must-hold item (or "none"),', code)
+            self.assertIn("commits, deviations. Cite file:line, not diffs or logs.", code)
+            self.assertNotIn("BLOCKING finding", code)
+            self.assertIn("Then ≤30 lines plus one per finding: ", reply("R-001"))
+            self.assertIn("each BLOCKING finding with its file:line", reply("R-001"))
+
 
 def res_name(res: dict[str, object]) -> str:
     """Return the archive's file name from an `archive-decisions` JSON result."""

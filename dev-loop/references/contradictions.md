@@ -37,6 +37,9 @@ and a real contradiction never weakens a contract silently:
      ```bash
      <specs-dir>/scripts/specctl.py transition <ID> blocked --disputed <REQ-or-ASM-IDs> --note "..." --root .
      ```
+     Blocking the node is immediate; asking the user is not. Keep the rest of
+     the wave moving and send the brief with the other open questions
+     (`SKILL.md`, *Ask without stopping the run*).
    * **Mandatory escalation brief (high signal-to-noise, optimized for fast
      human review):** Every user-facing `ESCALATE_*` message (`ESCALATE_SPEC`,
      `ESCALATE_SCOPE`, `ESCALATE_STUCK`, and every `helmdesk ask` card) must be

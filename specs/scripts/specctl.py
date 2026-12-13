@@ -5880,6 +5880,9 @@ _HANDOFF_HOUSEKEEPING_PREFIXES: Final[tuple[str, ...]] = (
 # A review-fix node's latest note is its task, so the handoff keeps it whole up to this length.
 _HANDOFF_LATEST_NOTE_LIMIT: Final = 1500
 _DEC_MENTION_RE: Final = re.compile(r"\bDEC-\d{4}\b")
+# The coordinator re-reads every reply on each later turn, so a reply stays near this many
+# lines, plus one per must-hold item past the tenth.
+_HANDOFF_REPLY_LINES: Final = 30
 
 
 def _substantive_notes(notes: Sequence[str]) -> list[str]:
@@ -6072,13 +6075,31 @@ def _render_handoff(node: DagNode, ctx: _DispatchContext) -> str:
         lines.append(
             "If the spec is wrong, ambiguous, or blocks you, stop and report it; do not edit it or work around it."
         )
-    lines.append(
-        f"Start your reply with the line \"Node: {node.node_id}\" followed on line 2 by "
-        "\"Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK\", "
-        "then commits, files, exit codes, and deviations/digests; make any ESCALATE_* self-explanatory "
-        "in plain English (expand IDs inline; give options, pros/cons, recommendation)."
-    )
+    lines.append(_handoff_reply(node, must, cmds))
     return "\n".join(lines) + "\n"
+
+
+def _handoff_reply(node: DagNode, must: Sequence[NormativeItem], cmds: Sequence[str]) -> str:
+    """Ask for a bounded report the coordinator can check item by item without reading the diff."""
+    parts: list[str] = []
+    if must:
+        parts.append('the test proving each must-hold item (or "none")')
+    if node.kind == NodeKind.REVIEW:
+        parts.append("each BLOCKING finding with its file:line")
+    elif node.kind == NodeKind.SPIKE:
+        parts.append("the measured finding and how you measured it")
+    if cmds:
+        parts.append("gate exit codes")
+    parts.extend(("commits", "deviations"))
+    cap = _HANDOFF_REPLY_LINES + max(0, len(must) - 10)
+    # A review's findings are its payload, so they never count against the cap.
+    extra = " plus one per finding" if node.kind == NodeKind.REVIEW else ""
+    return (
+        f"Start your reply with the line \"Node: {node.node_id}\" and line 2 "
+        "\"Outcome: READY | SPLIT | ESCALATE_SPEC | ESCALATE_SCOPE | ESCALATE_STUCK\". "
+        f"Then ≤{cap} lines{extra}: {', '.join(parts)}. Cite file:line, not diffs or logs. "
+        "Make any ESCALATE_* plain-English and self-contained (expand IDs; options, pros/cons, recommendation)."
+    )
 
 
 def _setup_claim_worktree(
